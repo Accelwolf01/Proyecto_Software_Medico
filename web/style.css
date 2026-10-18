@@ -252,3 +252,46 @@ body {
   border: 1px solid var(--color-border);
   border-radius: 0.4rem;
 }
+
+/* --- Administración y puesto compartido --- */
+
+.bloqueo-nombre {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}
+
+.separador {
+  margin: 1.5rem 0;
+  border: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.barra-filtros {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.barra-filtros .boton {
+  text-decoration: none;
+  display: inline-block;
+}
+
+.grupo-permisos {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.grupo-permisos legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.panel h4 {
+  margin: 1.25rem 0 0.5rem;
+}

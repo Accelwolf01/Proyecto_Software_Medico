@@ -45,10 +45,32 @@
       </form>
     </section>
 
+    <section id="vista-bloqueo" class="tarjeta oculto">
+      <h1 class="titulo">Sesión bloqueada</h1>
+      <p class="subtitulo">La sesión queda abierta para cambiar de usuario, pero no para operar.</p>
+      <p class="bloqueo-nombre" id="bloqueo-nombre"></p>
+      <button id="boton-desbloquear" class="boton" type="button">Desbloquear</button>
+      <hr class="separador">
+      <h2 class="seccion-titulo">Cambiar de usuario</h2>
+      <p class="subtitulo">Solo aparecen las cuentas que configuraron un PIN.</p>
+      <form id="form-cambio" class="formulario" novalidate>
+        <label>Cuenta
+          <select name="user_id" id="cambio-usuario" required></select>
+        </label>
+        <label>PIN
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required>
+        </label>
+        <button type="submit">Cambiar de usuario</button>
+        <p class="aviso aviso--error" data-error="form-cambio" role="alert"></p>
+      </form>
+    </section>
+
     <section id="vista-app" class="oculto">
       <header class="cabecera">
         <span class="marca">Sistema de Consultorios</span>
         <span class="sesion"><span id="usuario-nombre"></span>
+          <button id="boton-pin" class="boton boton--secundario" type="button">Mi PIN</button>
+          <button id="boton-bloquear" class="boton boton--secundario" type="button">Bloquear</button>
           <button id="boton-salir" class="boton boton--secundario" type="button">Cerrar sesión</button>
         </span>
       </header>
