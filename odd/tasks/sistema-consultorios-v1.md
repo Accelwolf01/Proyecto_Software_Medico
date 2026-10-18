@@ -1,9 +1,9 @@
 # Sistema Consultorios v1 — Hoja de ruta de tareas (ODD)
 
-**Estado:** pendiente de aprobación
+**Estado:** aprobada y en ejecución — fases 0, 1 y 2 completas; la fase 3 es la siguiente
 **Creado:** 2026-10-17
 **Repositorio:** `Proyecto_Software_Medico`
-**Rama de trabajo:** `develop` (destino del push por definir en T0.1)
+**Rama de trabajo:** `feature/v1-core`, creada desde `develop`. El push y el PR siguen pendientes de decisión
 
 ---
 
@@ -80,7 +80,7 @@ la custodia de la información.
 | Modelo de permisos | **Roles + excepciones por usuario** | Un permiso puede venir del rol o de una excepción individual; la denegación explícita gana |
 | Identidad | **Una cuenta por persona** | La historia clínica exige saber con exactitud quién registró cada anotación; las credenciales compartidas destruyen esa posibilidad |
 | Clave del servidor | **Autoriza una máquina, no una persona** | Sirve para emparejar un equipo cliente con el servidor; no identifica a nadie ni otorga permisos |
-| Llave del consultorio | **Cifra los respaldos; la custodia es del dueño** | Cualquier usuario autorizado puede generar un respaldo, pero sin la llave el archivo es ilegible. Separa la comodidad (que el respaldo nunca se deje de hacer) de la custodia (que solo el dueño pueda abrirlo) |
+| Llave del consultorio | **Sin llave y sin cifrado en la v1**, por decisión del responsable (ver DA-4) | Ni la base viva ni el respaldo se cifran. Consecuencia aceptada: el respaldo es un archivo plano con todas las historias clínicas legibles, así que su protección es la **custodia física** y no la criptografía. El producto tiene que decirlo y **nunca insinuar que protege lo que no protege** |
 | Roles nuevos | **Los crea el administrador desde la interfaz** | Un rol es una fila con nombre y permisos; no tiene contraseña propia |
 | Simplicidad | **Modo simple por defecto, lo avanzado a un clic** | El administrador parte de plantillas y nunca ve la matriz de permisos salvo que la pida |
 | Presets | **Por tipo de consultorio** | El asistente inicial crea los roles estándar según el perfil elegido |
@@ -370,7 +370,7 @@ apoya todo lo demás.
 - [x] `T1.26` Las acciones del administrador también se auditan; nadie queda fuera del registro
 - [x] `T1.27` Vista de auditoría **por usuario**: qué hizo cada persona, en el rango de fechas que el dueño elija
 - [x] `T1.28` Permiso explícito y auditoría para las operaciones que sacan datos en masa (respaldo completo y exportación)
-- [ ] `T1.29` **Rescate del administrador**: recuperar el acceso cuando la cuenta de superadministrador pierde su contraseña, usando la llave del consultorio. Un consultorio no puede quedar fuera de sus propias historias clínicas
+- [ ] `T1.29` **Rescate del administrador por presencia física**: cuando la única cuenta de superadministrador pierde su contraseña, se detiene el servidor y se ejecuta un comando de recuperación en esa misma máquina, que obliga a fijar una contraseña nueva. Un consultorio no puede quedar fuera de sus propias historias clínicas. Sin llave (ver DA-4) el rescate no puede depender de ningún secreto, y a cambio deja un registro imborrable del momento en que se hizo
 - [x] `T1.30` **Arranque inicial**: si no existe ningún usuario, el sistema exige crear el primer superadministrador antes de permitir cualquier otra cosa. Sin esto hay un círculo cerrado — no se puede crear un usuario sin iniciar sesión, y no se puede iniciar sesión sin un usuario
 
 **Demostrable:** crear una secretaría que no pueda abrir historias clínicas ni llamando la
@@ -386,11 +386,14 @@ registro de auditoría.
 - [x] `T2.6` Interfaz de administración para agregar, reordenar y deshabilitar campos
 - [x] `T2.7` **Autorización de tratamiento de datos personales** (Ley 1581): captura, versión del texto aceptado, medio y conservación como prueba ante el titular o la autoridad
 - [x] `T2.8` Autorización y revocación de acceso de terceros por parte del titular (art. 22, parágrafo)
-- [x] `T2.9` **Importación de pacientes** desde CSV o Excel, con previsualización y detección de duplicados antes de confirmar
+- [x] `T2.9` **Importación de pacientes** desde CSV, con previsualización (el formato `.xlsx` queda diferido: leerlo es viable sin CGO, pero no vale una dependencia grande por un clic de menú; la interfaz explica cómo exportar desde Excel) y detección de duplicados antes de confirmar
 
 **Demostrable:** agregar un campo "segundo teléfono", usarlo, deshabilitarlo; el dato sobrevive.
 
 ### Fase 3 — Historia clínica y correcciones
+
+Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo inmutable:** modelo de atención, rechazo a nivel de base, ciclo de firma, corrección aditiva, línea de tiempo y encadenamiento de hashes (`T3.1`–`T3.7`, `T3.9`). **Tanda 2 — contenido clínico y derechos del titular:** alergias, antecedentes, adjuntos, estructura por especialidad y corrección administrativa a solicitud del titular (`T3.8`, `T3.10`–`T3.13`). La Tanda 1 va primero porque la Tanda 2 se apoya en ella: no tiene sentido modelar una alergia si todavía no existe una atención inmutable donde colgarla.
+
 - [ ] `T3.1` Modelo de atención (encuentro), aditivo, con marca de tiempo del servidor
 - [ ] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
 - [ ] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
@@ -446,17 +449,18 @@ registro de auditoría.
 
 ### Fase 8 — Respaldo y promoción
 - [ ] `T8.1` Instantánea consistente (base de datos más documentos) con suma de verificación
-- [ ] `T8.2` Respaldo programado y a demanda. Puede generarlo cualquier usuario autorizado, pero el archivo sale **cifrado con la llave del consultorio**, de modo que solo el dueño pueda restaurarlo. Queda auditado
+- [ ] `T8.2` Respaldo programado y a demanda. Puede generarlo cualquier usuario autorizado y queda auditado. **El archivo no va cifrado** (ver DA-4), así que la interfaz advierte de forma explícita que contiene historias clínicas legibles y que su protección depende de dónde se lo guarde
 - [ ] `T8.3` Flujo de restauración
 - [ ] `T8.4` Promoción de un cliente a servidor restaurando un respaldo
 - [ ] `T8.5` Procedimiento de respaldo y restauración escrito para un lector no técnico
-- [ ] `T8.6` **Prueba de la llave**: en la configuración inicial y de forma periódica, el sistema exige comprobar que el dueño puede descifrar un respaldo. Una llave perdida convierte *todos* los respaldos en archivos ilegibles, así que no puede descubrirse el día de la emergencia
-- [ ] `T8.7` Respaldo **fuera del consultorio**: copia automática a un destino externo (unidad removible o carpeta sincronizada), con aviso al dueño cuando ese destino lleva demasiado tiempo sin conectarse. Un respaldo que vive al lado del original no protege del incendio ni del robo
+- [ ] `T8.6` **Prueba de restauración**: de forma periódica, el sistema exige restaurar un respaldo en un entorno de prueba y confirmar que los datos están completos. Un respaldo que nunca se probó no se sabe si sirve, y descubrirlo el día de la emergencia es demasiado tarde
+- [ ] `T8.7` Respaldo **fuera del consultorio**: copia automática a un destino externo, con aviso al dueño cuando ese destino lleva demasiado tiempo sin conectarse. Un respaldo que vive al lado del original no protege del incendio ni del robo. **Pero sin cifrado (ver DA-4) una carpeta sincronizada en la nube saca las historias del consultorio en claro**, así que el destino por defecto tiene que ser un medio físico bajo custodia del dueño y la interfaz tiene que advertir la diferencia sin eufemismos
 - [ ] `T8.8` Estimación del crecimiento de la base con adjuntos (fotos y laboratorios) y aviso al dueño cuando el volumen empiece a comprometer el respaldo o el equipo
 - [ ] `T8.9` **Archivo central, no purga**: las historias que salen de la ventana de gestión se **mueven** a un archivo bajo custodia del consultorio, con recuperación en un clic cuando el paciente vuelve. Nunca se borran: la retención legal es de quince años
 - [ ] `T8.10` **Adjuntos**: compresión y redimensionado al guardar. Las fotografías y las radiografías son lo que de verdad pesa; el texto clínico es insignificante al lado
 - [ ] `T8.11` Retención y purga de lo que **no** es historia clínica: sesiones, archivos temporales y eventos técnicos
 - [ ] `T8.12` Prueba negativa: no debe existir ninguna vía en el sistema que destruya un registro clínico antes de su ventana de retención
+- [ ] `T8.13` **Nuevo ADR que suceda al `0016` (llave del consultorio) y que amplíe el `0021` al respaldo**, más la corrección del `README.md`, que todavía afirma que el respaldo va cifrado. En este repositorio el registro ADR **no reescribe** una decisión: la sucede con un ADR nuevo y el anterior queda marcado como superado. Dejar escrito sin eufemismos qué protege la custodia física y qué no
 
 ### Fase 9 — Instalador y despliegue
 - [ ] `T9.1` Elegir y automatizar el instalador de Windows (ver DA-2)
@@ -552,10 +556,10 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 
 | ID | Decisión | Opciones | Vence en |
 |---|---|---|---|
-| **DA-1** | Cifrado en reposo frente a compilación cruzada | **Resuelta el 2026-10-17: sin cifrado de la base viva en la v1**, por decisión del responsable del proyecto. El respaldo **sí** sigue cifrado con la llave del consultorio (`T8.2`), que es lo que de verdad circula. Consecuencia aceptada y que debe quedar escrita: quien se lleve el servidor o copie el archivo de base puede leer todas las historias. Queda **diferida, no descartada**: el acceso a datos no debe cerrar la puerta a añadirla más adelante | Resuelta en Fase 1 |
+| **DA-1** | Cifrado de la base viva | **Resuelta el 2026-10-17: sin cifrado en la v1**, por decisión del responsable. Quien se lleve el servidor o copie el archivo de base puede leer todas las historias, y el producto tiene que decirlo. Queda **diferida, no descartada**: el acceso a datos no debe cerrar la puerta a añadirla más adelante | Resuelta en Fase 1 |
 | **DA-2** | Herramienta del instalador | Inno Setup / NSIS / MSIX | Fase 9 |
 | **DA-3** | Arranque automático del servidor | Servicio de Windows / aplicación de bandeja / entrada de inicio | Fase 9 |
-| **DA-4** | Manejo de la **llave del consultorio** frente a la recuperación | Frase de recuperación / archivo de resguardo / pérdida aceptada. **Alcance ampliado:** la llave cifra los respaldos (`T8.2`), así que perderla no deja ilegible solo la base viva, sino también el respaldo — que es lo único que salva al consultorio si el servidor muere | Fase 1 |
+| **DA-4** | Manejo de la **llave del consultorio** | **Resuelta el 2026-10-17: sin llave y sin cifrado en la v1**, por decisión del responsable. No hay frase de recuperación, ni archivo de resguardo, ni cifrado del respaldo (`T8.2`). Consecuencias aceptadas: la protección del respaldo pasa a ser la **custodia física** y no la criptografía; una carpeta sincronizada en la nube dejaría las historias en claro; y el rescate del administrador (`T1.29`) deja de poder depender de un secreto y pasa a ser por presencia física. Queda **diferida, no descartada** | Resuelta en Fase 1 |
 | **DA-5** | Estrategia de cadena de entrega | `stacked-to-main` frente a `feature-branch-chain` | Antes del primer push |
 | **DA-6** | Motor de renderizado de documentos | (a) biblioteca de PDF en Go puro, sin dependencias externas ni compilador de C, con más trabajo para plantillas ricas; (b) HTML renderizado por un motor de navegador, mucho más cómodo para plantillas vistosas pero con un binario grande y más pesado. Define además si el consultorio podrá editar sus propias plantillas | Fase 5 |
 | **DA-7** | Alcance del **archivo central** frente al crecimiento de la base | (a) archivo por antigüedad en el mismo equipo, con recuperación en un clic cuando el paciente vuelve; (b) archivo en un medio externo que el dueño custodia, que libera de verdad al equipo principal pero agrega un segundo elemento que cuidar; (c) sin archivado, solo compresión de adjuntos y aviso de crecimiento. **Descartada la purga de registros clínicos**: contradice los quince años de retención. La compresión de adjuntos (`T8.10`) es obligatoria en las tres | Fase 8 |
@@ -593,6 +597,9 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.1` — rama de trabajo | Verificada: `feature/v1-core` existe y está activa, creada desde `develop` en la sesión previa. Sin trabajo pendiente |
 | 2026-10-17 | **Fase 1 cerrada salvo dos tareas**: Tanda 1 (identidad, permisos y auditoría) y Tanda 2 (modelo de permisos completo) en quince unidades de trabajo | Demostrable recorrido en el binario real: la secretaría recibe 403 en usuarios, roles, auditoría y acceso a historia; al conceder el permiso aparece la pestaña y el acceso pasa a 200; la concesión queda auditada. Bloqueo de puesto con PIN devuelve 423 con `/api/me` en 200. Quedan `T1.18` y `T1.29` |
 | 2026-10-17 | Resuelta **DA-1**: la base viva **no se cifra** en la v1, por decisión del responsable. El respaldo sí sigue cifrado con la llave del consultorio | `T1.18` reescrita como tarea de honestidad documental y de no cerrar la puerta; consecuencia de seguridad aceptada y registrada en §12 |
+| 2026-10-17 | Resuelta **DA-4**: **sin llave del consultorio y sin cifrado** en la v1, por decisión del responsable. Se retira el cifrado del respaldo que `T8.2` exigía | §4 y §12 actualizadas; `T8.2`, `T8.6` y `T8.7` reescritas; `T1.29` pasa a **rescate por presencia física**, sin secreto y con registro imborrable; nueva `T8.13`. Consecuencia aceptada: la protección del respaldo es la custodia física, no la criptografía |
+| 2026-10-17 | Construido el **Segundo Cerebro** en Obsidian: bóveda con 18 notas, 111 wikilinks verificados sin enlaces rotos, y la regla de no duplicación escrita en la nota raíz | Bóveda `Segundo_Cerebro`: proyecto, dominio, legal, arquitectura, decisiones y bitácora. La bóveda enlaza la hoja de ruta y los ADR, nunca los copia |
+| 2026-10-17 | Sincronizada la bóveda con DA-1 y DA-4: 20 notas, 123 wikilinks, 0 roto. Nueva nota "Sin llave del consultorio" | **Deuda conocida y registrada:** `docs/adr/0016-llave-consultorio.md`, `docs/adr/0021-sin-cifrado-de-la-base-viva.md` y el `README.md` **todavía afirman que el respaldo va cifrado**. Se corrigen en `T8.13`. Entre tanto la bóveda marca el ADR `0016` como "sin efecto en la v1" |
 | 2026-10-17 | `T1.1` — modelo de usuario y hash de contraseñas | `internal/auth/password.go` con argon2id (memoria 64 MiB, 1 iteración, paralelismo 4, clave de 32 bytes, sal de 16), formato PHC y comparación en tiempo constante; `Create`, `Authenticate`, `Update`, `Disable` y `Enable` en `internal/auth/user.go`; la contraseña nunca se guarda, se registra ni aparece en un error |
 | 2026-10-17 | `T1.2` — registro de permisos | `internal/permissions`: cada módulo declara sus capacidades al arrancar (`auth.Capabilities`, `permissions.Capabilities`) y `main` compone el registro; una pantalla nueva no obliga a tocar el código de permisos |
 | 2026-10-17 | `T1.3` — roles como datos | `migrations/0002_permissions.sql` con `role_permissions`; `ListRoles` para asignarlos y mostrarlos; no existe ningún `if rol == "admin"` en el código |
