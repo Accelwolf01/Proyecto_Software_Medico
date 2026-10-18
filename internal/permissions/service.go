@@ -27,6 +27,14 @@ var (
 	ErrUnknownPermission = errors.New("el permiso no está declarado por ningún módulo")
 	// ErrNoOverride indica que no existe una excepción para ese usuario y permiso.
 	ErrNoOverride = errors.New("no hay una excepción para ese usuario y permiso")
+	// ErrRoleNotFound indica que no existe un rol con ese identificador.
+	ErrRoleNotFound = errors.New("el rol no existe")
+	// ErrInvalidRole indica datos de rol inválidos.
+	ErrInvalidRole = errors.New("datos de rol inválidos")
+	// ErrRoleNameTaken indica que ya existe un rol con ese nombre.
+	ErrRoleNameTaken = errors.New("ya existe un rol con ese nombre")
+	// ErrUnknownPreset indica que la plantilla indicada no existe.
+	ErrUnknownPreset = errors.New("la plantilla de rol indicada no existe")
 )
 
 // Override es una excepción individual vigente.
@@ -287,6 +295,179 @@ func (s *Service) OverridesForUser(ctx context.Context, userID int64) ([]Overrid
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// Presets devuelve las plantillas de rol del producto, recortadas a las
+// capacidades declaradas.
+func (s *Service) Presets() []Preset {
+	return BuildPresets(s.registry)
+}
+
+// Navigation devuelve los módulos que el usuario puede ver, en el orden en que
+// se declararon. Un módulo aparece cuando el usuario posee la capacidad que lo
+// revela; si no la declara, cuando posee cualquier capacidad suya.
+func (s *Service) Navigation(ctx context.Context, p Principal) ([]Module, error) {
+	set, err := s.Effective(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return s.navigationFrom(set), nil
+}
+
+// navigationFrom filtra los módulos declarados según un conjunto de permisos.
+func (s *Service) navigationFrom(set map[string]bool) []Module {
+	modules := s.registry.Modules()
+	out := make([]Module, 0, len(modules))
+	for _, mod := range modules {
+		if s.moduleVisible(mod, set) {
+			out = append(out, mod)
+		}
+	}
+	return out
+}
+
+// moduleVisible decide si un módulo aparece: por su capacidad de navegación, o
+// por cualquier capacidad suya si no declara una.
+func (s *Service) moduleVisible(mod Module, set map[string]bool) bool {
+	if mod.NavPermission != "" {
+		return set[mod.NavPermission]
+	}
+	for _, def := range s.registry.All() {
+		if def.Module == mod.Key && set[def.Key] {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveDetailed resuelve el permiso efectivo de cada capacidad declarada,
+// con su origen: rol, excepción o ambos. Ordena por clave para que la interfaz
+// de administración sea estable.
+func (s *Service) EffectiveDetailed(ctx context.Context, p Principal) ([]EffectivePermission, error) {
+	roleSet := map[string]bool{}
+	if !p.IsSuperadmin && p.RoleID != 0 {
+		rows, err := s.db.QueryContext(ctx, "SELECT permission FROM role_permissions WHERE role_id = ?", p.RoleID)
+		if err != nil {
+			return nil, fmt.Errorf("leer los permisos del rol: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var permission string
+			if err := rows.Scan(&permission); err != nil {
+				return nil, fmt.Errorf("leer un permiso del rol: %w", err)
+			}
+			roleSet[permission] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("recorrer los permisos del rol: %w", err)
+		}
+	}
+
+	overrides := map[string]Effect{}
+	rows, err := s.db.QueryContext(ctx, "SELECT permission, effect FROM user_permission_overrides WHERE user_id = ?", p.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("leer las excepciones del usuario: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var permission, effect string
+		if err := rows.Scan(&permission, &effect); err != nil {
+			return nil, fmt.Errorf("leer una excepción del usuario: %w", err)
+		}
+		overrides[permission] = Effect(effect)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("recorrer las excepciones del usuario: %w", err)
+	}
+
+	defs := s.registry.All()
+	out := make([]EffectivePermission, 0, len(defs))
+	for _, def := range defs {
+		item := EffectivePermission{Key: def.Key, FromRole: roleSet[def.Key]}
+		if override, ok := overrides[def.Key]; ok {
+			item.Override = override
+		}
+		switch {
+		case p.IsSuperadmin:
+			item.Granted = true
+			item.Origin = OriginSuperadmin
+		case item.Override == EffectDeny:
+			item.Granted = false
+			item.Origin = OriginOverride
+		case item.FromRole && item.Override == EffectAllow:
+			item.Granted = true
+			item.Origin = OriginBoth
+		case item.FromRole:
+			item.Granted = true
+			item.Origin = OriginRole
+		case item.Override == EffectAllow:
+			item.Granted = true
+			item.Origin = OriginOverride
+		default:
+			item.Granted = false
+			item.Origin = OriginNone
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// OverrideIssues señala las excepciones que no cambian el resultado respecto del
+// rol (redundantes) o que deniegan lo que el rol concede (contradictorias). Sirve
+// para que el administrador limpie excepciones que ya no hacen falta.
+func (s *Service) OverrideIssues(ctx context.Context, userID, roleID int64) ([]OverrideIssue, error) {
+	roleSet := map[string]bool{}
+	if roleID != 0 {
+		rows, err := s.db.QueryContext(ctx, "SELECT permission FROM role_permissions WHERE role_id = ?", roleID)
+		if err != nil {
+			return nil, fmt.Errorf("leer los permisos del rol: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var permission string
+			if err := rows.Scan(&permission); err != nil {
+				return nil, fmt.Errorf("leer un permiso del rol: %w", err)
+			}
+			roleSet[permission] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("recorrer los permisos del rol: %w", err)
+		}
+	}
+
+	overrides, err := s.OverridesForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []OverrideIssue
+	for _, override := range overrides {
+		fromRole := roleSet[override.Permission]
+		switch {
+		case override.Effect == EffectAllow && fromRole:
+			out = append(out, OverrideIssue{
+				Permission: override.Permission,
+				Effect:     override.Effect,
+				Kind:       IssueRedundant,
+				Message:    "Concede un permiso que el rol ya concede: la excepción no cambia nada.",
+			})
+		case override.Effect == EffectDeny && !fromRole:
+			out = append(out, OverrideIssue{
+				Permission: override.Permission,
+				Effect:     override.Effect,
+				Kind:       IssueRedundant,
+				Message:    "Deniega un permiso que el rol no concede: la excepción no cambia nada.",
+			})
+		case override.Effect == EffectDeny && fromRole:
+			out = append(out, OverrideIssue{
+				Permission: override.Permission,
+				Effect:     override.Effect,
+				Kind:       IssueContradictory,
+				Message:    "Deniega un permiso que el rol concede: la excepción va en contra del rol.",
+			})
+		}
+	}
+	return out, nil
 }
 
 // audit registra el cambio de una excepción dentro de la transacción, de modo
