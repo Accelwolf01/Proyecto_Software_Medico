@@ -1,9 +1,9 @@
-// Package auth administra usuarios, contraseñas y sesiones.
+// Package auth administra usuarios, contraseÃ±as y sesiones.
 //
-// Las contraseñas se guardan como hash argon2id y nunca en claro; no se registran
-// en la auditoría ni aparecen en los mensajes de error. Las sesiones viven del
-// lado del servidor, con expiración y cierre, y la cookie del cliente solo lleva
-// un testigo opaco. El paquete declara las capacidades del módulo de usuarios
+// Las contraseÃ±as se guardan como hash argon2id y nunca en claro; no se registran
+// en la auditorÃ­a ni aparecen en los mensajes de error. Las sesiones viven del
+// lado del servidor, con expiraciÃ³n y cierre, y la cookie del cliente solo lleva
+// un testigo opaco. El paquete declara las capacidades del mÃ³dulo de usuarios
 // para que el registro de permisos las conozca al arrancar.
 package auth
 
@@ -20,7 +20,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
 
-// Claves de las capacidades del módulo de usuarios.
+// Claves de las capacidades del mÃ³dulo de usuarios.
 const (
 	PermUsersRead    = "users.read"
 	PermUsersCreate  = "users.create"
@@ -28,33 +28,33 @@ const (
 	PermUsersDisable = "users.disable"
 )
 
-// minPasswordLength es la longitud mínima aceptada para una contraseña.
+// minPasswordLength es la longitud mÃ­nima aceptada para una contraseÃ±a.
 const minPasswordLength = 8
 
-// Capabilities declara las capacidades que expone el módulo de usuarios.
+// Capabilities declara las capacidades que expone el mÃ³dulo de usuarios.
 func Capabilities() []permissions.Definition {
 	return []permissions.Definition{
-		{Key: PermUsersRead, Module: "users", Description: "Ver el listado de usuarios"},
-		{Key: PermUsersCreate, Module: "users", Description: "Crear usuarios"},
-		{Key: PermUsersUpdate, Module: "users", Description: "Editar los datos y el rol de un usuario"},
-		{Key: PermUsersDisable, Module: "users", Description: "Activar o desactivar usuarios"},
+		{Key: PermUsersRead, Module: permissions.ModuleUsers, Description: "Ver el listado de usuarios"},
+		{Key: PermUsersCreate, Module: permissions.ModuleUsers, Description: "Crear usuarios"},
+		{Key: PermUsersUpdate, Module: permissions.ModuleUsers, Description: "Editar los datos y el rol de un usuario"},
+		{Key: PermUsersDisable, Module: permissions.ModuleUsers, Description: "Activar o desactivar usuarios"},
 	}
 }
 
-// Errores del módulo de usuarios.
+// Errores del mÃ³dulo de usuarios.
 var (
-	// ErrInvalidCredentials es el error uniforme de autenticación. Se devuelve
-	// tanto si el usuario no existe como si la contraseña es incorrecta o la
-	// cuenta está desactivada, para no revelar qué usuarios existen.
-	ErrInvalidCredentials = errors.New("usuario o contraseña incorrectos")
+	// ErrInvalidCredentials es el error uniforme de autenticaciÃ³n. Se devuelve
+	// tanto si el usuario no existe como si la contraseÃ±a es incorrecta o la
+	// cuenta estÃ¡ desactivada, para no revelar quÃ© usuarios existen.
+	ErrInvalidCredentials = errors.New("usuario o contraseÃ±a incorrectos")
 	// ErrUserNotFound indica que no existe un usuario con ese identificador.
 	ErrUserNotFound = errors.New("el usuario no existe")
-	// ErrUsernameTaken indica que el nombre de usuario ya está en uso.
-	ErrUsernameTaken = errors.New("el nombre de usuario ya está en uso")
-	// ErrInvalidInput indica datos de usuario inválidos.
-	ErrInvalidInput = errors.New("datos de usuario inválidos")
-	// ErrLastSuperadmin impide dejar al sistema sin ningún superadministrador activo.
-	ErrLastSuperadmin = errors.New("no se puede desactivar al último superadministrador activo")
+	// ErrUsernameTaken indica que el nombre de usuario ya estÃ¡ en uso.
+	ErrUsernameTaken = errors.New("el nombre de usuario ya estÃ¡ en uso")
+	// ErrInvalidInput indica datos de usuario invÃ¡lidos.
+	ErrInvalidInput = errors.New("datos de usuario invÃ¡lidos")
+	// ErrLastSuperadmin impide dejar al sistema sin ningÃºn superadministrador activo.
+	ErrLastSuperadmin = errors.New("no se puede desactivar al Ãºltimo superadministrador activo")
 )
 
 // User es la cuenta de una persona. DisabledAt en cero significa habilitada.
@@ -70,22 +70,25 @@ type User struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 
-	// rawPasswordHash conserva el hash leído de la base para la verificación de
-	// credenciales. No se expone: no forma parte de la representación del usuario.
+	// HasPIN indica si la cuenta configurÃ³ un PIN de cambio rÃ¡pido.
+	HasPIN bool
+
+	// rawPasswordHash conserva el hash leÃ­do de la base para la verificaciÃ³n de
+	// credenciales. No se expone: no forma parte de la representaciÃ³n del usuario.
 	rawPasswordHash string
 }
 
-// Disabled informa si la cuenta está desactivada.
+// Disabled informa si la cuenta estÃ¡ desactivada.
 func (u User) Disabled() bool { return !u.DisabledAt.IsZero() }
 
-// passwordHash devuelve el hash almacenado, solo para la verificación interna.
+// passwordHash devuelve el hash almacenado, solo para la verificaciÃ³n interna.
 func (u User) passwordHash() string { return u.rawPasswordHash }
 
-// CreateUserInput reúne los datos para crear un usuario.
+// CreateUserInput reÃºne los datos para crear un usuario.
 type CreateUserInput struct {
 	Username       string
 	FullName       string
-	Password       string
+	Password       PersonCredential
 	RoleID         int64
 	IsSuperadmin   bool
 	DocumentType   string
@@ -121,15 +124,15 @@ func (s *UserService) Count(ctx context.Context) (int, error) {
 	return total, nil
 }
 
-// Create registra un usuario. La contraseña se guarda solo como hash.
+// Create registra un usuario. La contraseÃ±a se guarda solo como hash.
 func (s *UserService) Create(ctx context.Context, actorID int64, in CreateUserInput) (User, error) {
 	in.Username = strings.TrimSpace(in.Username)
 	in.FullName = strings.TrimSpace(in.FullName)
 	if in.Username == "" || in.FullName == "" {
 		return User{}, fmt.Errorf("%w: nombre de usuario y nombre completo son obligatorios", ErrInvalidInput)
 	}
-	if len([]rune(in.Password)) < minPasswordLength {
-		return User{}, fmt.Errorf("%w: la contraseña debe tener al menos %d caracteres", ErrInvalidInput, minPasswordLength)
+	if len([]rune(string(in.Password))) < minPasswordLength {
+		return User{}, fmt.Errorf("%w: la contraseÃ±a debe tener al menos %d caracteres", ErrInvalidInput, minPasswordLength)
 	}
 
 	taken, err := s.usernameExists(ctx, in.Username)
@@ -148,7 +151,7 @@ func (s *UserService) Create(ctx context.Context, actorID int64, in CreateUserIn
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return User{}, fmt.Errorf("iniciar la transacción de alta de usuario: %w", err)
+		return User{}, fmt.Errorf("iniciar la transacciÃ³n de alta de usuario: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -181,8 +184,8 @@ func (s *UserService) Create(ctx context.Context, actorID int64, in CreateUserIn
 }
 
 // Authenticate valida las credenciales y devuelve el usuario. Devuelve el mismo
-// error para usuario inexistente, contraseña incorrecta o cuenta desactivada.
-func (s *UserService) Authenticate(ctx context.Context, username, password string) (User, error) {
+// error para usuario inexistente, contraseÃ±a incorrecta o cuenta desactivada.
+func (s *UserService) Authenticate(ctx context.Context, username string, password PersonCredential) (User, error) {
 	user, err := s.ByUsername(ctx, username)
 	if errors.Is(err, ErrUserNotFound) {
 		return User{}, ErrInvalidCredentials
@@ -205,7 +208,7 @@ func (s *UserService) ByID(ctx context.Context, id int64) (User, error) {
 	return s.queryUser(ctx, "WHERE id = ?", id)
 }
 
-// ByUsername busca un usuario por su nombre de usuario, sin distinguir mayúsculas.
+// ByUsername busca un usuario por su nombre de usuario, sin distinguir mayÃºsculas.
 func (s *UserService) ByUsername(ctx context.Context, username string) (User, error) {
 	return s.queryUser(ctx, "WHERE username = ?", strings.TrimSpace(username))
 }
@@ -240,7 +243,7 @@ func (s *UserService) Update(ctx context.Context, actorID, id int64, in UpdateUs
 	if in.FullName != nil {
 		after.FullName = strings.TrimSpace(*in.FullName)
 		if after.FullName == "" {
-			return User{}, fmt.Errorf("%w: el nombre completo no puede quedar vacío", ErrInvalidInput)
+			return User{}, fmt.Errorf("%w: el nombre completo no puede quedar vacÃ­o", ErrInvalidInput)
 		}
 	}
 	if in.RoleID != nil {
@@ -258,7 +261,7 @@ func (s *UserService) Update(ctx context.Context, actorID, id int64, in UpdateUs
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return User{}, fmt.Errorf("iniciar la transacción de edición: %w", err)
+		return User{}, fmt.Errorf("iniciar la transacciÃ³n de ediciÃ³n: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -272,7 +275,7 @@ func (s *UserService) Update(ctx context.Context, actorID, id int64, in UpdateUs
 		return User{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return User{}, fmt.Errorf("confirmar la edición: %w", err)
+		return User{}, fmt.Errorf("confirmar la ediciÃ³n: %w", err)
 	}
 	return after, nil
 }
@@ -288,8 +291,8 @@ func (s *UserService) Disable(ctx context.Context, actorID, id int64) error {
 		return nil
 	}
 
-	// El sistema no puede quedar sin ningún superadministrador activo: sin él
-	// nadie podría administrar usuarios ni permisos.
+	// El sistema no puede quedar sin ningÃºn superadministrador activo: sin Ã©l
+	// nadie podrÃ­a administrar usuarios ni permisos.
 	if target.IsSuperadmin {
 		if err := s.ensureNotLastSuperadmin(ctx); err != nil {
 			s.auditRefusal(ctx, actorID, target, "user.disable_refused")
@@ -300,7 +303,7 @@ func (s *UserService) Disable(ctx context.Context, actorID, id int64) error {
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("iniciar la transacción de baja: %w", err)
+		return fmt.Errorf("iniciar la transacciÃ³n de baja: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -329,7 +332,7 @@ func (s *UserService) Enable(ctx context.Context, actorID, id int64) error {
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("iniciar la transacción de alta: %w", err)
+		return fmt.Errorf("iniciar la transacciÃ³n de alta: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -357,7 +360,8 @@ func (s *UserService) ActiveSuperadminCount(ctx context.Context) (int, error) {
 // --- auxiliares ---
 
 const userColumns = `u.id, u.username, u.full_name, u.role_id, u.is_superadmin,
-	u.document_type, u.document_number, u.password_hash, u.disabled_at, u.created_at, u.updated_at`
+	u.document_type, u.document_number, u.password_hash, u.disabled_at, u.created_at, u.updated_at,
+	u.pin_hash IS NOT NULL`
 
 func (s *UserService) queryUser(ctx context.Context, where string, arg any) (User, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users u "+where, arg)
@@ -375,7 +379,7 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-// scanUser lee una fila de usuario. El hash de la contraseña se descarta de
+// scanUser lee una fila de usuario. El hash de la contraseÃ±a se descarta de
 // inmediato: solo lo necesita Authenticate, que lo lee aparte.
 func scanUser(row scanner) (User, error) {
 	var (
@@ -388,9 +392,10 @@ func scanUser(row scanner) (User, error) {
 		disabledAt   sql.NullString
 		createdAt    string
 		updatedAt    string
+		hasPIN       int
 	)
 	if err := row.Scan(&u.ID, &u.Username, &u.FullName, &roleID, &superadmin,
-		&docType, &docNumber, &passwordHash, &disabledAt, &createdAt, &updatedAt); err != nil {
+		&docType, &docNumber, &passwordHash, &disabledAt, &createdAt, &updatedAt, &hasPIN); err != nil {
 		return User{}, err
 	}
 	if roleID.Valid {
@@ -415,6 +420,7 @@ func scanUser(row scanner) (User, error) {
 		u.UpdatedAt = t
 	}
 	u.rawPasswordHash = passwordHash
+	u.HasPIN = hasPIN == 1
 	return u, nil
 }
 
@@ -427,7 +433,7 @@ func (s *UserService) usernameExists(ctx context.Context, username string) (bool
 	return exists == 1, nil
 }
 
-// ensureNotLastSuperadmin impide una operación que dejaría al sistema sin ningún
+// ensureNotLastSuperadmin impide una operaciÃ³n que dejarÃ­a al sistema sin ningÃºn
 // superadministrador activo.
 func (s *UserService) ensureNotLastSuperadmin(ctx context.Context) error {
 	count, err := s.ActiveSuperadminCount(ctx)
@@ -440,7 +446,7 @@ func (s *UserService) ensureNotLastSuperadmin(ctx context.Context) error {
 	return nil
 }
 
-// auditRefusal registra en la bitácora una operación que el sistema rechazó.
+// auditRefusal registra en la bitÃ¡cora una operaciÃ³n que el sistema rechazÃ³.
 // Auditar los rechazos importa tanto como auditar los cambios.
 func (s *UserService) auditRefusal(ctx context.Context, actorID int64, target User, action string) {
 	if s.auditor == nil {
@@ -455,8 +461,8 @@ func (s *UserService) auditRefusal(ctx context.Context, actorID int64, target Us
 	})
 }
 
-// auditUser registra el cambio dentro de la transacción. Nunca incluye la
-// contraseña ni su hash.
+// auditUser registra el cambio dentro de la transacciÃ³n. Nunca incluye la
+// contraseÃ±a ni su hash.
 func (s *UserService) auditUser(ctx context.Context, tx *sql.Tx, actorID int64, action, beforeHash string, user User) error {
 	if s.auditor == nil {
 		return nil
@@ -471,12 +477,12 @@ func (s *UserService) auditUser(ctx context.Context, tx *sql.Tx, actorID int64, 
 		Details:    user.auditDetails(),
 	}
 	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
-		return fmt.Errorf("registrar la auditoría del usuario: %w", err)
+		return fmt.Errorf("registrar la auditorÃ­a del usuario: %w", err)
 	}
 	return nil
 }
 
-// auditState es la vista del usuario que se puede auditar: sin contraseña.
+// auditState es la vista del usuario que se puede auditar: sin contraseÃ±a.
 func (u User) auditState() map[string]any {
 	return map[string]any{
 		"username":      u.Username,

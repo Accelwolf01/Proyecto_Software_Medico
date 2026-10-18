@@ -24,7 +24,7 @@ type setupRequest struct {
 }
 
 // handleSetup crea el primer superadministrador. Solo funciona mientras no
-// exista ningún usuario; después queda cerrado.
+// exista ningÃºn usuario; despuÃ©s queda cerrado.
 func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if !s.isSetupRequired() {
 		writeError(w, http.StatusConflict, "el sistema ya fue configurado")
@@ -39,7 +39,7 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	user, err := s.opts.Users.Create(r.Context(), 0, auth.CreateUserInput{
 		Username:     in.Username,
 		FullName:     in.FullName,
-		Password:     in.Password,
+		Password:     auth.PersonCredential(in.Password),
 		IsSuperadmin: true,
 	})
 	if err != nil {
@@ -49,7 +49,7 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 
 	s.setSetupComplete()
 	if err := s.startSession(w, r, user); err != nil {
-		writeError(w, http.StatusInternalServerError, "se creó el administrador, pero no se pudo iniciar sesión")
+		writeError(w, http.StatusInternalServerError, "se creÃ³ el administrador, pero no se pudo iniciar sesiÃ³n")
 		return
 	}
 	payload, err := s.identityPayload(r.Context(), user)
@@ -60,29 +60,29 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, payload)
 }
 
-// loginRequest es el cuerpo del inicio de sesión.
+// loginRequest es el cuerpo del inicio de sesiÃ³n.
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
-// handleLogin valida las credenciales y abre una sesión.
+// handleLogin valida las credenciales y abre una sesiÃ³n.
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var in loginRequest
 	if !decodeJSON(w, r, &in) {
 		return
 	}
 
-	user, err := s.opts.Users.Authenticate(r.Context(), in.Username, in.Password)
+	user, err := s.opts.Users.Authenticate(r.Context(), in.Username, auth.PersonCredential(in.Password))
 	if err != nil {
-		// El intento fallido se audita sin actor. Nunca se registra la contraseña.
+		// El intento fallido se audita sin actor. Nunca se registra la contraseÃ±a.
 		s.auditEvent(r, 0, "session.login_failed", "user", "", fmt.Sprintf(`{"username":%q}`, in.Username))
-		writeError(w, http.StatusUnauthorized, "usuario o contraseña incorrectos")
+		writeError(w, http.StatusUnauthorized, "usuario o contraseÃ±a incorrectos")
 		return
 	}
 
 	if err := s.startSession(w, r, user); err != nil {
-		writeError(w, http.StatusInternalServerError, "no se pudo iniciar la sesión")
+		writeError(w, http.StatusInternalServerError, "no se pudo iniciar la sesiÃ³n")
 		return
 	}
 	payload, err := s.identityPayload(r.Context(), user)
@@ -93,7 +93,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
-// handleLogout cierra la sesión vigente.
+// handleLogout cierra la sesiÃ³n vigente.
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	rc := currentRequest(r)
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
@@ -118,7 +118,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
-// handleListPermissions devuelve el catálogo de capacidades declaradas.
+// handleListPermissions devuelve el catÃ¡logo de capacidades declaradas.
 func (s *server) handleListPermissions(w http.ResponseWriter, r *http.Request) {
 	defs := s.opts.Perms.Registry().All()
 	items := make([]map[string]string, 0, len(defs))
@@ -145,7 +145,7 @@ func (s *server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"roles": items})
 }
 
-// handleListUsers lista las cuentas, sin exponer nunca la contraseña ni su hash.
+// handleListUsers lista las cuentas, sin exponer nunca la contraseÃ±a ni su hash.
 func (s *server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.opts.Users.List(r.Context())
 	if err != nil {
@@ -170,7 +170,7 @@ type createUserRequest struct {
 	DocumentNumber string `json:"document_number"`
 }
 
-// handleCreateUser crea una cuenta y audita la acción del administrador.
+// handleCreateUser crea una cuenta y audita la acciÃ³n del administrador.
 func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	var in createUserRequest
 	if !decodeJSON(w, r, &in) {
@@ -180,7 +180,7 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	user, err := s.opts.Users.Create(r.Context(), rc.user.ID, auth.CreateUserInput{
 		Username:       in.Username,
 		FullName:       in.FullName,
-		Password:       in.Password,
+		Password:       auth.PersonCredential(in.Password),
 		RoleID:         in.RoleID,
 		IsSuperadmin:   in.IsSuperadmin,
 		DocumentType:   in.DocumentType,
@@ -193,7 +193,7 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"user": userJSON(user)})
 }
 
-// updateUserRequest usa punteros para distinguir un campo ausente de uno vacío.
+// updateUserRequest usa punteros para distinguir un campo ausente de uno vacÃ­o.
 type updateUserRequest struct {
 	FullName     *string `json:"full_name"`
 	RoleID       *int64  `json:"role_id"`
@@ -223,7 +223,7 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": userJSON(user)})
 }
 
-// handleDisableUser desactiva una cuenta, respetando la protección del último
+// handleDisableUser desactiva una cuenta, respetando la protecciÃ³n del Ãºltimo
 // superadministrador activo.
 func (s *server) handleDisableUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
@@ -252,7 +252,7 @@ func (s *server) handleEnableUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// overrideRequest es el cuerpo de una excepción individual.
+// overrideRequest es el cuerpo de una excepciÃ³n individual.
 type overrideRequest struct {
 	Permission string `json:"permission"`
 	Effect     string `json:"effect"`
@@ -299,7 +299,7 @@ func (s *server) handleSetOverride(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user_id": id, "permission": in.Permission, "effect": in.Effect})
 }
 
-// handleDeleteOverride revoca una excepción individual.
+// handleDeleteOverride revoca una excepciÃ³n individual.
 func (s *server) handleDeleteOverride(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -340,7 +340,7 @@ func (s *server) effectivePermissions(ctx context.Context, p permissions.Princip
 	return keys, nil
 }
 
-// startSession crea la sesión, entrega la cookie y audita el acceso.
+// startSession crea la sesiÃ³n, entrega la cookie y audita el acceso.
 func (s *server) startSession(w http.ResponseWriter, r *http.Request, user auth.User) error {
 	token, session, err := s.opts.Sessions.Create(r.Context(), user.ID, r.RemoteAddr)
 	if err != nil {
@@ -351,7 +351,7 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, user auth.
 	return nil
 }
 
-// userJSON serializa un usuario sin contraseña ni hash.
+// userJSON serializa un usuario sin contraseÃ±a ni hash.
 func userJSON(user auth.User) map[string]any {
 	out := map[string]any{
 		"id":            user.ID,
@@ -371,12 +371,12 @@ func userJSON(user auth.User) map[string]any {
 	return out
 }
 
-// pathID lee el identificador de la ruta y responde con un error si es inválido.
+// pathID lee el identificador de la ruta y responde con un error si es invÃ¡lido.
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	raw := r.PathValue("id")
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "el identificador de usuario no es válido")
+		writeError(w, http.StatusBadRequest, "el identificador de usuario no es vÃ¡lido")
 		return 0, false
 	}
 	return id, true

@@ -27,7 +27,7 @@ var ErrInvalidHash = errors.New("el hash de contraseña no tiene un formato vál
 // HashPassword deriva un hash argon2id con sal aleatoria y lo devuelve en el
 // formato de cadena de contraseña (PHC): $argon2id$v=..$m=..,t=..,p=..$sal$hash.
 // La contraseña nunca se almacena ni se registra en claro.
-func HashPassword(password string) (string, error) {
+func HashPassword(password PersonCredential) (string, error) {
 	salt := make([]byte, argonSaltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generar la sal de la contraseña: %w", err)
@@ -43,7 +43,7 @@ func HashPassword(password string) (string, error) {
 // VerifyPassword comprueba si la contraseña corresponde al hash almacenado. La
 // comparación es de tiempo constante para no filtrar información por el tiempo
 // de respuesta.
-func VerifyPassword(password, encoded string) (bool, error) {
+func VerifyPassword(password PersonCredential, encoded string) (bool, error) {
 	params, salt, key, err := decodeHash(encoded)
 	if err != nil {
 		return false, err
