@@ -164,6 +164,64 @@ func TestExportIsAudited(t *testing.T) {
 	}
 }
 
+// TestAuditFilterByActorAndDateRange comprueba el filtro de la vista por
+// usuario y por rango de fechas, que es lo que permite responder "qué hizo
+// esta persona" (T1.27).
+func TestAuditFilterByActorAndDateRange(t *testing.T) {
+	h := newAPI(t)
+	admin, adminID := h.setupSuperadmin(t)
+	roleID := h.createRole(t, admin, "Secretaría", "", []string{"patients.read"})
+	otherID := h.createUser(t, admin, "otra", "Clave-Segura-1", roleID)
+
+	// La bitácora rechaza modificaciones y borrados, no inserciones: sembrar
+	// fechas conocidas evita depender del reloj para probar el rango.
+	if _, err := h.db.Exec(`INSERT INTO audit_log (occurred_at, actor_id, action, entity_type, entity_id) VALUES
+		('2025-01-10T12:00:00Z', ?, 'patient.read', 'patient', 'p1'),
+		('2025-02-10T12:00:00Z', ?, 'patient.read', 'patient', 'p2'),
+		('2025-03-10T12:00:00Z', ?, 'patient.read', 'patient', 'p3')`, adminID, otherID, adminID); err != nil {
+		t.Fatalf("no se pudieron sembrar eventos: %v", err)
+	}
+
+	pacientes := func(query string) []string {
+		rec := h.request(t, http.MethodGet, "/api/audit?"+query, "", admin)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/audit?%s: código = %d (%s)", query, rec.Code, rec.Body.String())
+		}
+		body := decodeMap(t, rec)
+		events, _ := body["events"].([]any)
+		var ids []string
+		for _, item := range events {
+			evento, _ := item.(map[string]any)
+			if evento["action"] == "patient.read" {
+				ids = append(ids, evento["entity_id"].(string))
+			}
+		}
+		return ids
+	}
+
+	if got := pacientes("action=patient.read&since=2025-02-01&until=2025-02-28"); !iguales(got, []string{"p2"}) {
+		t.Errorf("rango de fechas: %v, se esperaba [p2]", got)
+	}
+	if got := pacientes("action=patient.read&actor_id=" + itoa(adminID)); !iguales(got, []string{"p3", "p1"}) {
+		t.Errorf("filtro por usuario: %v, se esperaba [p3 p1]", got)
+	}
+	if got := pacientes("action=patient.read&since=no-es-una-fecha"); len(got) != 3 {
+		t.Errorf("fecha inválida: %v, se esperaban los 3 eventos", got)
+	}
+}
+
+func iguales(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestNavigationFollowsPermissions(t *testing.T) {
 	h := newAPI(t)
 	admin, _ := h.setupSuperadmin(t)

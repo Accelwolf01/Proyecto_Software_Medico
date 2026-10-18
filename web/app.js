@@ -522,6 +522,9 @@
       '<label>Acción <input name="action" placeholder="user.create"></label>' +
       '<label>Entidad <input name="entity_type" placeholder="user"></label>' +
       '<label>Identificador <input name="entity_id"></label>' +
+      '<label>Usuario (ID) <input name="actor_id" inputmode="numeric"></label>' +
+      '<label>Desde <input name="since" type="date"></label>' +
+      '<label>Hasta <input name="until" type="date"></label>' +
       '<button type="submit">Filtrar</button>';
     cont.appendChild(filtros);
 

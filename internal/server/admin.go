@@ -439,7 +439,34 @@ func auditFilter(r *http.Request) audit.Filter {
 			filter.Limit = limit
 		}
 	}
+	if since, ok := auditTime(query.Get("since"), false); ok {
+		filter.Since = since
+	}
+	if until, ok := auditTime(query.Get("until"), true); ok {
+		filter.Until = until
+	}
 	return filter
+}
+
+// auditTime interpreta una fecha del filtro. Acepta una marca RFC3339 o una
+// fecha sin hora; la fecha sin hora cubre el día completo en la zona horaria
+// del equipo, que es la que ve quien consulta la bitácora.
+func auditTime(raw string, endOfDay bool) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+		return parsed, true
+	}
+	parsed, err := time.ParseInLocation(time.DateOnly, raw, time.Local)
+	if err != nil {
+		return time.Time{}, false
+	}
+	if endOfDay {
+		return parsed.Add(24*time.Hour - time.Nanosecond), true
+	}
+	return parsed, true
 }
 
 // auditJSON serializa los eventos para la API.
