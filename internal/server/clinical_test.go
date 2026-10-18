@@ -140,3 +140,34 @@ func TestClinicalRoutesDenyWithoutPermission(t *testing.T) {
 		}
 	}
 }
+
+// TestSignedCorrectionRejectsHttpEdit: el endpoint de edición tampoco toca una
+// aclaración firmada. El ciclo se cierra igual que la atención.
+func TestSignedCorrectionRejectsHttpEdit(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+
+	patient := h.request(t, http.MethodPost, "/api/patients", `{"full_name":"Paciente Tres"}`, admin)
+	patientID := idFrom(t, patient, "patient")
+	created := h.request(t, http.MethodPost, "/api/patients/"+itoa(patientID)+"/clinical/records",
+		`{"content":"dosis original"}`, admin)
+	recordID := idFrom(t, created, "record")
+	if sign := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(recordID)+"/sign", "", admin); sign.Code != http.StatusOK {
+		t.Fatalf("firmar la atención: código = %d (%s)", sign.Code, sign.Body.String())
+	}
+
+	correction := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(recordID)+"/corrections",
+		`{"previous_text":"dosis original","corrected_text":"dosis correcta","reason":"error"}`, admin)
+	if correction.Code != http.StatusCreated {
+		t.Fatalf("crear la aclaración: código = %d (%s)", correction.Code, correction.Body.String())
+	}
+	correctionID := idFrom(t, correction, "record")
+	if sign := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(correctionID)+"/sign", "", admin); sign.Code != http.StatusOK {
+		t.Fatalf("firmar la aclaración: código = %d (%s)", sign.Code, sign.Body.String())
+	}
+
+	late := h.request(t, http.MethodPut, "/api/clinical/records/"+itoa(correctionID), `{"content":"alterado"}`, admin)
+	if late.Code != http.StatusConflict {
+		t.Fatalf("editar la aclaración firmada: código = %d, se esperaba %d", late.Code, http.StatusConflict)
+	}
+}

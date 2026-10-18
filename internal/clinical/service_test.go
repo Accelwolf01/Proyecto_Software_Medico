@@ -317,3 +317,51 @@ func TestCorrectionRequiresFullStructure(t *testing.T) {
 		t.Errorf("se guardaron %d aclaraciones incompletas", len(corrections))
 	}
 }
+
+// TestSignedRecordsRejectEveryServiceMutation cierra la puerta del servicio:
+// una atención firmada no se edita ni se vuelve a firmar, y una aclaración
+// firmada tampoco. El original conserva su contenido tras el intento.
+func TestSignedRecordsRejectEveryServiceMutation(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "tomas")
+	patientID := seedPatient(t, ctx, db, "Paciente Seis")
+
+	encounter, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "dosis original"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+	if _, err := svc.Sign(ctx, userID, encounter.ID); err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+	if _, err := svc.UpdateDraft(ctx, userID, encounter.ID, "dosis alterada"); !errors.Is(err, ErrNotDraft) {
+		t.Errorf("editar una atención firmada devolvió %v, se esperaba ErrNotDraft", err)
+	}
+	reloaded, err := svc.Get(ctx, encounter.ID)
+	if err != nil {
+		t.Fatalf("releer la atención: %v", err)
+	}
+	if reloaded.Content != "dosis original" {
+		t.Errorf("el contenido firmado cambió: %q", reloaded.Content)
+	}
+	if _, err := svc.Sign(ctx, userID, encounter.ID); !errors.Is(err, ErrAlreadySigned) {
+		t.Errorf("firmar dos veces devolvió %v, se esperaba ErrAlreadySigned", err)
+	}
+
+	correction, err := svc.CreateCorrection(ctx, userID, encounter.ID, CorrectionInput{
+		PreviousText:  "dosis original",
+		CorrectedText: "dosis correcta",
+		Reason:        "error de transcripción",
+	})
+	if err != nil {
+		t.Fatalf("crear la aclaración: %v", err)
+	}
+	if _, err := svc.Sign(ctx, userID, correction.ID); err != nil {
+		t.Fatalf("firmar la aclaración: %v", err)
+	}
+	if _, err := svc.UpdateDraft(ctx, userID, correction.ID, "texto alterado"); !errors.Is(err, ErrNotDraft) {
+		t.Errorf("editar una aclaración firmada devolvió %v, se esperaba ErrNotDraft", err)
+	}
+	if _, err := svc.Sign(ctx, userID, correction.ID); !errors.Is(err, ErrAlreadySigned) {
+		t.Errorf("firmar dos veces la aclaración devolvió %v, se esperaba ErrAlreadySigned", err)
+	}
+}
