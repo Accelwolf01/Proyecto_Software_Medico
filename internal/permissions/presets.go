@@ -28,10 +28,13 @@ const (
 )
 
 // professionalPermissions es el conjunto del profesional: lo clínico más el
-// trabajo de agenda.
+// trabajo de agenda. También puede registrar y revocar las autorizaciones de
+// datos y de terceros de sus pacientes.
 var professionalPermissions = []string{
 	PermPatientsRead,
 	PermPatientsUpdate,
+	PermPatientsDataAuthorization,
+	PermPatientsThirdParty,
 	PermClinicalRead,
 	PermClinicalWrite,
 	PermAppointmentsRead,
@@ -40,11 +43,15 @@ var professionalPermissions = []string{
 }
 
 // secretaryPermissions es el conjunto de secretaría: administra pacientes y
-// agenda, sin ninguna capacidad sobre la historia clínica.
+// agenda, sin ninguna capacidad sobre la historia clínica. Es quien recibe al
+// paciente y quien suele capturar las autorizaciones de datos.
 var secretaryPermissions = []string{
 	PermPatientsRead,
 	PermPatientsCreate,
 	PermPatientsUpdate,
+	PermPatientsImport,
+	PermPatientsDataAuthorization,
+	PermPatientsThirdParty,
 	PermAppointmentsRead,
 	PermAppointmentsManage,
 }

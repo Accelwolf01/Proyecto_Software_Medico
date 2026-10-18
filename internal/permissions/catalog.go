@@ -7,6 +7,7 @@ const (
 	ModuleUsers        = "users"
 	ModuleRoles        = "roles"
 	ModulePatients     = "patients"
+	ModuleCatalog      = "catalog"
 	ModuleClinical     = "clinical"
 	ModuleAppointments = "appointments"
 	ModuleReports      = "reports"
@@ -28,6 +29,20 @@ const (
 	PermPatientsCreate = "patients.create"
 	// PermPatientsUpdate permite editar los datos administrativos de un paciente.
 	PermPatientsUpdate = "patients.update"
+	// PermPatientsImport permite importar pacientes desde una planilla.
+	PermPatientsImport = "patients.import"
+	// PermPatientsDataAuthorization permite registrar y revocar la autorización
+	// de tratamiento de datos personales (Ley 1581).
+	PermPatientsDataAuthorization = "patients.data_authorization"
+	// PermPatientsThirdParty permite registrar y revocar la autorización de
+	// acceso de terceros que otorga el titular.
+	PermPatientsThirdParty = "patients.third_party"
+
+	// PermCatalogRead permite ver la parametrización: campos y especialidades.
+	PermCatalogRead = "catalog.read"
+	// PermCatalogManage permite agregar, reordenar y deshabilitar campos, y
+	// activar o desactivar especialidades.
+	PermCatalogManage = "catalog.manage"
 
 	// PermClinicalRead permite abrir la historia clínica de un paciente. Es la
 	// capacidad que separa a un profesional de una secretaría.
@@ -64,6 +79,12 @@ func ProductCapabilities() []Definition {
 		{Key: PermPatientsRead, Module: ModulePatients, Description: "Ver y buscar pacientes"},
 		{Key: PermPatientsCreate, Module: ModulePatients, Description: "Registrar pacientes"},
 		{Key: PermPatientsUpdate, Module: ModulePatients, Description: "Editar los datos administrativos de un paciente"},
+		{Key: PermPatientsImport, Module: ModulePatients, Description: "Importar pacientes desde una planilla"},
+		{Key: PermPatientsDataAuthorization, Module: ModulePatients, Description: "Registrar y revocar la autorización de tratamiento de datos"},
+		{Key: PermPatientsThirdParty, Module: ModulePatients, Description: "Registrar y revocar la autorización de acceso de terceros"},
+
+		{Key: PermCatalogRead, Module: ModuleCatalog, Description: "Ver la parametrización del consultorio"},
+		{Key: PermCatalogManage, Module: ModuleCatalog, Description: "Administrar campos y especialidades"},
 
 		{Key: PermClinicalRead, Module: ModuleClinical, Description: "Abrir la historia clínica de un paciente"},
 		{Key: PermClinicalWrite, Module: ModuleClinical, Description: "Registrar atenciones en la historia clínica"},
@@ -86,6 +107,7 @@ func ProductCapabilities() []Definition {
 func ProductModules() []Module {
 	return []Module{
 		{Key: ModulePatients, Label: "Pacientes", NavPermission: PermPatientsRead},
+		{Key: ModuleCatalog, Label: "Parametrización", NavPermission: PermCatalogRead},
 		{Key: ModuleClinical, Label: "Historia clínica", NavPermission: PermClinicalRead},
 		{Key: ModuleAppointments, Label: "Agenda", NavPermission: PermAppointmentsRead},
 		{Key: ModuleReports, Label: "Reportes", NavPermission: PermReportsRead},
