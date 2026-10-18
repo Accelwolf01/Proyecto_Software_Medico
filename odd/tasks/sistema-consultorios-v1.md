@@ -396,7 +396,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 
 - [x] `T3.1` Modelo de atención (encuentro), aditivo, con marca de tiempo del servidor
 - [x] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
-- [ ] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
+- [x] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
 - [ ] `T3.4` Nota aclaratoria que referencia al registro original por su ID
 - [ ] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
 - [ ] `T3.6` Vista de línea de tiempo que muestra el original y su aclaración juntos

@@ -28,6 +28,35 @@ func TestClinicalRecordsRequireServerTimestamp(t *testing.T) {
 	}
 }
 
+// TestClinicalRecordSealIsAllOrNothing: el cierre no se sella a medias. Un
+// signed_at sin signed_by (o al revés) es rechazado por la base.
+func TestClinicalRecordSealIsAllOrNothing(t *testing.T) {
+	ctx, db := newMigratedDB(t)
+	const now = "2026-10-17T15:04:05.123Z"
+
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO users (username, full_name, password_hash, created_at, updated_at) VALUES ('ana', 'Ana', 'h', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el usuario: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO patients (full_name, created_at, updated_at) VALUES ('Paciente', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el paciente: %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO clinical_records
+		(patient_id, kind, professional_id, created_by, created_at, updated_at, signed_at)
+		VALUES (1, 'encounter', 1, 1, ?, ?, ?)`, now, now, now); err == nil {
+		t.Error("se aceptó un cierre a medias: signed_at sin signed_by")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO clinical_records
+		(patient_id, kind, professional_id, created_by, created_at, updated_at, signed_by)
+		VALUES (1, 'encounter', 1, 1, ?, ?, 1)`, now, now); err == nil {
+		t.Error("se aceptó un cierre a medias: signed_by sin signed_at")
+	}
+}
+
 // TestClinicalRecordsRejectMutationOfSignedRecords es la prueba negativa de la
 // fase: una vez firmado, un registro no puede modificarse ni borrarse. Un
 // borrador sí se edita (lo exige el ciclo de firma), pero nunca se borra: la

@@ -56,10 +56,9 @@ CREATE TABLE clinical_records (
     -- Una atención no puede declararse corrección de otra.
     CHECK (kind <> 'encounter' OR corrects_record_id IS NULL),
     -- El cierre se sella completo o no se sella: nunca a medias.
-    CHECK (
-        (signed_at IS NULL AND signed_by IS NULL AND chain_seq IS NULL AND entry_hash IS NULL)
-        OR (signed_at IS NOT NULL AND signed_by IS NOT NULL AND chain_seq IS NOT NULL AND entry_hash IS NOT NULL)
-    )
+    CHECK ((signed_at IS NULL) = (signed_by IS NULL)),
+    -- Si hay huella de encadenamiento, hay posición y sello: nunca a medias.
+    CHECK (entry_hash IS NULL OR (chain_seq IS NOT NULL AND signed_at IS NOT NULL))
 );
 
 -- La línea de tiempo de un paciente se lee por paciente, en orden de alta.

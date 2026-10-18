@@ -157,3 +157,57 @@ func TestCreateEncounterRejectsUnknownPatient(t *testing.T) {
 		t.Fatal("se aceptó una atención sobre un paciente inexistente")
 	}
 }
+
+// TestDraftIsEditableAndSignClosesIt: un borrador se edita; al firmarlo queda
+// sellado con quién y cuándo, y a partir de ahí ni se edita ni se vuelve a
+// firmar.
+func TestDraftIsEditableAndSignClosesIt(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "dora")
+	patientID := seedPatient(t, ctx, db, "Paciente Cuatro")
+
+	rec, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "original"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+
+	edited, err := svc.UpdateDraft(ctx, userID, rec.ID, "texto corregido antes de firmar")
+	if err != nil {
+		t.Fatalf("editar el borrador: %v", err)
+	}
+	if edited.Content != "texto corregido antes de firmar" {
+		t.Errorf("content = %q, se esperaba el texto editado", edited.Content)
+	}
+	if edited.Signed() {
+		t.Error("editar el borrador lo firmó sin querer")
+	}
+
+	signed, err := svc.Sign(ctx, userID, rec.ID)
+	if err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+	if !signed.Signed() {
+		t.Error("firmar no selló el registro")
+	}
+	if signed.SignedBy != userID {
+		t.Errorf("signed_by = %d, se esperaba %d", signed.SignedBy, userID)
+	}
+	if !signed.SignedAt.Equal(fixedNow) {
+		t.Errorf("signed_at = %v, se esperaba el reloj del servidor %v", signed.SignedAt, fixedNow)
+	}
+
+	if _, err := svc.UpdateDraft(ctx, userID, rec.ID, "ya no se puede"); err != ErrNotDraft {
+		t.Errorf("editar un firmado devolvió %v, se esperaba ErrNotDraft", err)
+	}
+	if _, err := svc.Sign(ctx, userID, rec.ID); err != ErrAlreadySigned {
+		t.Errorf("firmar dos veces devolvió %v, se esperaba ErrAlreadySigned", err)
+	}
+
+	loaded, err := svc.Get(ctx, rec.ID)
+	if err != nil {
+		t.Fatalf("leer la atención firmada: %v", err)
+	}
+	if loaded.Content != "texto corregido antes de firmar" {
+		t.Errorf("el contenido firmado cambió: %q", loaded.Content)
+	}
+}

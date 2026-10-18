@@ -159,6 +159,100 @@ func (s *Service) CreateEncounter(ctx context.Context, actorID int64, in Encount
 	return record, nil
 }
 
+// UpdateDraft edita el cuerpo de un registro que todavía es un borrador. Es la
+// única edición que la historia admite; sobre un registro firmado devuelve
+// ErrNotDraft.
+func (s *Service) UpdateDraft(ctx context.Context, actorID, id int64, content string) (Record, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Record{}, err
+	}
+	if current.Signed() {
+		return Record{}, ErrNotDraft
+	}
+
+	text := strings.TrimSpace(content)
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("iniciar la transacción de edición del borrador: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// El WHERE también exige borrador: si el registro se firmó entre la lectura
+	// y la escritura, la fila no cambia y se informa el mismo error.
+	res, err := tx.ExecContext(ctx,
+		"UPDATE clinical_records SET content = ?, updated_at = ? WHERE id = ? AND signed_at IS NULL",
+		text, stamp(now), id)
+	if err != nil {
+		return Record{}, fmt.Errorf("editar el borrador: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Record{}, fmt.Errorf("verificar la edición del borrador: %w", err)
+	}
+	if affected == 0 {
+		return Record{}, ErrNotDraft
+	}
+
+	updated := current
+	updated.Content = text
+	updated.UpdatedAt = now
+	if err := s.audit(ctx, tx, actorID, "clinical.record.update", id, updated); err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, fmt.Errorf("confirmar la edición del borrador: %w", err)
+	}
+	return updated, nil
+}
+
+// Sign cierra un borrador: sella quién y cuándo, y lo vuelve inmutable. Firma un
+// registro ya firmado devuelve ErrAlreadySigned.
+func (s *Service) Sign(ctx context.Context, actorID, id int64) (Record, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Record{}, err
+	}
+	if current.Signed() {
+		return Record{}, ErrAlreadySigned
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("iniciar la transacción de firma: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// El WHERE exige borrador: solo se firma una vez.
+	res, err := tx.ExecContext(ctx,
+		"UPDATE clinical_records SET signed_by = ?, signed_at = ?, updated_at = ? WHERE id = ? AND signed_at IS NULL",
+		actorID, stamp(now), stamp(now), id)
+	if err != nil {
+		return Record{}, fmt.Errorf("firmar el registro: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Record{}, fmt.Errorf("verificar la firma: %w", err)
+	}
+	if affected == 0 {
+		return Record{}, ErrAlreadySigned
+	}
+
+	signed := current
+	signed.SignedBy = actorID
+	signed.SignedAt = now
+	signed.UpdatedAt = now
+	if err := s.audit(ctx, tx, actorID, "clinical.record.sign", id, signed); err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, fmt.Errorf("confirmar la firma: %w", err)
+	}
+	return signed, nil
+}
+
 // Get devuelve un registro por su identificador.
 func (s *Service) Get(ctx context.Context, id int64) (Record, error) {
 	rows, err := s.query(ctx, "SELECT "+recordColumns+" FROM clinical_records WHERE id = ?", id)
