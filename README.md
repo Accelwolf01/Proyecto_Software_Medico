@@ -1,1 +1,33 @@
 # Proyecto_Software_Medico
+
+Aplicación local-first para la gestión de consultorios médicos y odontológicos
+pequeños en Colombia. Un único instalador para Windows permite ejecutar la
+máquina como servidor o como cliente; toda la información vive en una base de
+datos local en el servidor y ningún cliente abre el archivo directamente.
+
+## Estado
+
+En construcción. La hoja de ruta y el detalle de cada fase viven en
+`odd/tasks/sistema-consultorios-v1.md`. Las decisiones de arquitectura están en
+`docs/adr/`.
+
+## Seguridad de los datos en reposo
+
+La base de datos **viva no está cifrada** en la versión 1. Quien tenga acceso
+físico al equipo del servidor, o copie el archivo de base de datos, puede leer
+las historias clínicas y los datos personales de los pacientes. El software no
+protege el archivo en reposo y no debe entenderse que lo hace.
+
+La medida recomendada está a cargo del dueño del consultorio: activar el
+**cifrado de disco del sistema operativo** en el equipo que hace de servidor
+(BitLocker en Windows, LUKS en Linux). Esa es la única protección real del
+archivo en reposo en esta versión.
+
+Los **respaldos** sí salen cifrados con la llave del consultorio, de modo que un
+archivo de respaldo copiado fuera del consultorio es ilegible sin esa llave. La
+base viva y el respaldo no comparten ese tratamiento.
+
+La decisión y sus consecuencias están documentadas en
+[ADR 0021](docs/adr/0021-sin-cifrado-de-la-base-viva.md). El cifrado de la base
+viva queda diferido, no descartado: el acceso a datos se mantiene preparado para
+añadirlo más adelante sin reescribir la aplicación.
