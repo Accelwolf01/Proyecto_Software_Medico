@@ -470,7 +470,7 @@ func (s *UserService) auditUser(ctx context.Context, tx *sql.Tx, actorID int64, 
 		AfterHash:  audit.HashState(user.auditState()),
 		Details:    user.auditDetails(),
 	}
-	if err := s.auditor.Record(ctx, entry); err != nil {
+	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
 		return fmt.Errorf("registrar la auditoría del usuario: %w", err)
 	}
 	return nil

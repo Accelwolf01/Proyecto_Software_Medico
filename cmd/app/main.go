@@ -17,13 +17,20 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/server"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/version"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/migrations"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/web"
 )
+
+// sessionTTL es el tiempo de vida de una sesión: doce horas, suficiente para una
+// jornada de consultorio sin obligar a reautenticar a media mañana.
+const sessionTTL = 12 * time.Hour
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -55,9 +62,32 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	// Cada módulo declara sus capacidades al arrancar; el registro se compone
+	// aquí y el servidor lo usa para saber qué permisos existen.
+	registry := permissions.NewRegistry()
+	if err := registry.Register(auth.Capabilities()...); err != nil {
+		return err
+	}
+	if err := registry.Register(permissions.Capabilities()...); err != nil {
+		return err
+	}
+
+	writer := audit.NewWriter(db)
+	userSvc := auth.NewUserService(db, writer)
+	sessionSvc := auth.NewSessionService(db, sessionTTL)
+	permSvc := permissions.NewService(db, registry, writer)
+
 	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           server.New(server.Options{DB: server.DBPinger{DB: db}, Static: web.FS, Version: version.Version}),
+		Addr: *addr,
+		Handler: server.New(server.Options{
+			DB:       server.DBPinger{DB: db},
+			Static:   web.FS,
+			Version:  version.Version,
+			Users:    userSvc,
+			Sessions: sessionSvc,
+			Perms:    permSvc,
+			Auditor:  writer,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

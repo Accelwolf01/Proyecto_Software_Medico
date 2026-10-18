@@ -1,21 +1,37 @@
 // Package server expone el servidor HTTP del sistema de consultorios.
 //
-// Durante el desarrollo escucha en localhost; en la fase de red solo cambiará
-// dónde vive el servidor, no cómo se comunica la aplicación. El servidor es
-// siempre el dueño de la base de datos: los clientes hablan por HTTP.
+// El servidor es el único dueño de la base de datos: los clientes hablan por
+// HTTP y nunca abren el archivo. Todas las rutas de la API pasan por un único
+// punto de control que resuelve la sesión y, cuando la ruta lo exige, el permiso
+// correspondiente. El modelo es de denegación por defecto: una ruta sin sesión
+// válida y sin el permiso declarado no se ejecuta, y ningún manejador decide por
+// su cuenta si el usuario puede o no.
+//
+// Mientras no exista ningún usuario, el servidor solo atiende el arranque
+// inicial y las rutas públicas; cualquier otra petición se rechaza hasta que se
+// cree el primer superadministrador.
 package server
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log"
 	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
 
-// Pinger comprueba que una dependencia crítica responde. El endpoint de salud
-// depende de esta interfaz para poder probarse sin una base de datos real.
+// sessionCookieName es el nombre de la cookie que lleva el testigo de sesión.
+const sessionCookieName = "consultorios_session"
+
+// Pinger comprueba que una dependencia crítica responde.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
@@ -26,7 +42,9 @@ type DBPinger struct{ DB *sql.DB }
 // Ping comprueba que la conexión con la base sigue viva.
 func (p DBPinger) Ping(ctx context.Context) error { return p.DB.PingContext(ctx) }
 
-// Options reúne las dependencias del servidor.
+// Options reúne las dependencias del servidor. Los servicios de autenticación,
+// permisos y auditoría son opcionales: si faltan, solo se sirven la salud y el
+// cascarón estático, lo que mantiene las pruebas de humo simples.
 type Options struct {
 	// DB es la dependencia cuya salud reporta /healthz.
 	DB Pinger
@@ -34,23 +52,169 @@ type Options struct {
 	Static fs.FS
 	// Version se incluye en la respuesta del endpoint de salud.
 	Version string
+	// Users administra las cuentas.
+	Users *auth.UserService
+	// Sessions administra las sesiones.
+	Sessions *auth.SessionService
+	// Perms resuelve los permisos efectivos.
+	Perms *permissions.Service
+	// Auditor recibe los eventos de sesión y de administración.
+	Auditor permissions.Auditor
+	// SecureCookies activa el atributo Secure de la cookie de sesión.
+	SecureCookies bool
 }
 
-// New construye el enrutador del servidor. El cascarón web es estático y sin
-// dependencias: se sirve tal cual desde el binario, sin paso de compilación.
+// New construye el enrutador del servidor.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts}
+	s := &server{opts: opts, mux: http.NewServeMux()}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.handleHealthz)
-	if opts.Static != nil {
-		mux.Handle("GET /", http.FileServerFS(opts.Static))
+	// El arranque inicial depende de que no exista ningún usuario. Si la
+	// consulta falla, se exige configurar: es más seguro pedir credenciales que
+	// dejar la API abierta.
+	if opts.Users != nil {
+		count, err := opts.Users.Count(context.Background())
+		s.setupRequired = err != nil || count == 0
 	}
-	return mux
+
+	s.routes()
+	return s
 }
 
 type server struct {
 	opts Options
+	mux  *http.ServeMux
+
+	setupMu       sync.RWMutex
+	setupRequired bool
+}
+
+// accessKind indica cómo trata el punto de control a una ruta.
+type accessKind int
+
+const (
+	// accessSession exige una sesión válida, sin permiso concreto.
+	accessSession accessKind = iota
+	// accessPermission exige, además, un permiso concreto.
+	accessPermission
+)
+
+// ServeHTTP aplica la barrera del arranque inicial y delega en el enrutador.
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.isSetupRequired() && !setupExempt(r.URL.Path) {
+		writeError(w, http.StatusConflict, "el sistema todavía no fue configurado: cree el primer superadministrador")
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+// routes registra todas las rutas. Cada ruta protegida pasa por el mismo punto
+// de control, de modo que no exista un camino que eluda la autorización.
+func (s *server) routes() {
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	if s.opts.Static != nil {
+		s.mux.Handle("GET /", http.FileServerFS(s.opts.Static))
+	}
+
+	if s.opts.Users == nil || s.opts.Sessions == nil || s.opts.Perms == nil {
+		return
+	}
+
+	s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+	s.mux.HandleFunc("POST /api/setup", s.handleSetup)
+	s.mux.HandleFunc("POST /api/login", s.handleLogin)
+
+	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
+	s.mux.HandleFunc("GET /api/me", s.authGuard(accessSession, "", s.handleMe))
+	s.mux.HandleFunc("GET /api/permissions", s.authGuard(accessSession, "", s.handleListPermissions))
+
+	s.mux.HandleFunc("GET /api/roles", s.authGuard(accessPermission, permissions.PermRolesRead, s.handleListRoles))
+
+	s.mux.HandleFunc("GET /api/users", s.authGuard(accessPermission, auth.PermUsersRead, s.handleListUsers))
+	s.mux.HandleFunc("POST /api/users", s.authGuard(accessPermission, auth.PermUsersCreate, s.handleCreateUser))
+	s.mux.HandleFunc("PATCH /api/users/{id}", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleUpdateUser))
+	s.mux.HandleFunc("POST /api/users/{id}/disable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleDisableUser))
+	s.mux.HandleFunc("POST /api/users/{id}/enable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleEnableUser))
+	s.mux.HandleFunc("PUT /api/users/{id}/overrides", s.authGuard(accessPermission, permissions.PermManage, s.handleSetOverride))
+	s.mux.HandleFunc("DELETE /api/users/{id}/overrides/{permission}", s.authGuard(accessPermission, permissions.PermManage, s.handleDeleteOverride))
+}
+
+// authGuard es el único punto de control de autorización. Resuelve la sesión,
+// carga el usuario y, cuando la ruta exige un permiso, lo comprueba. Si algo
+// falta, la petición se rechaza antes de llegar al manejador.
+func (s *server) authGuard(kind accessKind, permission string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(sessionCookieName)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "se requiere iniciar sesión")
+			return
+		}
+		session, err := s.opts.Sessions.Lookup(r.Context(), cookie.Value)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "la sesión no es válida o venció")
+			return
+		}
+		user, err := s.opts.Users.ByID(r.Context(), session.UserID)
+		if err != nil || user.Disabled() {
+			writeError(w, http.StatusUnauthorized, "la sesión no es válida")
+			return
+		}
+
+		principal := permissions.Principal{UserID: user.ID, RoleID: user.RoleID, IsSuperadmin: user.IsSuperadmin}
+
+		if kind == accessPermission {
+			ok, err := s.opts.Perms.Has(r.Context(), principal, permission)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "no se pudo resolver el permiso")
+				return
+			}
+			if !ok {
+				writeError(w, http.StatusForbidden, "no tiene permiso para esta operación")
+				return
+			}
+		}
+
+		ctx := context.WithValue(r.Context(), requestKey{}, requestContext{user: user, principal: principal, session: session})
+		h(w, r.WithContext(ctx))
+	}
+}
+
+// requestKey es la clave con la que viaja el contexto de la petición.
+type requestKey struct{}
+
+// requestContext reúne lo resuelto por el punto de control para los manejadores.
+type requestContext struct {
+	user      auth.User
+	principal permissions.Principal
+	session   auth.Session
+}
+
+func currentRequest(r *http.Request) requestContext {
+	rc, _ := r.Context().Value(requestKey{}).(requestContext)
+	return rc
+}
+
+// isSetupRequired informa si todavía falta el arranque inicial.
+func (s *server) isSetupRequired() bool {
+	s.setupMu.RLock()
+	defer s.setupMu.RUnlock()
+	return s.setupRequired
+}
+
+// setSetupComplete marca el arranque inicial como concluido.
+func (s *server) setSetupComplete() {
+	s.setupMu.Lock()
+	s.setupRequired = false
+	s.setupMu.Unlock()
+}
+
+// setupExempt indica las rutas que sí se atienden antes del arranque inicial:
+// la salud, lo estático y las propias del arranque.
+func setupExempt(path string) bool {
+	switch path {
+	case "/api/setup", "/api/setup/status":
+		return true
+	}
+	return !strings.HasPrefix(path, "/api/")
 }
 
 // healthResponse es el cuerpo del endpoint de salud.
@@ -60,8 +224,6 @@ type healthResponse struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// handleHealthz responde "ok" solo si la base de datos responde; en cualquier
-// otro caso devuelve 503, de modo que un supervisor pueda reiniciar el proceso.
 func (s *server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	if s.opts.DB == nil {
 		writeJSON(w, http.StatusServiceUnavailable, healthResponse{Status: "unhealthy", Error: "sin base de datos"})
@@ -74,10 +236,86 @@ func (s *server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, healthResponse{Status: "ok", Version: s.opts.Version})
 }
 
+// --- Infraestructura de respuestas ---
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		log.Printf("no se pudo escribir la respuesta JSON: %v", err)
 	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// decodeJSON lee el cuerpo JSON de la petición con un tope de tamaño.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "el cuerpo de la petición no es válido")
+		return false
+	}
+	return true
+}
+
+func (s *server) sessionCookie(token string) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.opts.SecureCookies,
+	}
+}
+
+func (s *server) clearSessionCookie() *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.opts.SecureCookies,
+		MaxAge:   -1,
+	}
+}
+
+// writeServiceError traduce los errores de dominio a códigos HTTP.
+func writeServiceError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, "usuario o contraseña incorrectos")
+	case errors.Is(err, auth.ErrUserNotFound):
+		writeError(w, http.StatusNotFound, "el usuario no existe")
+	case errors.Is(err, auth.ErrUsernameTaken):
+		writeError(w, http.StatusConflict, "el nombre de usuario ya está en uso")
+	case errors.Is(err, auth.ErrLastSuperadmin):
+		writeError(w, http.StatusConflict, "no se puede dejar al sistema sin ningún superadministrador activo")
+	case errors.Is(err, auth.ErrInvalidInput):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, permissions.ErrUnknownPermission):
+		writeError(w, http.StatusUnprocessableEntity, "el permiso indicado no existe")
+	case errors.Is(err, permissions.ErrNoOverride):
+		writeError(w, http.StatusNotFound, "no hay una excepción para ese permiso")
+	default:
+		writeError(w, http.StatusInternalServerError, "no se pudo completar la operación")
+	}
+}
+
+// auditEvent registra un evento con la marca de tiempo del servidor.
+func (s *server) auditEvent(r *http.Request, actorID int64, action, entityType, entityID, details string) {
+	if s.opts.Auditor == nil {
+		return
+	}
+	_ = s.opts.Auditor.Record(r.Context(), audit.Entry{
+		ActorID:    actorID,
+		Action:     action,
+		EntityType: entityType,
+		EntityID:   entityID,
+		Details:    details,
+	})
 }

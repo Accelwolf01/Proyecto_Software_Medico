@@ -25,6 +25,11 @@ func (r *recordingAuditor) Record(_ context.Context, e audit.Entry) error {
 	return nil
 }
 
+func (r *recordingAuditor) RecordTx(_ context.Context, _ *sql.Tx, e audit.Entry) error {
+	r.entries = append(r.entries, e)
+	return nil
+}
+
 func newDB(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()

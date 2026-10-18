@@ -13,8 +13,13 @@ import (
 // Auditor recibe los cambios de permisos para que queden en la bitácora. Se
 // define como interfaz para no acoplar el modelo de permisos a la implementación
 // del registro de auditoría.
+//
+// RecordTx inserta dentro de una transacción, de modo que el cambio y su rastro
+// se confirmen juntos. Importa hacerlo así porque la base admite un solo
+// escritor: usar el pool mientras la transacción retiene la conexión bloquearía.
 type Auditor interface {
 	Record(ctx context.Context, e audit.Entry) error
+	RecordTx(ctx context.Context, tx *sql.Tx, e audit.Entry) error
 }
 
 var (
@@ -49,6 +54,42 @@ func NewService(db *sql.DB, registry *Registry, auditor Auditor) *Service {
 
 // Registry expone el registro de capacidades.
 func (s *Service) Registry() *Registry { return s.registry }
+
+// Role es un rol tal como se almacena en datos. Los roles no se comparan por
+// nombre en el código; este listado sirve para asignarlos y mostrarlos.
+type Role struct {
+	ID          int64
+	Name        string
+	Description string
+	IsSystem    bool
+	Disabled    bool
+}
+
+// ListRoles devuelve los roles, activos y desactivados.
+func (s *Service) ListRoles(ctx context.Context) ([]Role, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, name, description, is_system, disabled_at FROM roles ORDER BY name COLLATE NOCASE")
+	if err != nil {
+		return nil, fmt.Errorf("listar los roles: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var roles []Role
+	for rows.Next() {
+		var (
+			role       Role
+			isSystem   int
+			disabledAt sql.NullString
+		)
+		if err := rows.Scan(&role.ID, &role.Name, &role.Description, &isSystem, &disabledAt); err != nil {
+			return nil, fmt.Errorf("leer un rol: %w", err)
+		}
+		role.IsSystem = isSystem == 1
+		role.Disabled = disabledAt.Valid
+		roles = append(roles, role)
+	}
+	return roles, rows.Err()
+}
 
 // Effective calcula el conjunto de permisos vigentes para el principal. El
 // superadministrador posee todos los permisos declarados, incluidos los que se
@@ -263,7 +304,7 @@ func (s *Service) audit(ctx context.Context, tx *sql.Tx, actorID int64, action s
 		AfterHash:  overrideHash(current),
 		Details:    overrideDetails(userID, previous, current),
 	}
-	if err := s.auditor.Record(ctx, entry); err != nil {
+	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
 		return fmt.Errorf("registrar la auditoría del cambio de permiso: %w", err)
 	}
 	return nil
