@@ -310,7 +310,7 @@ apoya todo lo demás.
 - [x] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
 - [x] `T0.6` Esquema base: `users`, `roles`, `audit_log`
 - [x] `T0.7` Servidor HTTP embebido con `/healthz`
-- [ ] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
+- [x] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
 - [x] `T0.9` Cascarón mínimo de interfaz web servido por el binario
 - [ ] `T0.10` Registro de ADR sembrado con las decisiones de §4
 - [x] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
@@ -549,3 +549,4 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.6` — esquema base | `migrations/0001_base_schema.sql` con `roles`, `users` y `audit_log`; `disabled_at` en lugar de borrado; disparadores que rechazan `UPDATE`/`DELETE` sobre la bitácora; prueba negativa `TestAuditLogIsAppendOnly` observó RED antes de los disparadores |
 | 2026-10-17 | `T0.3` — estructura del proyecto | `cmd/` (punto de entrada), `internal/` (store, migrate, server, version), `migrations/` (esquema embebido) y `web/` (cascarón embebido); las cuatro carpetas ya tienen contenido real |
 | 2026-10-17 | `T0.7` y `T0.9` — servidor HTTP y cascarón web | `internal/server` con `/healthz` (200 si la base responde, 503 si no) y archivos estáticos embebidos; `web/` en HTML, CSS y JS simples, sin Node ni paso de compilación; `main` compone store, migraciones y servidor con cierre ordenado |
+| 2026-10-17 | `T0.8` — verificaciones unificadas en un solo comando | `go run ./cmd/devtool` ejecuta `gofmt -l .`, `go vet ./...` y `go test ./...` (con `-fix` y `-v`); escrito en Go para funcionar igual en PowerShell y Linux; documentado en `cmd/devtool/README.md` |
