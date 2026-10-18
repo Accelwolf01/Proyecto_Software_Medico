@@ -1,0 +1,544 @@
+# Sistema Consultorios v1 — Hoja de ruta de tareas (ODD)
+
+**Estado:** pendiente de aprobación
+**Creado:** 2026-10-17
+**Repositorio:** `Proyecto_Software_Medico`
+**Rama de trabajo:** `develop` (destino del push por definir en T0.1)
+
+---
+
+## 1. Objetivo
+
+Entregar una aplicación **gratuita y local-first** para la gestión de consultorios
+médicos y odontológicos pequeños en Colombia.
+
+Un único instalador para Windows permite que un usuario no técnico ejecute la máquina
+como **servidor** o como **cliente**. Los clientes se conectan al servidor por la red
+local usando una clave que el dueño del servidor configuró. Toda la información vive en
+una base de datos local en el servidor. Cualquier cliente puede generar un **respaldo
+completo** y, restaurándolo, **promoverse a servidor** si el servidor original falla.
+
+Todo debe ser usable por una persona no técnica, sin capacitación.
+
+## 2. Por qué
+
+Los consultorios pequeños en Colombia funcionan con papel o Excel, o pagan un SaaS en la
+nube que no pueden costear y al que no quieren entregar datos de pacientes. Un producto
+local-first que el consultorio posee resuelve al mismo tiempo el costo, la conectividad y
+la custodia de la información.
+
+## 3. Alcance — v1
+
+**Dentro:**
+
+- Usuarios y roles (administrador, médico, odontólogo, secretaría) con autenticación
+- Trazabilidad completa (quién accedió, creó o corrigió qué, y cuándo)
+- Registro de pacientes con **campos administrativos configurables**
+- **Historia clínica inmutable** con correcciones aditivas (*nota aclaratoria*)
+- Agenda de citas
+- **Motor de documentos**: receta, orden de exámenes, certificado, consentimiento informado
+- **Alergias y antecedentes** del paciente, destacados al abrir la historia
+- **Adjuntos de la atención**: resultados de laboratorio, imágenes y fotografías
+- **Reportes operativos** para el dueño del consultorio
+- **Importación de pacientes** desde una planilla existente
+- **Odontograma**
+- **Derechos del titular**: autorización de tratamiento de datos, entrega de copia de la
+  historia clínica, consulta de quién accedió a ella, y autorización o revocación de terceros
+- Modelo servidor/cliente sobre red local
+- Respaldo y promoción de cliente a servidor
+- Instalador para Windows; compilación para Linux desde el mismo código
+
+**Fuera (diferido, con los ganchos ya previstos):**
+
+- Firma digital certificada (Ley 527 de 1999)
+- RDA — *Resumen Digital de Atención en Salud* (Resolución 1888 de 2025)
+- Interoperabilidad con la *Plataforma Nacional de Interoperabilidad* (Resolución 866 de 2021)
+- Facturación, RIPS y cobros
+- Recordatorios automáticos al paciente (WhatsApp, SMS o correo)
+- Varias sedes dentro de una misma instalación
+- Portal o acceso propio para el paciente
+- Periodontograma
+- Replicación multi-maestro
+- Procesamiento de pagos y control de licencia (**solo el gancho, desactivado por defecto**)
+
+## 4. Restricciones y decisiones cerradas
+
+| Decisión | Valor | Justificación |
+|---|---|---|
+| Lenguaje | **Go** | Binario único y estático, servidor HTTP en la biblioteca estándar, compilación cruzada a Linux sin costo |
+| Almacenamiento | **SQLite** embebido | 4 usuarios concurrentes con escritura esporádica; sin proceso de base de datos que administrar |
+| Dueño de la base | **Solo el servidor** | Los clientes hablan por HTTP; el archivo `.db` nunca se abre por una carpeta compartida |
+| Concurrencia objetivo | **4 usuarios simultáneos**, escritura baja | Insumo de dimensionamiento para SQLite y la estrategia de bloqueo |
+| Plataformas | Windows primero, Linux después | Mismo árbol de código; distinto `GOOS` |
+| Unidad de despliegue | Un único `.exe` más instalador | Usuario final no técnico |
+| Idioma de la interfaz | **Español** | Contexto destino: personal de consultorio en Colombia |
+| Idioma de la documentación | **Español neutro profesional** | Decisión del responsable del proyecto |
+| Idioma de identificadores de código | **Inglés** | Convención universal; evita problemas de codificación y facilita librerías de terceros |
+| Idioma de comentarios de código | **Español** | Coherente con la documentación |
+| Licenciamiento | Gancho presente, **desactivado** | Gratuito ahora; pago único podría venir después |
+| Alcance de la licencia | **Nunca bloquea datos clínicos** | Una falla de licencia jamás puede dejar a un consultorio sin acceso a sus registros |
+| Modelo de permisos | **Roles + excepciones por usuario** | Un permiso puede venir del rol o de una excepción individual; la denegación explícita gana |
+| Identidad | **Una cuenta por persona** | La historia clínica exige saber con exactitud quién registró cada anotación; las credenciales compartidas destruyen esa posibilidad |
+| Clave del servidor | **Autoriza una máquina, no una persona** | Sirve para emparejar un equipo cliente con el servidor; no identifica a nadie ni otorga permisos |
+| Llave del consultorio | **Cifra los respaldos; la custodia es del dueño** | Cualquier usuario autorizado puede generar un respaldo, pero sin la llave el archivo es ilegible. Separa la comodidad (que el respaldo nunca se deje de hacer) de la custodia (que solo el dueño pueda abrirlo) |
+| Roles nuevos | **Los crea el administrador desde la interfaz** | Un rol es una fila con nombre y permisos; no tiene contraseña propia |
+| Simplicidad | **Modo simple por defecto, lo avanzado a un clic** | El administrador parte de plantillas y nunca ve la matriz de permisos salvo que la pida |
+| Presets | **Por tipo de consultorio** | El asistente inicial crea los roles estándar según el perfil elegido |
+
+## 5. Principios transversales
+
+Se aplican en todas partes, no solo donde resulte cómodo.
+
+1. **Deshabilitar, nunca eliminar.**
+   Aplica a campos clínicos, especialidades, usuarios, catálogos y tipos de documento.
+   Quitar algo lo oculta y detiene su uso nuevo; nunca destruye información histórica.
+   Tampoco se borra una cita: se **cancela**, y la cancelación queda con su autor, su
+   momento y su motivo. Si a un paciente le cancelan una cita, el consultorio tiene que
+   poder decirle **por qué**.
+
+2. **Los registros clínicos son aditivos.**
+   Una corrección es un registro **nuevo** que referencia al original por su ID. El
+   original nunca se modifica. Es una exigencia legal, no una preferencia (ver §6).
+
+3. **Marcas de tiempo autoritativas del servidor.**
+   Todo momento registrado lo sella el servidor. Nunca se confía en el reloj del cliente:
+   de lo contrario, un usuario cambia la hora de su PC y retrasa la fecha de un registro
+   (*retrofechado*), que es la falta documental más grave.
+
+4. **Las definiciones viven en datos, no en código.**
+   Campos personalizados, tipos de documento, catálogos y activación de especialidades
+   son filas en tablas. Agregar un tipo de documento o un campo de paciente no debe
+   requerir jamás un cambio de código ni una migración de esquema.
+
+5. **Los documentos emitidos son artefactos congelados.**
+   Un documento emitido guarda su propio contenido renderizado más la versión de la
+   plantilla. Nunca se vuelve a renderizar desde los datos actuales: eso produciría en
+   silencio un documento distinto del que recibió el paciente.
+
+6. **Los permisos los declaran los módulos, se componen en roles y se aplican en el servidor.**
+   Cada módulo registra las capacidades que expone. Un rol es una fila compuesta por esas
+   capacidades, nunca una comparación fija del tipo `if rol == "admin"`. Un módulo
+   agregado después declara sus propios permisos y su pestaña aparece de forma automática
+   para quien los tenga concedidos. Por defecto se deniega. Los reportes y las
+   exportaciones respetan los mismos permisos que la pantalla: un reporte nunca revela un
+   dato que el usuario no podría abrir individualmente.
+
+7. **También se auditan las lecturas.**
+   Abrir una historia clínica es un evento registrado, no solo crearla o corregirla. En un
+   sistema con peso legal, "quién podía ver qué, y cuándo" es parte del registro.
+
+8. **La identidad es individual; la clave de máquina no es una identidad.**
+   Un rol agrupa permisos y se asigna a personas: no tiene contraseña propia ni se comparte
+   entre varias personas. La clave del servidor solo autoriza a un equipo a conectarse, no
+   identifica a nadie. Sin identidad individual no existe auditoría, y sin auditoría la
+   historia clínica pierde valor probatorio.
+
+9. **Lo complejo existe, pero no se muestra.**
+   El sistema es simple por defecto y profundo a demanda. Toda capacidad avanzada vive
+   detrás de un enlace explícito; el camino por defecto nunca obliga a entenderla.
+
+10. **Los datos del paciente son del paciente.**
+    El consultorio los **custodia**, no los posee. Por eso el sistema debe poder entregarle
+    al titular su historia completa, decirle quién la consultó y permitirle autorizar o
+    revocar a terceros. No es un trámite que se resuelve por fuera con papel: es una
+    función del producto.
+
+11. **La auditoría está para el que abusa, no solo para el que se equivoca.**
+    Un registro que el propio involucrado puede borrar no sirve contra la mala fe: solo
+    atrapa al honesto que se equivoca. El registro de auditoría es **append-only** y
+    encadenado por hash; **ni el administrador puede modificarlo**. Y **nadie está por
+    encima de él**: las acciones del administrador son las que más importan, porque es
+    quien más puede. En un consultorio pequeño el dueño no es el administrador — es un
+    empleado. El dueño tiene que poder ver qué hizo quien administra.
+
+## 6. Base legal (verificada)
+
+Verificado contra fuentes normativas de MinSalud y las compilaciones jurídicas de
+SuperSalud e Invima.
+
+**Resolución 1995 de 1999** (norma base; la retención fue modificada por la
+**Resolución 839 de 2017**):
+
+- **Art. 5 — Diligenciamiento.** La historia se diligencia "sin tachones, enmendaduras,
+  intercalaciones, sin dejar espacios en blanco y sin utilizar siglas". Cada anotación
+  lleva fecha, hora, nombre completo y firma de su autor.
+- **Art. 16 — Seguridad del archivo.** La historia debe conservarse en un área restringida,
+  "con acceso limitado al personal de salud autorizado", sin adulteración. Restringir el
+  acceso es una obligación legal: por eso los permisos se *aplican*, no solo se ocultan en
+  la interfaz.
+- **Art. 18 — Medios técnicos.** Los programas que manejen historias clínicas **deben**
+  tener mecanismos de seguridad que imposibiliten modificar un registro una vez guardado,
+  e identificar con exactitud quién hizo cada anotación, con fecha y hora.
+
+> **Integridad frente a la manipulación externa.** El art. 18 exige que el software
+> *imposibilite* modificar un registro una vez guardado. Rechazar `UPDATE` y `DELETE` dentro
+> de la aplicación **no alcanza**: el archivo `.db` es un archivo local, y cualquiera con
+> acceso al disco del servidor puede abrirlo con otra herramienta y editarlo. En un
+> consultorio de un solo equipo, ese "cualquiera" es el mismo personal. Por eso la
+> inmutabilidad también tiene que ser **verificable** y no solo impedida: encadenamiento de
+> hashes que detecte una edición hecha por fuera de la aplicación.
+
+**Proyecto de resolución consolidatoria (PDF fechado 2026-07-22 — vigencia AÚN sin confirmar):**
+
+- **Art. 12.** Soporte electrónico: "los sistemas deberán garantizar la trazabilidad de
+  toda modificación, con registro de quién, cuándo y qué fue modificado, **preservando el
+  registro original**." Es la base legal explícita de la nota aclaratoria.
+- **Art. 22 — Reserva.** Solo pueden acceder a la historia: el titular o su representante
+  legal, el equipo de salud que interviene directamente en la atención, los entes de
+  inspección, vigilancia y control, las autoridades judiciales por orden motivada, y los
+  auditores bajo protocolos de confidencialidad. Cualquier otro tercero requiere
+  **autorización expresa, escrita y específica del titular**.
+- **Art. 24 — Derecho del titular.** El titular o su representante puede: (1) solicitar
+  **copia total o parcial** de su historia clínica en cualquier momento, **gratuita en
+  formato electrónico**; (2) **conocer qué actores han accedido** a su información clínica;
+  (3) solicitar la corrección de "datos inexactos o incompletos, **sin que ello implique
+  modificar registros médicos que respondan a hechos clínicos documentados**" — la norma
+  misma separa los datos administrativos (corregibles) de los actos clínicos documentados
+  (inmutables); (4) **autorizar o revocar** el acceso de terceros no contemplados en el
+  art. 22.
+  - **Parágrafo.** En caso de fallecimiento del titular, pueden acceder sus familiares en
+    primer grado de consanguinidad, el cónyuge o compañero permanente y los causahabientes
+    legalmente reconocidos, con interés legítimo acreditado.
+- **Art. 26.** Requisitos mínimos de los sistemas de historia clínica. El numeral 3 exige
+  trazabilidad de **accesos, modificaciones y consultas**: las lecturas cuentan, no solo
+  las escrituras. Los numerales 1, 3, 4, 5 y 6 están dentro de la v1; los numerales 2, 7 y
+  8 quedan diferidos.
+
+**Ley 1581 de 2012 — Protección de Datos Personales** (vigente; aplica a la información de salud):
+
+- **Art. 8 — Derechos del titular.** Conocer, actualizar y rectificar sus datos; solicitar
+  **prueba de la autorización** otorgada; ser informado del uso dado a sus datos; revocar
+  la autorización; y **acceder de forma gratuita** a sus datos.
+- **Art. 9 — Autorización.** El tratamiento requiere autorización **previa e informada**,
+  obtenida por cualquier medio que pueda ser objeto de **consulta posterior**.
+- **Art. 10 — Excepciones.** No se requiere autorización, entre otros casos, en urgencia
+  médica o sanitaria.
+- **Art. 12 — Deber de informar.** Antes de recoger los datos hay que informar la finalidad,
+  el carácter facultativo de responder sobre datos sensibles, los derechos del titular y la
+  identificación del responsable. El parágrafo obliga a **conservar prueba** de ese aviso y
+  a entregarle copia al titular.
+- **Art. 14 — Consultas.** Deben responderse en un máximo de **10 días hábiles**.
+- **Art. 17.b y 17.d — Deberes del responsable.** Conservar copia de la autorización y
+  guardar la información bajo condiciones de seguridad que impidan el acceso no autorizado.
+
+> **Consecuencia de diseño:** el consultorio es el *Responsable del Tratamiento*. El sistema
+> debe **capturar, versionar y conservar como prueba** la autorización de datos de cada
+> paciente, y poder exhibirla a solicitud del titular o de la autoridad. Esto es **distinto**
+> del consentimiento informado clínico: uno autoriza tratar los datos, el otro autoriza el
+> procedimiento. Se requieren ambos.
+
+**Retención:** 15 años desde la última atención (5 en *archivo de gestión*, 10 en
+*archivo central*). Se duplica para víctimas de violaciones graves a los derechos humanos;
+es permanente para crímenes de lesa humanidad.
+
+**Custodia:** la responsabilidad legal recae en el **prestador de servicios de salud**, no
+en el autor del software. El producto debe declararlo explícitamente y nunca debe insinuar
+certificaciones que no posee.
+
+> **Pendiente:** confirmar si la resolución consolidatoria está vigente.
+> Bloquea la sección de cumplimiento de la especificación, no el trabajo de las fases 0 a 2.
+
+## 7. Arquitectura
+
+```
+[ Cliente .exe ]                            [ Servidor .exe ]
+  WebView / navegador  ──── HTTP (LAN) ────►  Servidor HTTP en Go
+  guarda respaldos                            ├── SQLite (un solo escritor)
+                                              ├── registro de auditoría
+                                              └── renderizador de documentos
+```
+
+- Durante el desarrollo, el servidor y la interfaz corren en `localhost`: es el mismo
+  camino de código.
+- La capa de red (fase 7) solo cambia **dónde vive** el servidor, no cómo se comunica la
+  aplicación. Por eso está programada al final.
+- Sin carpetas compartidas. Sin acceso a la base de datos a nivel de archivo, nunca.
+
+**Nota sobre el driver:** usar un driver de SQLite **puro en Go** (`modernc.org/sqlite`)
+para que la compilación no requiera un compilador de C y la compilación cruzada a Linux
+siga siendo trivial. Se revisa solo si un requisito duro obliga a usar CGO (ver DA-1).
+
+## 8. Política de verificación y pruebas
+
+- Desarrollo guiado por pruebas donde exista un RED significativo y ejecutable: reglas de
+  dominio, inmutabilidad, autorización, semántica de correcciones y congelamiento de
+  documentos.
+- Por tarea: pruebas focalizadas, `go vet`, `gofmt`.
+- Por fase: un escenario de extremo a extremo ejecutado a mano contra un servidor real.
+- **La inmutabilidad se verifica con pruebas negativas**: se intentan `UPDATE` y `DELETE`
+  contra las tablas clínicas y se exige un rechazo explícito.
+- **El corte de energía se prueba de verdad**: se interrumpe el proceso durante una
+  escritura y se exige que la base arranque íntegra y sin pérdida del registro firmado.
+- La suite completa y las compilaciones se delegan; solo regresan conteos, `--stat` y
+  resúmenes.
+
+## 9. Estrategia de entrega
+
+- **Commits por unidad de trabajo** en una rama de funcionalidad, cada uno con sus pruebas
+  y su documentación.
+- Conventional Commits. Sin atribución de IA.
+- La evaluación nativa de revisión se ejecuta por cada commit de unidad de trabajo cuando
+  el desarrollo guiado por recibo esté habilitado; el límite revisado avanza solo con el
+  acuse correspondiente.
+- Unas `~400` líneas autoradas por tarea es una **heurística de planificación** para el
+  foco de revisión, nunca un criterio de aceptación, un tope duro ni una razón para
+  dividir de forma artificial.
+- Publicar, abrir PR y fusionar siguen siendo decisiones humanas.
+
+## 10. Fases
+
+Cada fase termina con algo ejecutable y demostrable.
+
+> **Regla de módulos:** toda fase que agregue una pantalla también declara sus permisos en
+> el registro (`T1.2`). Una pestaña nueva nunca debe exigir tocar el código de permisos.
+
+> **Franja transversal — Derechos del titular.** No es una fase aparte: la ley exige que el
+> sistema pueda entregarle al titular copia de su historia, decirle quién la consultó y
+> recoger y conservar su autorización de datos. Se reparte sobre las fases 1, 2, 3 y 5:
+> `T1.24` (consulta de accesos), `T2.7`–`T2.8` (autorización de datos y de terceros),
+> `T3.8` (corrección a solicitud del titular) y `T5.7`–`T5.9` (documentos y copia de la
+> historia).
+
+### Fase 0 — Fundamentos
+Establece la forma del repositorio, las herramientas y las decisiones sobre las que se
+apoya todo lo demás.
+
+- [ ] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
+- [ ] `T0.2` Inicializar el módulo Go y fijar la versión de Go
+- [ ] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
+- [ ] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
+- [ ] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
+- [ ] `T0.6` Esquema base: `users`, `roles`, `audit_log`
+- [ ] `T0.7` Servidor HTTP embebido con `/healthz`
+- [ ] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
+- [ ] `T0.9` Cascarón mínimo de interfaz web servido por el binario
+- [ ] `T0.10` Registro de ADR sembrado con las decisiones de §4
+- [ ] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
+
+**Demostrable:** `app.exe` arranca, crea la base de datos, sirve una página y pasa las pruebas.
+
+### Fase 1 — Seguridad, permisos y auditoría
+
+> Fase más grande de la hoja de ruta. Puede entregarse en dos unidades de trabajo:
+> primero seguridad y auditoría (`T1.1`, `T1.7`–`T1.9`, `T1.13`, `T1.16`, `T1.17`), y
+> después el modelo de permisos completo.
+
+- [ ] `T1.1` Modelo de usuario; hash de contraseñas (argon2id o bcrypt)
+- [ ] `T1.2` **Registro de permisos**: cada módulo declara sus capacidades al arrancar
+- [ ] `T1.3` Tablas `roles` y `role_permissions`; los roles son datos, nunca `if rol == "admin"`
+- [ ] `T1.4` Bandera de superadministrador: posee implícitamente todos los permisos, incluidos los creados después
+- [ ] `T1.5` Tabla `user_permission_overrides` (usuario, permiso, efecto permitir/denegar, otorgado por, fecha, motivo)
+- [ ] `T1.6` Resolución del permiso efectivo: rol ∪ excepciones concedidas − excepciones denegadas; la denegación explícita gana
+- [ ] `T1.7` Aplicación "por defecto denegado" en un único punto de control del servidor por petición
+- [ ] `T1.8` Manejo de sesión (del lado del servidor, con expiración y cierre)
+- [ ] `T1.9` Escritor del registro de auditoría: actor, acción, entidad, hash antes/después, marca de tiempo del servidor
+- [ ] `T1.10` Auditar las **lecturas** de historia clínica, no solo las escrituras
+- [ ] `T1.11` Auditar los cambios de permisos y las excepciones: quién otorgó o revocó qué, y cuándo
+- [ ] `T1.12` Navegación dirigida por permisos: el servidor devuelve qué módulos puede ver el usuario
+- [ ] `T1.13` Interfaz de administración: editor de roles agrupado por módulo, con presets clonables
+- [ ] `T1.14` Editor de usuario que muestra el **origen** de cada permiso efectivo (rol / excepción / ambos)
+- [ ] `T1.15` Detección de excepciones redundantes o contradictorias respecto del rol
+- [ ] `T1.16` Protección: el último superadministrador activo no puede desactivarse
+- [ ] `T1.17` Interfaz de inicio de sesión y de administración de usuarios
+- [ ] `T1.18` Estrategia de cifrado en reposo (ver DA-1)
+- [ ] `T1.19` Separar explícitamente la clave del servidor (autoriza una **máquina**) de las credenciales de usuario (identifican una **persona**); nunca se intercambian
+- [ ] `T1.20` Bloqueo de sesión y cambio rápido de usuario con PIN, para puestos compartidos
+- [ ] `T1.21` Prohibir a nivel de sistema la reutilización del mismo nombre de usuario por dos personas
+- [ ] `T1.22` Creación de roles por plantilla: partir de un preset y ajustar, sin construir desde cero
+- [ ] `T1.23` Administración en dos niveles: modo simple por defecto, matriz avanzada bajo demanda
+- [ ] `T1.24` Consulta de accesos por paciente: listar qué usuarios abrieron la historia, para poder responderle al titular (art. 24.2)
+- [ ] `T1.25` Registro de auditoría **append-only**: no se puede modificar ni borrar, ni por el administrador
+- [ ] `T1.26` Las acciones del administrador también se auditan; nadie queda fuera del registro
+- [ ] `T1.27` Vista de auditoría **por usuario**: qué hizo cada persona, en el rango de fechas que el dueño elija
+- [ ] `T1.28` Permiso explícito y auditoría para las operaciones que sacan datos en masa (respaldo completo y exportación)
+- [ ] `T1.29` **Rescate del administrador**: recuperar el acceso cuando la cuenta de superadministrador pierde su contraseña, usando la llave del consultorio. Un consultorio no puede quedar fuera de sus propias historias clínicas
+
+**Demostrable:** crear una secretaría que no pueda abrir historias clínicas ni llamando la
+API directamente; conceder el permiso y ver aparecer la pestaña; ver cada concesión en el
+registro de auditoría.
+
+### Fase 2 — Pacientes y parametrización
+- [ ] `T2.1` Entidad de paciente con campos **administrativos (mutables)**
+- [ ] `T2.2` Catálogo de definiciones de campo (`field_defs`) más columna JSON de valores
+- [ ] `T2.3` Aplicación de "deshabilitar en lugar de eliminar" sobre `field_defs`
+- [ ] `T2.4` Activación de especialidad (medicina / odontología) por instalación
+- [ ] `T2.5` Listado, búsqueda y detalle de pacientes
+- [ ] `T2.6` Interfaz de administración para agregar, reordenar y deshabilitar campos
+- [ ] `T2.7` **Autorización de tratamiento de datos personales** (Ley 1581): captura, versión del texto aceptado, medio y conservación como prueba ante el titular o la autoridad
+- [ ] `T2.8` Autorización y revocación de acceso de terceros por parte del titular (art. 22, parágrafo)
+- [ ] `T2.9` **Importación de pacientes** desde CSV o Excel, con previsualización y detección de duplicados antes de confirmar
+
+**Demostrable:** agregar un campo "segundo teléfono", usarlo, deshabilitarlo; el dato sobrevive.
+
+### Fase 3 — Historia clínica y correcciones
+- [ ] `T3.1` Modelo de atención (encuentro), aditivo, con marca de tiempo del servidor
+- [ ] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
+- [ ] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
+- [ ] `T3.4` Nota aclaratoria que referencia al registro original por su ID
+- [ ] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
+- [ ] `T3.6` Vista de línea de tiempo que muestra el original y su aclaración juntos
+- [ ] `T3.7` Pruebas negativas: toda vía de mutación sobre registros firmados debe fallar
+- [ ] `T3.8` Corrección de datos administrativos a solicitud del titular, sin tocar los actos clínicos documentados (art. 24.3)
+- [ ] `T3.9` Encadenamiento de hashes sobre los registros clínicos y de auditoría, que detecte una edición hecha por fuera de la aplicación
+- [ ] `T3.10` **Alergias** del paciente: se registran a nivel del paciente y se muestran de forma destacada al abrir cualquier atención
+- [ ] `T3.11` **Antecedentes** personales, familiares y quirúrgicos, más la medicación habitual
+- [ ] `T3.12` **Adjuntos de la atención**: resultados de laboratorio, imágenes y fotografías clínicas, guardados dentro de la historia y sujetos a su misma inmutabilidad
+- [ ] `T3.13` Estructura explícita de una atención (motivo de consulta, hallazgos, diagnóstico, plan) como datos configurables, con una plantilla por especialidad
+
+**Demostrable:** escribir una atención, firmarla, corregirla; el original queda intacto.
+
+### Fase 4 — Agenda
+- [ ] `T4.1` Modelo de cita, estados y detección de conflictos
+- [ ] `T4.2` **Cancelación como evento, no como borrado**: la cita conserva su historia y recibe el evento con el actor, la marca de tiempo del servidor y el **motivo obligatorio**
+- [ ] `T4.3` Motivo de cancelación elegido de una **lista cerrada** de opciones, con texto libre opcional. Solo texto libre no se puede contar ni reportar; la lista sí
+- [ ] `T4.4` Eventos de reprogramación e inasistencia con la misma estructura: actor, momento y motivo
+- [ ] `T4.5` Vistas de agenda (día / semana / por profesional)
+- [ ] `T4.6` Registro de llegada del paciente que enlaza la cita con la atención
+
+**Demostrable:** cancelar una cita y poder ver después quién la canceló, cuándo y por qué.
+
+### Fase 5 — Motor de documentos
+- [ ] `T5.1` Catálogo de tipos de documento (por filas, no fijo en código)
+- [ ] `T5.2` Plantillas versionadas
+- [ ] `T5.3` Renderizado a PDF e impresión; numeración correlativa
+- [ ] `T5.4` Congelamiento del documento emitido: contenido, versión de plantilla, hash, actor y momento
+- [ ] `T5.5` Consentimiento informado guardado como adjunto dentro de la historia clínica
+- [ ] `T5.6` Aviso cuando una corrección afecta un documento ya emitido
+- [ ] `T5.7` **Aviso de privacidad** como documento versionado, entregado al titular con constancia (Ley 1581, art. 12)
+- [ ] `T5.8` **Entrega de copia total o parcial de la historia clínica** al titular o su representante, gratuita en formato electrónico, con constancia de a quién, cuándo y por quién se entregó (art. 24.1)
+- [ ] `T5.9` Acceso de familiares y causahabientes en caso de fallecimiento del titular (art. 24, parágrafo)
+
+**Demostrable:** emitir una receta, cambiar la plantilla; la anterior queda igual.
+
+### Fase 6 — Odontograma
+- [ ] `T6.1` Modelo de datos de diente y superficie, más hallazgos
+- [ ] `T6.2` Interfaz interactiva del odontograma
+- [ ] `T6.3` Procedimientos ligados a dientes; estado del odontograma en el tiempo
+- [ ] `T6.4` Ocultamiento total cuando la especialidad de odontología está desactivada
+
+### Fase 7 — Red
+- [ ] `T7.1` Selección de modo servidor/cliente en el primer arranque
+- [ ] `T7.2` Clave del servidor a nivel de **máquina**: emparejamiento, almacenamiento en el cliente y revocación por equipo
+- [ ] `T7.3` Descubrimiento en la red local o ingreso asistido de la dirección
+- [ ] `T7.4` Manejo de reconexión y estados sin conexión claros
+- [ ] `T7.5` Cifrado en tránsito (TLS)
+- [ ] `T7.6` Cascarón del cliente (WebView) y compilación empaquetada del cliente
+
+### Fase 8 — Respaldo y promoción
+- [ ] `T8.1` Instantánea consistente (base de datos más documentos) con suma de verificación
+- [ ] `T8.2` Respaldo programado y a demanda. Puede generarlo cualquier usuario autorizado, pero el archivo sale **cifrado con la llave del consultorio**, de modo que solo el dueño pueda restaurarlo. Queda auditado
+- [ ] `T8.3` Flujo de restauración
+- [ ] `T8.4` Promoción de un cliente a servidor restaurando un respaldo
+- [ ] `T8.5` Procedimiento de respaldo y restauración escrito para un lector no técnico
+- [ ] `T8.6` **Prueba de la llave**: en la configuración inicial y de forma periódica, el sistema exige comprobar que el dueño puede descifrar un respaldo. Una llave perdida convierte *todos* los respaldos en archivos ilegibles, así que no puede descubrirse el día de la emergencia
+- [ ] `T8.7` Respaldo **fuera del consultorio**: copia automática a un destino externo (unidad removible o carpeta sincronizada), con aviso al dueño cuando ese destino lleva demasiado tiempo sin conectarse. Un respaldo que vive al lado del original no protege del incendio ni del robo
+- [ ] `T8.8` Estimación del crecimiento de la base con adjuntos (fotos y laboratorios) y aviso al dueño cuando el volumen empiece a comprometer el respaldo o el equipo
+
+### Fase 9 — Instalador y despliegue
+- [ ] `T9.1` Elegir y automatizar el instalador de Windows (ver DA-2)
+- [ ] `T9.2` Arranque automático del servidor al encender el equipo (ver DA-3)
+- [ ] `T9.3` Asistente de primer arranque de tres pasos que crea los roles estándar según el perfil del consultorio (odontológico, médico o mixto)
+- [ ] `T9.4` Guía para la regla de firewall del servidor
+- [ ] `T9.5` Tubería de compilación para Linux produciendo el mismo binario
+- [ ] `T9.6` Ayuda dentro de la aplicación que cubra el camino de recuperación de punta a punta
+- [ ] `T9.7` Actualización del sistema: detección de una versión nueva, migración automática de la base con respaldo previo obligatorio y vuelta atrás si la migración falla
+- [ ] `T9.8` Aviso visible al dueño cuando hay una versión nueva disponible
+
+### Fase 10 — Reportes
+Es la pregunta que el dueño se hace todos los días y que ninguna otra fase responde.
+
+- [ ] `T10.1` Tablero del dueño: pacientes atendidos, citas del período, cancelaciones y ausencias
+- [ ] `T10.2` Reporte por profesional y por rango de fechas
+- [ ] `T10.3` Pacientes que no volvieron, para poder llamarlos
+- [ ] `T10.4` Los reportes respetan los permisos de pantalla: ninguno revela un dato que el usuario no podría abrir individualmente
+- [ ] `T10.5` Exportación de reportes a PDF y CSV, auditada
+- [ ] `T10.6` Citas canceladas por motivo y por usuario, e inasistencias, para ver de un vistazo qué está pasando con la agenda
+
+**Demostrable:** el dueño abre el sistema, elige el mes y ve cuántos pacientes atendió, cuántas citas se cancelaron y quién no volvió.
+
+## 11. Experiencia objetivo del usuario final
+
+Regla de diseño: **ninguna tarea de administración debe requerir más de tres pasos.** Si un
+flujo necesita más, el flujo está mal diseñado — no el usuario.
+
+Toda la maquinaria de permisos, auditoría y trazabilidad es **invisible**. El usuario final
+nunca ve una matriz de permisos, un registro de auditoría ni una tabla de excepciones.
+
+### Asistente de primer arranque
+1. Elegir modo: servidor o cliente.
+2. Elegir el perfil del consultorio: odontológico, médico o mixto.
+3. Datos del consultorio y del administrador.
+
+Al terminar, el sistema ya creó los roles estándar del perfil elegido. El consultorio queda
+operativo sin configurar nada más.
+
+### Crear un rol nuevo
+1. Administración → Roles → **Nuevo rol**.
+2. Nombre y permisos por casillas, agrupados por módulo, partiendo de una plantilla existente.
+
+### Crear una persona
+1. Administración → Usuarios → **Nuevo usuario**.
+2. Nombre, documento y rol.
+3. El sistema propone una contraseña temporal; la persona la cambia al entrar.
+
+### Uso diario
+1. Abrir el cliente; aparece la pantalla de inicio de sesión.
+2. Usuario y contraseña. Entra y ve únicamente sus pestañas.
+
+### Al abrir una historia clínica
+Lo primero que se ve —arriba y destacado— son las **alergias** del paciente. Antes que
+cualquier otro dato, incluso antes que el motivo de consulta. Es la información que evita
+un daño, y no puede quedar a un clic de distancia.
+
+### Cuando el dueño quiere saber cómo va el consultorio
+1. Inicio → **Reportes**.
+2. Elige el período. Ve los atendidos, las cancelaciones y el detalle por profesional.
+
+### Cuando hay que cancelar una cita
+1. Abrir la cita → **Cancelar**.
+2. Elegir el motivo de la lista. Queda registrado quién, cuándo y por qué.
+
+La cita cancelada **nunca desaparece**: se sigue viendo en la agenda, marcada. Así, si el
+paciente reclama, el consultorio le puede responder con el motivo a la vista.
+
+### Puesto compartido
+Bloqueo de sesión y cambio rápido con PIN. Dos personas en el mismo equipo no vuelven a
+escribir la contraseña completa.
+
+### Cuando alguien sale del consultorio
+El administrador desactiva **una** cuenta. Los demás siguen trabajando igual. Todos los
+registros que hizo esa persona conservan su nombre.
+
+### Cuando el administrador quiere más control
+Un enlace discreto **Avanzado** revela la matriz completa de permisos, las excepciones por
+usuario y la auditoría. Nadie que no lo busque se topa con eso.
+
+## 12. Decisiones abiertas
+
+| ID | Decisión | Opciones | Vence en |
+|---|---|---|---|
+| **DA-1** | Cifrado en reposo frente a compilación cruzada | (a) cifrado a nivel de campo en Go puro más cifrado de disco del sistema operativo; (b) SQLCipher con CGO, aceptando un compilador de C. **No bloquea el cifrado del respaldo** (`T8.2`): ese se hace en Go puro sobre el archivo volcado y no requiere CGO | Fase 1 |
+| **DA-2** | Herramienta del instalador | Inno Setup / NSIS / MSIX | Fase 9 |
+| **DA-3** | Arranque automático del servidor | Servicio de Windows / aplicación de bandeja / entrada de inicio | Fase 9 |
+| **DA-4** | Manejo de la **llave del consultorio** frente a la recuperación | Frase de recuperación / archivo de resguardo / pérdida aceptada. **Alcance ampliado:** la llave cifra los respaldos (`T8.2`), así que perderla no deja ilegible solo la base viva, sino también el respaldo — que es lo único que salva al consultorio si el servidor muere | Fase 1 |
+| **DA-5** | Estrategia de cadena de entrega | `stacked-to-main` frente a `feature-branch-chain` | Antes del primer push |
+| **DA-6** | Motor de renderizado de documentos | (a) biblioteca de PDF en Go puro, sin dependencias externas ni compilador de C, con más trabajo para plantillas ricas; (b) HTML renderizado por un motor de navegador, mucho más cómodo para plantillas vistosas pero con un binario grande y más pesado. Define además si el consultorio podrá editar sus propias plantillas | Fase 5 |
+
+## 13. Bitácora de progreso
+
+| Fecha | Ítem | Resultado |
+|---|---|---|
+| 2026-10-17 | Hoja de ruta creada | Pendiente de aprobación |
+| 2026-10-17 | Requisito de permisos agregado: registro de permisos, roles como datos, lecturas y concesiones auditadas, navegación dirigida por permisos | Fase 1 expandida; agregados los principios 6 y 7; sumados los arts. 16 y 26.3 |
+| 2026-10-17 | Resuelta la granularidad de permisos: **roles más excepciones por usuario** | `T1.5` y `T1.6` agregadas; `T1.14` y `T1.15` cubren el origen y la redundancia de excepciones |
+| 2026-10-17 | Documentación reescrita en español neutro profesional por decisión del responsable del proyecto | §4 actualizada con el idioma de documentación, interfaz e identificadores |
+| 2026-10-17 | Aclarada la separación entre rol, usuario y credencial. Descartado el modelo de "un rol con contraseña compartida": destruye la auditoría exigida por el art. 18 | Nuevo principio 8; `T1.19` a `T1.21`; `T7.2` precisada como clave de máquina; §4 con identidad y clave de servidor |
+| 2026-10-17 | Reforzado el criterio de simplicidad para el usuario final | Nuevo principio 9; nueva §11 con los flujos objetivo y la regla de tres pasos; `T1.22` y `T1.23`; `T9.3` precisada con el asistente de tres pasos |
+| 2026-10-17 | Confirmada en firme la identidad individual por persona | Sin cambios de tareas: `T1.19`–`T1.21` ya la cubrían |
+| 2026-10-17 | Incorporados los **derechos del titular** a la v1 (bloque completo), tras verificar los arts. 22 y 24 del proyecto consolidatorio y los arts. 8, 9, 12, 14 y 17 de la Ley 1581 de 2012 | Nuevo principio 10; §3 y §6 ampliadas; agregadas `T1.24`, `T2.7`, `T2.8`, `T3.8` y `T5.7`–`T5.9`; nueva franja transversal en §10 |
+| 2026-10-17 | Endurecida la auditoría frente a la **amenaza interna**: inmutabilidad verificable, registro append-only, acciones del administrador auditadas, auditoría por usuario y control del movimiento masivo de datos | Nuevo principio 11; nota de integridad frente a manipulación externa en §6; agregadas `T1.25`–`T1.28` y `T3.9`; precisada `T8.2` |
+| 2026-10-17 | Decidido el modelo de respaldo: lo genera cualquier usuario autorizado, sale **cifrado con la llave del consultorio** y queda auditado | §4 con la fila "Llave del consultorio"; `T8.2` reescrita; nueva `T8.6` (prueba periódica de la llave); alcance de DA-1 y DA-4 precisado |
+| 2026-10-17 | Incorporada la **capa de producto** que faltaba: reportes, alergias y antecedentes, adjuntos, importación de pacientes, actualización del sistema, respaldo fuera del consultorio y rescate del administrador | Nueva Fase 10 (Reportes); agregadas `T1.29`, `T2.9`, `T3.10`–`T3.13`, `T8.7`, `T9.7` y `T9.8`; §3 y §5.6 ampliadas; dos flujos nuevos en §11; nueva DA-6 |
+| 2026-10-17 | Declarado explícitamente lo que la v1 **no** hace: facturación y RIPS, recordatorios al paciente, varias sedes y portal del paciente | §3 "Fuera" ampliada |
+| 2026-10-17 | La agenda también queda auditada: la cancelación es un evento con autor, momento y **motivo obligatorio**, y la cita cancelada nunca desaparece | Principio 1 ampliado; Fase 4 reescrita (`T4.2`–`T4.6`); nueva `T10.6`; nuevo flujo en §11 |
+| 2026-10-17 | Agregadas la durabilidad ante corte de energía y la estimación de crecimiento con adjuntos | `T0.11` y `T8.8`; nueva prueba de corte de energía en §8 |
