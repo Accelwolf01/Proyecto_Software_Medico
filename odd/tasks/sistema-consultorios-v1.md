@@ -95,6 +95,9 @@ Se aplican en todas partes, no solo donde resulte cómodo.
    Tampoco se borra una cita: se **cancela**, y la cancelación queda con su autor, su
    momento y su motivo. Si a un paciente le cancelan una cita, el consultorio tiene que
    poder decirle **por qué**.
+   Y cuando el volumen aprieta, la historia clínica **se archiva, no se purga**: la ley
+   obliga a conservarla quince años, así que el sistema **nunca** ofrece un botón que
+   permita destruirla antes. Un producto que facilita incumplir no es neutral: es cómplice.
 
 2. **Los registros clínicos son aditivos.**
    Una corrección es un registro **nuevo** que referencia al original por su ID. El
@@ -231,6 +234,15 @@ SuperSalud e Invima.
 *archivo central*). Se duplica para víctimas de violaciones graves a los derechos humanos;
 es permanente para crímenes de lesa humanidad.
 
+> **Consecuencia de diseño:** la norma nombra ella misma las dos etapas —*archivo de
+> gestión* y *archivo central*—, así que **no hace falta inventar ninguna excepción para
+> resolver el volumen**: cuando una historia sale de la ventana de gestión se **mueve** al
+> archivo central, que es exactamente lo que la norma describe. Lo que la ley no autoriza
+> es borrar antes de los quince años, y por eso el sistema no expone ninguna vía para
+> hacerlo. El problema real de tamaño no es la historia clínica, que es texto y pesa poco,
+> sino los **adjuntos** (fotografías y radiografías), que se resuelven con compresión y
+> tamaño máximo, no con purgas.
+
 **Custodia:** la responsabilidad legal recae en el **prestador de servicios de salud**, no
 en el autor del software. El producto debe declararlo explícitamente y nunca debe insinuar
 certificaciones que no posee.
@@ -320,26 +332,33 @@ apoya todo lo demás.
 ### Fase 1 — Seguridad, permisos y auditoría
 
 > Fase más grande de la hoja de ruta. Puede entregarse en dos unidades de trabajo:
-> primero seguridad y auditoría (`T1.1`, `T1.7`–`T1.9`, `T1.13`, `T1.16`, `T1.17`), y
-> después el modelo de permisos completo.
+> primero la espina dorsal —identidad, permisos y auditoría— (`T1.1`–`T1.9`, `T1.11`,
+> `T1.16`, `T1.17`, `T1.25`, `T1.26`, `T1.30`), y después el modelo de permisos completo,
+> la administración y los derechos del titular (`T1.10`, `T1.12`–`T1.15`, `T1.18`–`T1.24`,
+> `T1.27`–`T1.29`).
+>
+> **El orden importa.** El editor de roles (`T1.13`) depende del registro de permisos
+> (`T1.2`), de las tablas de rol (`T1.3`) y de la resolución del permiso efectivo
+> (`T1.6`). Construir la interfaz antes que el modelo obliga a rehacerla, así que el
+> corte original que arrancaba por `T1.13` estaba mal armado.
 
-- [ ] `T1.1` Modelo de usuario; hash de contraseñas (argon2id o bcrypt)
-- [ ] `T1.2` **Registro de permisos**: cada módulo declara sus capacidades al arrancar
-- [ ] `T1.3` Tablas `roles` y `role_permissions`; los roles son datos, nunca `if rol == "admin"`
-- [ ] `T1.4` Bandera de superadministrador: posee implícitamente todos los permisos, incluidos los creados después
-- [ ] `T1.5` Tabla `user_permission_overrides` (usuario, permiso, efecto permitir/denegar, otorgado por, fecha, motivo)
-- [ ] `T1.6` Resolución del permiso efectivo: rol ∪ excepciones concedidas − excepciones denegadas; la denegación explícita gana
-- [ ] `T1.7` Aplicación "por defecto denegado" en un único punto de control del servidor por petición
-- [ ] `T1.8` Manejo de sesión (del lado del servidor, con expiración y cierre)
-- [ ] `T1.9` Escritor del registro de auditoría: actor, acción, entidad, hash antes/después, marca de tiempo del servidor
+- [x] `T1.1` Modelo de usuario; hash de contraseñas (argon2id o bcrypt)
+- [x] `T1.2` **Registro de permisos**: cada módulo declara sus capacidades al arrancar
+- [x] `T1.3` Tablas `roles` y `role_permissions`; los roles son datos, nunca `if rol == "admin"`
+- [x] `T1.4` Bandera de superadministrador: posee implícitamente todos los permisos, incluidos los creados después
+- [x] `T1.5` Tabla `user_permission_overrides` (usuario, permiso, efecto permitir/denegar, otorgado por, fecha, motivo)
+- [x] `T1.6` Resolución del permiso efectivo: rol ∪ excepciones concedidas − excepciones denegadas; la denegación explícita gana
+- [x] `T1.7` Aplicación "por defecto denegado" en un único punto de control del servidor por petición
+- [x] `T1.8` Manejo de sesión (del lado del servidor, con expiración y cierre)
+- [x] `T1.9` Escritor del registro de auditoría: actor, acción, entidad, hash antes/después, marca de tiempo del servidor
 - [ ] `T1.10` Auditar las **lecturas** de historia clínica, no solo las escrituras
-- [ ] `T1.11` Auditar los cambios de permisos y las excepciones: quién otorgó o revocó qué, y cuándo
+- [x] `T1.11` Auditar los cambios de permisos y las excepciones: quién otorgó o revocó qué, y cuándo
 - [ ] `T1.12` Navegación dirigida por permisos: el servidor devuelve qué módulos puede ver el usuario
 - [ ] `T1.13` Interfaz de administración: editor de roles agrupado por módulo, con presets clonables
 - [ ] `T1.14` Editor de usuario que muestra el **origen** de cada permiso efectivo (rol / excepción / ambos)
 - [ ] `T1.15` Detección de excepciones redundantes o contradictorias respecto del rol
-- [ ] `T1.16` Protección: el último superadministrador activo no puede desactivarse
-- [ ] `T1.17` Interfaz de inicio de sesión y de administración de usuarios
+- [x] `T1.16` Protección: el último superadministrador activo no puede desactivarse
+- [x] `T1.17` Interfaz de inicio de sesión y de administración de usuarios
 - [ ] `T1.18` Estrategia de cifrado en reposo (ver DA-1)
 - [ ] `T1.19` Separar explícitamente la clave del servidor (autoriza una **máquina**) de las credenciales de usuario (identifican una **persona**); nunca se intercambian
 - [ ] `T1.20` Bloqueo de sesión y cambio rápido de usuario con PIN, para puestos compartidos
@@ -347,11 +366,12 @@ apoya todo lo demás.
 - [ ] `T1.22` Creación de roles por plantilla: partir de un preset y ajustar, sin construir desde cero
 - [ ] `T1.23` Administración en dos niveles: modo simple por defecto, matriz avanzada bajo demanda
 - [ ] `T1.24` Consulta de accesos por paciente: listar qué usuarios abrieron la historia, para poder responderle al titular (art. 24.2)
-- [ ] `T1.25` Registro de auditoría **append-only**: no se puede modificar ni borrar, ni por el administrador
-- [ ] `T1.26` Las acciones del administrador también se auditan; nadie queda fuera del registro
+- [x] `T1.25` Registro de auditoría **append-only**: no se puede modificar ni borrar, ni por el administrador
+- [x] `T1.26` Las acciones del administrador también se auditan; nadie queda fuera del registro
 - [ ] `T1.27` Vista de auditoría **por usuario**: qué hizo cada persona, en el rango de fechas que el dueño elija
 - [ ] `T1.28` Permiso explícito y auditoría para las operaciones que sacan datos en masa (respaldo completo y exportación)
 - [ ] `T1.29` **Rescate del administrador**: recuperar el acceso cuando la cuenta de superadministrador pierde su contraseña, usando la llave del consultorio. Un consultorio no puede quedar fuera de sus propias historias clínicas
+- [x] `T1.30` **Arranque inicial**: si no existe ningún usuario, el sistema exige crear el primer superadministrador antes de permitir cualquier otra cosa. Sin esto hay un círculo cerrado — no se puede crear un usuario sin iniciar sesión, y no se puede iniciar sesión sin un usuario
 
 **Demostrable:** crear una secretaría que no pueda abrir historias clínicas ni llamando la
 API directamente; conceder el permiso y ver aparecer la pestaña; ver cada concesión en el
@@ -433,6 +453,10 @@ registro de auditoría.
 - [ ] `T8.6` **Prueba de la llave**: en la configuración inicial y de forma periódica, el sistema exige comprobar que el dueño puede descifrar un respaldo. Una llave perdida convierte *todos* los respaldos en archivos ilegibles, así que no puede descubrirse el día de la emergencia
 - [ ] `T8.7` Respaldo **fuera del consultorio**: copia automática a un destino externo (unidad removible o carpeta sincronizada), con aviso al dueño cuando ese destino lleva demasiado tiempo sin conectarse. Un respaldo que vive al lado del original no protege del incendio ni del robo
 - [ ] `T8.8` Estimación del crecimiento de la base con adjuntos (fotos y laboratorios) y aviso al dueño cuando el volumen empiece a comprometer el respaldo o el equipo
+- [ ] `T8.9` **Archivo central, no purga**: las historias que salen de la ventana de gestión se **mueven** a un archivo bajo custodia del consultorio, con recuperación en un clic cuando el paciente vuelve. Nunca se borran: la retención legal es de quince años
+- [ ] `T8.10` **Adjuntos**: compresión y redimensionado al guardar. Las fotografías y las radiografías son lo que de verdad pesa; el texto clínico es insignificante al lado
+- [ ] `T8.11` Retención y purga de lo que **no** es historia clínica: sesiones, archivos temporales y eventos técnicos
+- [ ] `T8.12` Prueba negativa: no debe existir ninguna vía en el sistema que destruya un registro clínico antes de su ventana de retención
 
 ### Fase 9 — Instalador y despliegue
 - [ ] `T9.1` Elegir y automatizar el instalador de Windows (ver DA-2)
@@ -443,6 +467,10 @@ registro de auditoría.
 - [ ] `T9.6` Ayuda dentro de la aplicación que cubra el camino de recuperación de punta a punta
 - [ ] `T9.7` Actualización del sistema: detección de una versión nueva, migración automática de la base con respaldo previo obligatorio y vuelta atrás si la migración falla
 - [ ] `T9.8` Aviso visible al dueño cuando hay una versión nueva disponible
+- [ ] `T9.9` Instalador **siguiente, siguiente, siguiente**: sin decisiones técnicas y sin preguntas que el usuario no pueda responder
+- [ ] `T9.10` **Canal de videos**: instalación, funciones y uso, y un video por cada fallo garantizado, que es mejor que un teléfono de soporte porque nadie espera a que le contesten
+- [ ] `T9.11` Reinstalar como camino de recuperación: reinstalar el sistema y restaurar el respaldo, explicado en video
+- [ ] `T9.12` Recomendación visible de **UPS** (respaldo de energía) en la guía de primeros pasos
 
 ### Fase 10 — Reportes
 Es la pregunta que el dueño se hace todos los días y que ninguna otra fase responde.
@@ -501,6 +529,13 @@ un daño, y no puede quedar a un clic de distancia.
 La cita cancelada **nunca desaparece**: se sigue viendo en la agenda, marcada. Así, si el
 paciente reclama, el consultorio le puede responder con el motivo a la vista.
 
+### Cuando vuelve un paciente muy antiguo
+1. Buscarlo por nombre o documento, como cualquier otro.
+2. El sistema avisa que su historia está en el archivo central y ofrece recuperarla.
+3. Confirmar. La historia vuelve completa, con todo su contenido y su trazabilidad.
+
+Nada se perdió y nadie tuvo que buscar un respaldo a mano.
+
 ### Puesto compartido
 Bloqueo de sesión y cambio rápido con PIN. Dos personas en el mismo equipo no vuelven a
 escribir la contraseña completa.
@@ -523,6 +558,7 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | **DA-4** | Manejo de la **llave del consultorio** frente a la recuperación | Frase de recuperación / archivo de resguardo / pérdida aceptada. **Alcance ampliado:** la llave cifra los respaldos (`T8.2`), así que perderla no deja ilegible solo la base viva, sino también el respaldo — que es lo único que salva al consultorio si el servidor muere | Fase 1 |
 | **DA-5** | Estrategia de cadena de entrega | `stacked-to-main` frente a `feature-branch-chain` | Antes del primer push |
 | **DA-6** | Motor de renderizado de documentos | (a) biblioteca de PDF en Go puro, sin dependencias externas ni compilador de C, con más trabajo para plantillas ricas; (b) HTML renderizado por un motor de navegador, mucho más cómodo para plantillas vistosas pero con un binario grande y más pesado. Define además si el consultorio podrá editar sus propias plantillas | Fase 5 |
+| **DA-7** | Alcance del **archivo central** frente al crecimiento de la base | (a) archivo por antigüedad en el mismo equipo, con recuperación en un clic cuando el paciente vuelve; (b) archivo en un medio externo que el dueño custodia, que libera de verdad al equipo principal pero agrega un segundo elemento que cuidar; (c) sin archivado, solo compresión de adjuntos y aviso de crecimiento. **Descartada la purga de registros clínicos**: contradice los quince años de retención. La compresión de adjuntos (`T8.10`) es obligatoria en las tres | Fase 8 |
 
 ## 13. Bitácora de progreso
 
@@ -542,6 +578,9 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | Declarado explícitamente lo que la v1 **no** hace: facturación y RIPS, recordatorios al paciente, varias sedes y portal del paciente | §3 "Fuera" ampliada |
 | 2026-10-17 | La agenda también queda auditada: la cancelación es un evento con autor, momento y **motivo obligatorio**, y la cita cancelada nunca desaparece | Principio 1 ampliado; Fase 4 reescrita (`T4.2`–`T4.6`); nueva `T10.6`; nuevo flujo en §11 |
 | 2026-10-17 | Agregadas la durabilidad ante corte de energía y la estimación de crecimiento con adjuntos | `T0.11` y `T8.8`; nueva prueba de corte de energía en §8 |
+| 2026-10-17 | Rechazada la **purga de registros clínicos** propuesta por el responsable: contradice la retención legal de quince años y convertiría al producto en facilitador del incumplimiento. Se adoptó en su lugar el **archivo central**, que es la figura que la propia norma nombra | Principio 1 ampliado; consecuencia de diseño en §6; `T8.9`–`T8.12`; nuevo flujo en §11 |
+| 2026-10-17 | Modelo de soporte del responsable convertido en requisitos: instalador siguiente-siguiente-siguiente, canal de videos con un tutorial por fallo garantizado, reinstalación como camino de recuperación y recomendación de UPS | `T9.9`–`T9.12` |
+| 2026-10-17 | **Fase 0 completada** (T0.2–T0.11) en la rama `feature/v1-core`, en siete unidades de trabajo | Binario que arranca, base con durabilidad, migraciones embebidas, `/healthz` y cascarón web; `go vet`, `gofmt` y la suite en verde; auditoría append-only con disparadores verificada en rojo y luego en verde |
 | 2026-10-17 | `T0.2` — módulo Go inicializado y versión fijada | Módulo `github.com/Accelwolf01/Proyecto_Software_Medico` con directiva `go 1.26.5`; agregado `.gitignore`; esqueleto de `cmd/app` e `internal/version` |
 | 2026-10-17 | `T0.4` — driver de SQLite puro en Go | `modernc.org/sqlite` v1.60.1; compilación verificada con `CGO_ENABLED=0` y cruce a `linux/amd64`; esqueleto de `internal/store` con pruebas |
 | 2026-10-17 | `T0.11` — durabilidad ante corte de energía | DSN con `journal_mode(WAL)`, `synchronous(FULL)`, `busy_timeout(5000)` y `foreign_keys(1)`; `PRAGMA integrity_check` al arrancar que aborta si la base no está sana; pruebas en `internal/store` |
@@ -552,3 +591,19 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.8` — verificaciones unificadas en un solo comando | `go run ./cmd/devtool` ejecuta `gofmt -l .`, `go vet ./...` y `go test ./...` (con `-fix` y `-v`); escrito en Go para funcionar igual en PowerShell y Linux; documentado en `cmd/devtool/README.md` |
 | 2026-10-17 | `T0.10` — registro de ADR sembrado | `docs/adr/` con `README.md` e 19 archivos `0001`–`0019`, uno por cada decisión cerrada de §4; cada ADR con estado, contexto, decisión y consecuencias |
 | 2026-10-17 | `T0.1` — rama de trabajo | Verificada: `feature/v1-core` existe y está activa, creada desde `develop` en la sesión previa. Sin trabajo pendiente |
+| 2026-10-17 | `T1.1` — modelo de usuario y hash de contraseñas | `internal/auth/password.go` con argon2id (memoria 64 MiB, 1 iteración, paralelismo 4, clave de 32 bytes, sal de 16), formato PHC y comparación en tiempo constante; `Create`, `Authenticate`, `Update`, `Disable` y `Enable` en `internal/auth/user.go`; la contraseña nunca se guarda, se registra ni aparece en un error |
+| 2026-10-17 | `T1.2` — registro de permisos | `internal/permissions`: cada módulo declara sus capacidades al arrancar (`auth.Capabilities`, `permissions.Capabilities`) y `main` compone el registro; una pantalla nueva no obliga a tocar el código de permisos |
+| 2026-10-17 | `T1.3` — roles como datos | `migrations/0002_permissions.sql` con `role_permissions`; `ListRoles` para asignarlos y mostrarlos; no existe ningún `if rol == "admin"` en el código |
+| 2026-10-17 | `T1.4` — superadministrador | La bandera otorga todos los permisos registrados, incluidos los declarados después; no se enumeran uno por uno |
+| 2026-10-17 | `T1.5` — excepciones individuales | `user_permission_overrides` con efecto permitir/denegar, otorgado por, fecha y motivo |
+| 2026-10-17 | `T1.6` — permiso efectivo | Rol ∪ concedidas − denegadas, con la denegación explícita ganando. La primera versión resolvía solo por rol: las pruebas de denegación observaron RED y luego pasaron en verde |
+| 2026-10-17 | `T1.7` — denegación por defecto | `authGuard` es el único punto de control por petición; ninguna ruta se registra fuera de él. Al desactivar la comprobación, la prueba de denegación por defecto observó RED (200 en lugar de 403) |
+| 2026-10-17 | `T1.8` — sesiones | `migrations/0003_sessions.sql`; se guarda el SHA-256 del testigo y no el testigo; expiración, cierre, último uso y cookie `HttpOnly` y `SameSite=Lax` |
+| 2026-10-17 | `T1.9` — escritor de auditoría | `internal/audit`: actor, acción, entidad, detalles, hashes antes/después y marca de tiempo puesta por el servidor. La escritura ocurre dentro de la transacción del cambio: usar el grupo de conexiones con la transacción abierta bloqueaba la base de un solo escritor |
+| 2026-10-17 | `T1.11` — auditoría de permisos | Cada concesión y cada revocación queda registrada con su actor, su momento y el estado anterior y posterior |
+| 2026-10-17 | `T1.16` — último superadministrador | Desactivar al último superadministrador activo falla con 409. La prueba observó RED antes de la guarda |
+| 2026-10-17 | `T1.17` — interfaz de sesión y usuarios | Pantalla de arranque inicial, inicio de sesión, listado y alta de usuarios, activar y desactivar, y excepciones individuales, en HTML, CSS y JavaScript sin dependencias ni paso de compilación |
+| 2026-10-17 | `T1.25` — bitácora solo de inserción | Disparadores de la base que rechazan `UPDATE` y `DELETE` sobre `audit_log`; prueba negativa observada en rojo y luego en verde |
+| 2026-10-17 | `T1.26` — acciones del administrador | El alta, la edición, la desactivación y los cambios de permisos quedan en la bitácora con el actor que los hizo |
+| 2026-10-17 | `T1.30` — arranque inicial | Sin usuarios, el servidor solo atiende la salud, lo estático y el arranque; el resto responde 409. Verificado contra el binario real: arranque 201 con los seis permisos del superadministrador |
+| 2026-10-17 | **Tanda 1 de la Fase 1 completada** | `go run ./cmd/devtool`, `go build ./...`, `CGO_ENABLED=0` y cruce a `linux/amd64` en verde; arranque real con `/healthz` 200, arranque inicial 201, login inválido 401, cierre 204 y rastro de auditoría sin contraseñas. Queda pendiente la segunda tanda (`T1.10`, `T1.12`–`T1.15`, `T1.18`–`T1.24`, `T1.27`–`T1.29`) |
