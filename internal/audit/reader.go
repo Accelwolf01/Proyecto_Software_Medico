@@ -146,7 +146,10 @@ func (r *Reader) ByActor(ctx context.Context, actorID int64, limit int) ([]Recor
 // RecordRead registra una lectura de datos. La acción se deriva del tipo de
 // entidad ("patient.read", "clinical_record.read") para que el historial de
 // accesos se consulte siempre igual. Es el mecanismo que la fase clínica usará
-// para dejar constancia de quién consultó una historia.
+// para dejar constancia de quién consultó una historia: una consulta a la
+// historia se registra contra el paciente (entidad "patient", acción
+// "patient.read") y el detalle lleva el identificador de la historia, para que
+// la consulta por paciente siga siendo una sola búsqueda indexada.
 func (w *Writer) RecordRead(ctx context.Context, actorID int64, entityType, entityID, details string) error {
 	return w.Record(ctx, Entry{
 		ActorID:    actorID,

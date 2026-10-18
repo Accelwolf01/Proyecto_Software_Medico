@@ -397,7 +397,7 @@ func (s *server) handleAuditExport(w http.ResponseWriter, r *http.Request) {
 
 // handlePatientAccess devuelve las lecturas registradas de la historia de un
 // paciente. El mecanismo existe desde ya; la fase clínica lo alimentará al abrir
-// una historia.
+// una historia, registrando la lectura contra el paciente.
 func (s *server) handlePatientAccess(w http.ResponseWriter, r *http.Request) {
 	if s.opts.AuditReader == nil {
 		writeError(w, http.StatusServiceUnavailable, "el historial de accesos no está disponible")

@@ -210,6 +210,47 @@ func TestAuditFilterByActorAndDateRange(t *testing.T) {
 	}
 }
 
+// TestPatientAccessListsReadsOfThatPatient comprueba que la consulta de accesos
+// devuelve solo las lecturas del paciente pedido, con su actor y sin mezclar
+// otras historias (T1.24).
+func TestPatientAccessListsReadsOfThatPatient(t *testing.T) {
+	h := newAPI(t)
+	admin, adminID := h.setupSuperadmin(t)
+	roleID := h.createRole(t, admin, "Auditoría clínica", "", []string{"audit.patient_access"})
+	auditorID := h.createUser(t, admin, "auditora", "Clave-Segura-1", roleID)
+	auditor := h.login(t, "auditora", "Clave-Segura-1")
+
+	if _, err := h.db.Exec(`INSERT INTO audit_log (occurred_at, actor_id, action, entity_type, entity_id) VALUES
+		('2025-04-01T10:00:00Z', ?, 'patient.read', 'patient', 'p1'),
+		('2025-04-01T10:05:00Z', ?, 'patient.read', 'patient', 'p1'),
+		('2025-04-01T10:10:00Z', ?, 'patient.read', 'patient', 'p2')`,
+		adminID, auditorID, adminID); err != nil {
+		t.Fatalf("no se pudieron sembrar accesos: %v", err)
+	}
+
+	rec := h.request(t, http.MethodGet, "/api/clinical/records/p1/access", "", auditor)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("código = %d (%s)", rec.Code, rec.Body.String())
+	}
+	body := decodeMap(t, rec)
+	if count, _ := body["count"].(float64); count != 2 {
+		t.Errorf("count = %v, se esperaba 2", body["count"])
+	}
+	accesses, _ := body["accesses"].([]any)
+	var pacientes, actores []string
+	for _, item := range accesses {
+		acceso, _ := item.(map[string]any)
+		pacientes = append(pacientes, acceso["entity_id"].(string))
+		actores = append(actores, acceso["actor"].(string))
+	}
+	if !iguales(pacientes, []string{"p1", "p1"}) {
+		t.Errorf("pacientes = %v, se esperaba [p1 p1]", pacientes)
+	}
+	if !iguales(actores, []string{"auditora", "Admin"}) {
+		t.Errorf("actores = %v, se esperaba [auditora Admin]", actores)
+	}
+}
+
 func iguales(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
