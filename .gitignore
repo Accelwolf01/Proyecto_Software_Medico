@@ -17,6 +17,10 @@
 coverage.out
 coverage.html
 
+# Índices locales de exploración de código: uno por equipo y por copia de trabajo,
+# nunca se comparten ni se publican
+.codegraph/
+
 # Sistema operativo y editores
 .DS_Store
 Thumbs.db
