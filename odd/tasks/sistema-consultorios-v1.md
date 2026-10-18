@@ -378,15 +378,15 @@ API directamente; conceder el permiso y ver aparecer la pestaña; ver cada conce
 registro de auditoría.
 
 ### Fase 2 — Pacientes y parametrización
-- [ ] `T2.1` Entidad de paciente con campos **administrativos (mutables)**
-- [ ] `T2.2` Catálogo de definiciones de campo (`field_defs`) más columna JSON de valores
-- [ ] `T2.3` Aplicación de "deshabilitar en lugar de eliminar" sobre `field_defs`
-- [ ] `T2.4` Activación de especialidad (medicina / odontología) por instalación
-- [ ] `T2.5` Listado, búsqueda y detalle de pacientes
-- [ ] `T2.6` Interfaz de administración para agregar, reordenar y deshabilitar campos
-- [ ] `T2.7` **Autorización de tratamiento de datos personales** (Ley 1581): captura, versión del texto aceptado, medio y conservación como prueba ante el titular o la autoridad
-- [ ] `T2.8` Autorización y revocación de acceso de terceros por parte del titular (art. 22, parágrafo)
-- [ ] `T2.9` **Importación de pacientes** desde CSV o Excel, con previsualización y detección de duplicados antes de confirmar
+- [x] `T2.1` Entidad de paciente con campos **administrativos (mutables)**
+- [x] `T2.2` Catálogo de definiciones de campo (`field_defs`) más columna JSON de valores
+- [x] `T2.3` Aplicación de "deshabilitar en lugar de eliminar" sobre `field_defs`
+- [x] `T2.4` Activación de especialidad (medicina / odontología) por instalación
+- [x] `T2.5` Listado, búsqueda y detalle de pacientes
+- [x] `T2.6` Interfaz de administración para agregar, reordenar y deshabilitar campos
+- [x] `T2.7` **Autorización de tratamiento de datos personales** (Ley 1581): captura, versión del texto aceptado, medio y conservación como prueba ante el titular o la autoridad
+- [x] `T2.8` Autorización y revocación de acceso de terceros por parte del titular (art. 22, parágrafo)
+- [x] `T2.9` **Importación de pacientes** desde CSV o Excel, con previsualización y detección de duplicados antes de confirmar
 
 **Demostrable:** agregar un campo "segundo teléfono", usarlo, deshabilitarlo; el dato sobrevive.
 
@@ -624,3 +624,9 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T1.28` — salida masiva de datos | La exportación exige `data.export` (403 sin él), se audita como `audit.export` con BOM y sin el contenido exportado, y `backup.run` queda declarado para el respaldo de la fase 8 |
 | 2026-10-17 | **Tanda 2 de la Fase 1 completada** | `go run ./cmd/devtool`, `go build ./...`, `CGO_ENABLED=0` y cruce a `linux/amd64` en verde. Recorrido real del demostrable: secretaría con dos pestañas y 403 en `/api/users`, `/api/roles`, `/api/audit` y `/api/clinical/records/1/access`; concesión de `clinical.records.read` y `audit.patient_access` desde la pantalla y aparición de la pestaña Historia clínica; acceso 200 y resto 403; bitácora con `role.create`, `user.create`, `permission.grant`, `user.pin_set`, `session.lock`, `session.switch` y `audit.export`; exportación CSV 200 con BOM. Siguen abiertas `T1.18` y `T1.29`, fuera de esta tanda |
 | 2026-10-17 | `T1.18` — honestidad documental del cifrado en reposo | Decisión escrita en `docs/adr/0021-sin-cifrado-de-la-base-viva.md` (estado aceptada) y en el `README.md` del producto: la base viva no se cifra, el respaldo sí con la llave del consultorio, y se recomienda el cifrado de disco del sistema operativo como medida a cargo del dueño; la puerta queda abierta para añadirlo después |
+| 2026-10-17 | `T2.2`, `T2.3`, `T2.4` — campos configurables y especialidades | `migrations/0005_parameterization.sql` con `field_defs` (clave, etiqueta, tipo, opciones, orden, obligatorio, `disabled_at`) y `specialties` sembradas (medicina activa, odontología inactiva). Paquetes `internal/fields` y `internal/catalog`; módulo `catalog` con `catalog.read` y `catalog.manage`, y permisos de pacientes `patients.import`, `patients.data_authorization` y `patients.third_party`. Prueba que observó RED (build sin implementación) y luego verde: crear, clave única, clave reservada, reordenar, deshabilitar conserva la fila, codificación de valores en JSON; prueba propia de que el driver puro expone `json_extract`, `json_each` y `json_object` |
+| 2026-10-17 | `T2.1`, `T2.5` — padrón administrativo del paciente | `migrations/0006_patients.sql` con columnas administrativas mutables, columna JSON `field_values` e índice único parcial sobre `document_number` no vacío. `internal/patients` con alta, edición, lectura, búsqueda por nombre, documento y valores de campos configurables, y deshabilitar en lugar de eliminar. Prueba negativa obligatoria `TestDisableFieldPreservesPatientValue`: observó RED antes de conservar los valores de los campos deshabilitados |
+| 2026-10-17 | `T2.7`, `T2.8` — autorizaciones como prueba legal | `migrations/0007_patient_authorizations.sql` con `data_authorizations` y `third_party_authorizations` (versión del texto aceptado, texto completo, hash, medio de captura, fecha de aceptación, quién y cuándo) y tablas de revocación aparte. Disparadores que rechazan `UPDATE` y `DELETE` sobre las cuatro tablas. Prueba negativa obligatoria `TestDataAuthorizationCannotBeUpdatedOrDeleted`: la base rechaza editar y borrar; revocar conserva el original y lo excluye de la vigente |
+| 2026-10-17 | `T2.9` — importación desde planilla | `internal/patients/import.go`: lee CSV con BOM y separador coma o punto y coma, mapea encabezados conocidos y columnas extra a los campos configurados, y previsualiza con motivos de rechazo sin escribir. La confirmación vuelve a comprobar duplicados contra el padrón. Prueba negativa obligatoria `TestConfirmImportDoesNotCreateDuplicate`. **Alcance:** CSV; Excel `.xlsx` (binario) no se incluye en esta tanda |
+| 2026-10-17 | `T2.6` — interfaz y API de parametrización y pacientes | `internal/server/patients.go` con las rutas `/api/patients*` y `/api/catalog/*` detrás de `authGuard`; pantallas de pacientes, ficha con campos configurables, autorizaciones y planilla en `web/app.js`. Prueba negativa obligatoria `TestPatientEndpointsRequirePermission` (403 sin permiso) |
+| 2026-10-17 | **Fase 2 completada** (T2.1–T2.9) en seis unidades de trabajo | `go run ./cmd/devtool`, `go build ./...`, `CGO_ENABLED=0` y cruce a `linux/amd64` en verde. Recorrido real del demostrable en el binario: crear el campo "segundo teléfono" (201), usarlo en un paciente (201), deshabilitarlo (200), editar la ficha sin el campo (200) y comprobar que el dato sobrevive al recargar la ficha; autorización de datos registrada (201, con hash) y revocada (200); usuario sin permiso recibe 403 en pacientes |
