@@ -19,22 +19,22 @@ import (
 // con problemas nunca se escribe: la previsualización existe para que la
 // secretaría los vea antes de confirmar.
 type ImportRow struct {
-	Number                int
-	FullName              string
-	DocumentType          string
-	DocumentNumber        string
-	BirthDate             string
-	Phone                 string
-	Address               string
-	Email                 string
-	EmergencyContactName  string
-	EmergencyContactPhone string
+	Number                int    `json:"number"`
+	FullName              string `json:"full_name"`
+	DocumentType          string `json:"document_type"`
+	DocumentNumber        string `json:"document_number"`
+	BirthDate             string `json:"birth_date"`
+	Phone                 string `json:"phone"`
+	Address               string `json:"address"`
+	Email                 string `json:"email"`
+	EmergencyContactName  string `json:"emergency_contact_name"`
+	EmergencyContactPhone string `json:"emergency_contact_phone"`
 
 	// FieldValues lleva los valores de las columnas extra que coinciden con un
 	// campo configurado del consultorio.
-	FieldValues map[string]string
+	FieldValues map[string]string `json:"field_values"`
 	// Problems enumera los motivos de rechazo. Vacío significa fila importable.
-	Problems []string
+	Problems []string `json:"problems"`
 }
 
 // Valid informa si la fila puede importarse.
