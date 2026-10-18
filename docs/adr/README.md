@@ -32,3 +32,4 @@ un ADR nuevo que la sucede.
 | [0017](0017-roles-como-datos.md) | Los roles nuevos los crea el administrador |
 | [0018](0018-simplicidad-por-defecto.md) | Modo simple por defecto, lo avanzado a un clic |
 | [0019](0019-presets-por-tipo.md) | Presets por tipo de consultorio |
+| [0020](0020-credenciales-de-persona-y-claves-de-maquina.md) | Credenciales de persona y claves de máquina |

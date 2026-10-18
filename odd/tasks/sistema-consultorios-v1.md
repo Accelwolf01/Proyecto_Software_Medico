@@ -351,25 +351,25 @@ apoya todo lo demás.
 - [x] `T1.7` Aplicación "por defecto denegado" en un único punto de control del servidor por petición
 - [x] `T1.8` Manejo de sesión (del lado del servidor, con expiración y cierre)
 - [x] `T1.9` Escritor del registro de auditoría: actor, acción, entidad, hash antes/después, marca de tiempo del servidor
-- [ ] `T1.10` Auditar las **lecturas** de historia clínica, no solo las escrituras
+- [x] `T1.10` Auditar las **lecturas** de historia clínica, no solo las escrituras
 - [x] `T1.11` Auditar los cambios de permisos y las excepciones: quién otorgó o revocó qué, y cuándo
-- [ ] `T1.12` Navegación dirigida por permisos: el servidor devuelve qué módulos puede ver el usuario
-- [ ] `T1.13` Interfaz de administración: editor de roles agrupado por módulo, con presets clonables
-- [ ] `T1.14` Editor de usuario que muestra el **origen** de cada permiso efectivo (rol / excepción / ambos)
-- [ ] `T1.15` Detección de excepciones redundantes o contradictorias respecto del rol
+- [x] `T1.12` Navegación dirigida por permisos: el servidor devuelve qué módulos puede ver el usuario
+- [x] `T1.13` Interfaz de administración: editor de roles agrupado por módulo, con presets clonables
+- [x] `T1.14` Editor de usuario que muestra el **origen** de cada permiso efectivo (rol / excepción / ambos)
+- [x] `T1.15` Detección de excepciones redundantes o contradictorias respecto del rol
 - [x] `T1.16` Protección: el último superadministrador activo no puede desactivarse
 - [x] `T1.17` Interfaz de inicio de sesión y de administración de usuarios
 - [ ] `T1.18` Estrategia de cifrado en reposo (ver DA-1)
-- [ ] `T1.19` Separar explícitamente la clave del servidor (autoriza una **máquina**) de las credenciales de usuario (identifican una **persona**); nunca se intercambian
-- [ ] `T1.20` Bloqueo de sesión y cambio rápido de usuario con PIN, para puestos compartidos
-- [ ] `T1.21` Prohibir a nivel de sistema la reutilización del mismo nombre de usuario por dos personas
-- [ ] `T1.22` Creación de roles por plantilla: partir de un preset y ajustar, sin construir desde cero
-- [ ] `T1.23` Administración en dos niveles: modo simple por defecto, matriz avanzada bajo demanda
-- [ ] `T1.24` Consulta de accesos por paciente: listar qué usuarios abrieron la historia, para poder responderle al titular (art. 24.2)
+- [x] `T1.19` Separar explícitamente la clave del servidor (autoriza una **máquina**) de las credenciales de usuario (identifican una **persona**); nunca se intercambian
+- [x] `T1.20` Bloqueo de sesión y cambio rápido de usuario con PIN, para puestos compartidos
+- [x] `T1.21` Prohibir a nivel de sistema la reutilización del mismo nombre de usuario por dos personas
+- [x] `T1.22` Creación de roles por plantilla: partir de un preset y ajustar, sin construir desde cero
+- [x] `T1.23` Administración en dos niveles: modo simple por defecto, matriz avanzada bajo demanda
+- [x] `T1.24` Consulta de accesos por paciente: listar qué usuarios abrieron la historia, para poder responderle al titular (art. 24.2)
 - [x] `T1.25` Registro de auditoría **append-only**: no se puede modificar ni borrar, ni por el administrador
 - [x] `T1.26` Las acciones del administrador también se auditan; nadie queda fuera del registro
-- [ ] `T1.27` Vista de auditoría **por usuario**: qué hizo cada persona, en el rango de fechas que el dueño elija
-- [ ] `T1.28` Permiso explícito y auditoría para las operaciones que sacan datos en masa (respaldo completo y exportación)
+- [x] `T1.27` Vista de auditoría **por usuario**: qué hizo cada persona, en el rango de fechas que el dueño elija
+- [x] `T1.28` Permiso explícito y auditoría para las operaciones que sacan datos en masa (respaldo completo y exportación)
 - [ ] `T1.29` **Rescate del administrador**: recuperar el acceso cuando la cuenta de superadministrador pierde su contraseña, usando la llave del consultorio. Un consultorio no puede quedar fuera de sus propias historias clínicas
 - [x] `T1.30` **Arranque inicial**: si no existe ningún usuario, el sistema exige crear el primer superadministrador antes de permitir cualquier otra cosa. Sin esto hay un círculo cerrado — no se puede crear un usuario sin iniciar sesión, y no se puede iniciar sesión sin un usuario
 
@@ -607,3 +607,17 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T1.26` — acciones del administrador | El alta, la edición, la desactivación y los cambios de permisos quedan en la bitácora con el actor que los hizo |
 | 2026-10-17 | `T1.30` — arranque inicial | Sin usuarios, el servidor solo atiende la salud, lo estático y el arranque; el resto responde 409. Verificado contra el binario real: arranque 201 con los seis permisos del superadministrador |
 | 2026-10-17 | **Tanda 1 de la Fase 1 completada** | `go run ./cmd/devtool`, `go build ./...`, `CGO_ENABLED=0` y cruce a `linux/amd64` en verde; arranque real con `/healthz` 200, arranque inicial 201, login inválido 401, cierre 204 y rastro de auditoría sin contraseñas. Queda pendiente la segunda tanda (`T1.10`, `T1.12`–`T1.15`, `T1.18`–`T1.24`, `T1.27`–`T1.29`) |
+| 2026-10-17 | `T1.10` — lecturas auditadas | `audit.Writer.RecordRead` deriva la acción del tipo de entidad y deja el mecanismo listo. Contrato fijado en el comentario y en la prueba: abrir una historia se registra contra el **paciente** (`patient.read`), con el identificador de la historia en el detalle, para que la consulta por paciente siga siendo una sola búsqueda indexada. El módulo clínico lo invocará en la fase 3 |
+| 2026-10-17 | `T1.12` — navegación dirigida por permisos | El servidor devuelve en `/api/me` los módulos visibles según el permiso efectivo; la interfaz arma las pestañas con esa lista. Verificado en el binario real: la secretaría ve dos pestañas y el dueño ocho |
+| 2026-10-17 | `T1.13` — editor de roles | Pantalla agrupada por módulo, con casillas por permiso y alta desde una plantilla. Verificado en el navegador: rol Secretaría creado desde su preset y editado con `PUT` 200 |
+| 2026-10-17 | `T1.14` — origen del permiso efectivo | La tabla de permisos efectivos muestra el origen de cada uno: rol, excepción, ambos o denegación explícita |
+| 2026-10-17 | `T1.15` — excepciones redundantes o contradictorias | `EffectiveDetailed` y `OverrideIssues` marcan la excepción que repite el rol o la que lo contradice; la pantalla las muestra como avisos de configuración |
+| 2026-10-17 | `T1.19` — credenciales de persona y claves de máquina | `auth.PersonCredential` y `auth.MachineKey` son tipos distintos; el camino de identidad solo acepta el primero. Prueba de compilación de firmas, prueba de reflexión sobre los servicios y prueba de ejecución de que una clave de máquina no autentica. Decisión en el ADR 0020 |
+| 2026-10-17 | `T1.20` — bloqueo y cambio rápido con PIN | `sessions.locked_at`, PIN con hash y límite de intentos. Bloqueada, la sesión responde 423 salvo para desbloquear y cambiar de usuario. Verificado en el binario real: 423 en operaciones y 200 en `/api/me`; cambio de dueña a secretaría con PIN sin escribir la contraseña |
+| 2026-10-17 | `T1.21` — nombre de usuario único | Un nombre de usuario deshabilitado sigue reservado: reutilizarlo responde 409. Prueba `TestUsernameCannotBeReusedAfterDisable` |
+| 2026-10-17 | `T1.22` — roles por plantilla | Los presets del producto se clonan en un rol nuevo; el alta desde plantilla creó Secretaría con sus cinco permisos |
+| 2026-10-17 | `T1.23` — administración en dos niveles | La vista simple lista roles y personas; la matriz avanzada se abre bajo demanda al editar un rol o una excepción |
+| 2026-10-17 | `T1.24` — consulta de accesos por paciente | `GET /api/clinical/records/{patient}/access` con permiso propio `audit.patient_access` y prueba que lista solo las lecturas de ese paciente, con su actor. Verificado 403 sin el permiso y 200 con él |
+| 2026-10-17 | `T1.27` — auditoría por usuario y rango de fechas | La consulta acepta `actor_id`, `since` y `until`; una fecha sin hora cubre el día completo en la zona del equipo. Prueba con eventos sembrados —observada en rojo sin el filtro— y campos en la pantalla |
+| 2026-10-17 | `T1.28` — salida masiva de datos | La exportación exige `data.export` (403 sin él), se audita como `audit.export` con BOM y sin el contenido exportado, y `backup.run` queda declarado para el respaldo de la fase 8 |
+| 2026-10-17 | **Tanda 2 de la Fase 1 completada** | `go run ./cmd/devtool`, `go build ./...`, `CGO_ENABLED=0` y cruce a `linux/amd64` en verde. Recorrido real del demostrable: secretaría con dos pestañas y 403 en `/api/users`, `/api/roles`, `/api/audit` y `/api/clinical/records/1/access`; concesión de `clinical.records.read` y `audit.patient_access` desde la pantalla y aparición de la pestaña Historia clínica; acceso 200 y resto 403; bitácora con `role.create`, `user.create`, `permission.grant`, `user.pin_set`, `session.lock`, `session.switch` y `audit.export`; exportación CSV 200 con BOM. Siguen abiertas `T1.18` y `T1.29`, fuera de esta tanda |
