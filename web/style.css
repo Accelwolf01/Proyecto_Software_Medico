@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light dark;
+  --color-text: #1b1b1b;
+  --color-background: #f6f7f9;
+  --color-accent: #0f6e5c;
+  --color-ok: #1b7f4b;
+  --color-fail: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-text: #eaeaea;
+    --color-background: #16181d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+  color: var(--color-text);
+  background: var(--color-background);
+}
+
+.lienzo {
+  max-width: 34rem;
+  padding: 2rem;
+  text-align: center;
+}
+
+.titulo {
+  margin: 0 0 0.25rem;
+  color: var(--color-accent);
+  font-size: 1.6rem;
+}
+
+.subtitulo {
+  margin: 0 0 1.5rem;
+  opacity: 0.75;
+}
+
+.estado {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.estado--pendiente {
+  border: 1px dashed currentColor;
+  opacity: 0.7;
+}
+
+.estado--ok {
+  color: var(--color-ok);
+  border: 1px solid var(--color-ok);
+}
+
+.estado--falla {
+  color: var(--color-fail);
+  border: 1px solid var(--color-fail);
+}
+
+.nota {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  opacity: 0.6;
+}

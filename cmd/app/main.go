@@ -7,28 +7,75 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"time"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/server"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/version"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/migrations"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/web"
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	if err := run(ctx); err != nil {
+		log.Fatalf("no se pudo iniciar el servidor: %v", err)
+	}
+}
+
+func run(ctx context.Context) error {
 	dataDir := flag.String("data", defaultDataDir(), "directorio donde el servidor guarda la base de datos")
+	addr := flag.String("addr", "127.0.0.1:8080", "dirección de escucha (por defecto solo local)")
 	flag.Parse()
 
 	abs, err := filepath.Abs(*dataDir)
 	if err != nil {
-		log.Fatalf("no se pudo resolver el directorio de datos: %v", err)
-	}
-	if err := os.MkdirAll(abs, 0o750); err != nil {
-		log.Fatalf("no se pudo crear el directorio de datos %q: %v", abs, err)
+		return errors.New("no se pudo resolver el directorio de datos: " + err.Error())
 	}
 
+	dbPath := filepath.Join(abs, "consultorios.db")
+	db, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+
+	if err := migrate.Run(ctx, db, migrations.FS); err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           server.New(server.Options{DB: server.DBPinger{DB: db}, Static: web.FS, Version: version.Version}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+
 	log.Printf("sistema de consultorios %s", version.Version)
-	log.Printf("directorio de datos: %s", abs)
+	log.Printf("base de datos: %s", dbPath)
+	log.Printf("escuchando en http://%s", *addr)
+
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // defaultDataDir resuelve el directorio de datos por defecto. Antes de aceptar

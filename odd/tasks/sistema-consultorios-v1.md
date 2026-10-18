@@ -305,13 +305,13 @@ apoya todo lo demás.
 
 - [ ] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
 - [x] `T0.2` Inicializar el módulo Go y fijar la versión de Go
-- [ ] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
+- [x] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
 - [x] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
 - [x] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
 - [x] `T0.6` Esquema base: `users`, `roles`, `audit_log`
-- [ ] `T0.7` Servidor HTTP embebido con `/healthz`
+- [x] `T0.7` Servidor HTTP embebido con `/healthz`
 - [ ] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
-- [ ] `T0.9` Cascarón mínimo de interfaz web servido por el binario
+- [x] `T0.9` Cascarón mínimo de interfaz web servido por el binario
 - [ ] `T0.10` Registro de ADR sembrado con las decisiones de §4
 - [x] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
 
@@ -547,3 +547,5 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.11` — durabilidad ante corte de energía | DSN con `journal_mode(WAL)`, `synchronous(FULL)`, `busy_timeout(5000)` y `foreign_keys(1)`; `PRAGMA integrity_check` al arrancar que aborta si la base no está sana; pruebas en `internal/store` |
 | 2026-10-17 | `T0.5` — ejecutor de migraciones | `internal/migrate`: migraciones `*.sql` embebidas, idempotente, registra `checksum`, rechaza versiones fuera de orden, contenido cambiado, versiones duplicadas y archivos faltantes; pruebas positivas y negativas |
 | 2026-10-17 | `T0.6` — esquema base | `migrations/0001_base_schema.sql` con `roles`, `users` y `audit_log`; `disabled_at` en lugar de borrado; disparadores que rechazan `UPDATE`/`DELETE` sobre la bitácora; prueba negativa `TestAuditLogIsAppendOnly` observó RED antes de los disparadores |
+| 2026-10-17 | `T0.3` — estructura del proyecto | `cmd/` (punto de entrada), `internal/` (store, migrate, server, version), `migrations/` (esquema embebido) y `web/` (cascarón embebido); las cuatro carpetas ya tienen contenido real |
+| 2026-10-17 | `T0.7` y `T0.9` — servidor HTTP y cascarón web | `internal/server` con `/healthz` (200 si la base responde, 503 si no) y archivos estáticos embebidos; `web/` en HTML, CSS y JS simples, sin Node ni paso de compilación; `main` compone store, migraciones y servidor con cierre ordenado |
