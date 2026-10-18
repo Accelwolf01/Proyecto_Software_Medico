@@ -306,14 +306,14 @@ apoya todo lo demás.
 - [ ] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
 - [x] `T0.2` Inicializar el módulo Go y fijar la versión de Go
 - [ ] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
-- [ ] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
+- [x] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
 - [ ] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
 - [ ] `T0.6` Esquema base: `users`, `roles`, `audit_log`
 - [ ] `T0.7` Servidor HTTP embebido con `/healthz`
 - [ ] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
 - [ ] `T0.9` Cascarón mínimo de interfaz web servido por el binario
 - [ ] `T0.10` Registro de ADR sembrado con las decisiones de §4
-- [ ] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
+- [x] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
 
 **Demostrable:** `app.exe` arranca, crea la base de datos, sirve una página y pasa las pruebas.
 
@@ -543,3 +543,5 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | La agenda también queda auditada: la cancelación es un evento con autor, momento y **motivo obligatorio**, y la cita cancelada nunca desaparece | Principio 1 ampliado; Fase 4 reescrita (`T4.2`–`T4.6`); nueva `T10.6`; nuevo flujo en §11 |
 | 2026-10-17 | Agregadas la durabilidad ante corte de energía y la estimación de crecimiento con adjuntos | `T0.11` y `T8.8`; nueva prueba de corte de energía en §8 |
 | 2026-10-17 | `T0.2` — módulo Go inicializado y versión fijada | Módulo `github.com/Accelwolf01/Proyecto_Software_Medico` con directiva `go 1.26.5`; agregado `.gitignore`; esqueleto de `cmd/app` e `internal/version` |
+| 2026-10-17 | `T0.4` — driver de SQLite puro en Go | `modernc.org/sqlite` v1.60.1; compilación verificada con `CGO_ENABLED=0` y cruce a `linux/amd64`; esqueleto de `internal/store` con pruebas |
+| 2026-10-17 | `T0.11` — durabilidad ante corte de energía | DSN con `journal_mode(WAL)`, `synchronous(FULL)`, `busy_timeout(5000)` y `foreign_keys(1)`; `PRAGMA integrity_check` al arrancar que aborta si la base no está sana; pruebas en `internal/store` |
