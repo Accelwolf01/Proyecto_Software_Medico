@@ -27,6 +27,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -74,6 +75,8 @@ type Options struct {
 	Fields *fields.Service
 	// Catalog administra la parametrización que no es del paciente.
 	Catalog *catalog.Service
+	// Clinical administra la historia clínica y sus correcciones.
+	Clinical *clinical.Service
 }
 
 // New construye el enrutador del servidor.
@@ -188,6 +191,7 @@ func (s *server) routes() {
 
 	s.registerPatients()
 	s.registerCatalog()
+	s.registerClinical()
 }
 
 // registerPatients registra las rutas del padrón de pacientes y de las
@@ -442,6 +446,12 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, catalog.ErrSpecialtyNotFound):
 		writeError(w, http.StatusNotFound, "la especialidad no existe")
+	case errors.Is(err, clinical.ErrRecordNotFound):
+		writeError(w, http.StatusNotFound, "el registro clínico no existe")
+	case errors.Is(err, clinical.ErrInvalidRecord):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, clinical.ErrNotDraft), errors.Is(err, clinical.ErrAlreadySigned), errors.Is(err, clinical.ErrOriginalNotSigned):
+		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "no se pudo completar la operación")
 	}

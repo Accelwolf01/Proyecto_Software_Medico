@@ -20,6 +20,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
@@ -97,6 +98,7 @@ func run(ctx context.Context) error {
 	fieldSvc := fields.NewService(db, writer)
 	catalogSvc := catalog.NewService(db, writer)
 	patientSvc := patients.NewService(db, fieldSvc, writer)
+	clinicalSvc := clinical.NewService(db, writer)
 
 	srv := &http.Server{
 		Addr: *addr,
@@ -112,6 +114,7 @@ func run(ctx context.Context) error {
 			Patients:    patientSvc,
 			Fields:      fieldSvc,
 			Catalog:     catalogSvc,
+			Clinical:    clinicalSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

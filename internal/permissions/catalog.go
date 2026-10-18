@@ -49,6 +49,12 @@ const (
 	PermClinicalRead = "clinical.records.read"
 	// PermClinicalWrite permite registrar atenciones en la historia clínica.
 	PermClinicalWrite = "clinical.records.write"
+	// PermClinicalSign permite firmar y cerrar una atención. A partir de la
+	// firma el registro es inmutable.
+	PermClinicalSign = "clinical.records.sign"
+	// PermClinicalCorrect permite agregar una nota aclaratoria a un registro
+	// firmado. Corregir es agregar, nunca editar.
+	PermClinicalCorrect = "clinical.records.correct"
 
 	// PermAppointmentsRead permite ver la agenda.
 	PermAppointmentsRead = "appointments.read"
@@ -88,6 +94,8 @@ func ProductCapabilities() []Definition {
 
 		{Key: PermClinicalRead, Module: ModuleClinical, Description: "Abrir la historia clínica de un paciente"},
 		{Key: PermClinicalWrite, Module: ModuleClinical, Description: "Registrar atenciones en la historia clínica"},
+		{Key: PermClinicalSign, Module: ModuleClinical, Description: "Firmar y cerrar una atención"},
+		{Key: PermClinicalCorrect, Module: ModuleClinical, Description: "Agregar una nota aclaratoria a un registro firmado"},
 
 		{Key: PermAppointmentsRead, Module: ModuleAppointments, Description: "Ver la agenda"},
 		{Key: PermAppointmentsManage, Module: ModuleAppointments, Description: "Crear, mover y cancelar citas"},

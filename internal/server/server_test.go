@@ -17,6 +17,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
@@ -136,6 +137,7 @@ func newAPI(t *testing.T) *harness {
 	fieldsSvc := fields.NewService(db, writer)
 	catalogSvc := catalog.NewService(db, writer)
 	patientsSvc := patients.NewService(db, fieldsSvc, writer)
+	clinicalSvc := clinical.NewService(db, writer)
 
 	h := server.New(server.Options{
 		DB:          server.DBPinger{DB: db},
@@ -149,6 +151,7 @@ func newAPI(t *testing.T) *harness {
 		Patients:    patientsSvc,
 		Fields:      fieldsSvc,
 		Catalog:     catalogSvc,
+		Clinical:    clinicalSvc,
 	})
 	return &harness{handler: h, db: db, users: users}
 }

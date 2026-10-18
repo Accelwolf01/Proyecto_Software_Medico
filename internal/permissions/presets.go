@@ -37,6 +37,8 @@ var professionalPermissions = []string{
 	PermPatientsThirdParty,
 	PermClinicalRead,
 	PermClinicalWrite,
+	PermClinicalSign,
+	PermClinicalCorrect,
 	PermAppointmentsRead,
 	PermAppointmentsManage,
 	PermReportsRead,
