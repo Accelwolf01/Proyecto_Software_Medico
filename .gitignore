@@ -1,0 +1,25 @@
+# Binarios compilados
+*.exe
+*.exe~
+*.dll
+*.so
+
+# Datos locales del servidor: base de datos y archivos derivados
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.bak
+
+# Artefactos de pruebas
+*.test
+*.out
+coverage.out
+coverage.html
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

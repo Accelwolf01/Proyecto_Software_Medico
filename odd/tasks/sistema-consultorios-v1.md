@@ -304,7 +304,7 @@ Establece la forma del repositorio, las herramientas y las decisiones sobre las 
 apoya todo lo demás.
 
 - [ ] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
-- [ ] `T0.2` Inicializar el módulo Go y fijar la versión de Go
+- [x] `T0.2` Inicializar el módulo Go y fijar la versión de Go
 - [ ] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
 - [ ] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
 - [ ] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
@@ -542,3 +542,4 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | Declarado explícitamente lo que la v1 **no** hace: facturación y RIPS, recordatorios al paciente, varias sedes y portal del paciente | §3 "Fuera" ampliada |
 | 2026-10-17 | La agenda también queda auditada: la cancelación es un evento con autor, momento y **motivo obligatorio**, y la cita cancelada nunca desaparece | Principio 1 ampliado; Fase 4 reescrita (`T4.2`–`T4.6`); nueva `T10.6`; nuevo flujo en §11 |
 | 2026-10-17 | Agregadas la durabilidad ante corte de energía y la estimación de crecimiento con adjuntos | `T0.11` y `T8.8`; nueva prueba de corte de energía en §8 |
+| 2026-10-17 | `T0.2` — módulo Go inicializado y versión fijada | Módulo `github.com/Accelwolf01/Proyecto_Software_Medico` con directiva `go 1.26.5`; agregado `.gitignore`; esqueleto de `cmd/app` e `internal/version` |
