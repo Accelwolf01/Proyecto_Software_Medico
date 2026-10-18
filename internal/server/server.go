@@ -26,6 +26,9 @@ import (
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
 
@@ -65,6 +68,12 @@ type Options struct {
 	AuditReader *audit.Reader
 	// SecureCookies activa el atributo Secure de la cookie de sesión.
 	SecureCookies bool
+	// Patients administra el padrón de pacientes.
+	Patients *patients.Service
+	// Fields administra el catálogo de campos configurables del consultorio.
+	Fields *fields.Service
+	// Catalog administra la parametrización que no es del paciente.
+	Catalog *catalog.Service
 }
 
 // New construye el enrutador del servidor.
@@ -176,6 +185,51 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/audit", s.authGuard(accessPermission, permissions.PermAuditRead, s.handleAuditList))
 	s.mux.HandleFunc("GET /api/audit/export", s.authGuard(accessPermission, permissions.PermDataExport, s.handleAuditExport))
 	s.mux.HandleFunc("GET /api/clinical/records/{patient}/access", s.authGuard(accessPermission, permissions.PermAuditPatientAccess, s.handlePatientAccess))
+
+	s.registerPatients()
+	s.registerCatalog()
+}
+
+// registerPatients registra las rutas del padrón de pacientes y de las
+// autorizaciones. Cada ruta declara el permiso que exige.
+func (s *server) registerPatients() {
+	if s.opts.Patients == nil {
+		return
+	}
+	mux := s.mux
+	mux.HandleFunc("GET /api/patients", s.authGuard(accessPermission, permPatientsRead, s.handleListPatients))
+	mux.HandleFunc("POST /api/patients", s.authGuard(accessPermission, permPatientsCreate, s.handleCreatePatient))
+	mux.HandleFunc("POST /api/patients/import/preview", s.authGuard(accessPermission, permPatientsImport, s.handleImportPreview))
+	mux.HandleFunc("POST /api/patients/import/confirm", s.authGuard(accessPermission, permPatientsImport, s.handleImportConfirm))
+	mux.HandleFunc("GET /api/patients/{id}", s.authGuard(accessPermission, permPatientsRead, s.handleGetPatient))
+	mux.HandleFunc("PUT /api/patients/{id}", s.authGuard(accessPermission, permPatientsUpdate, s.handleUpdatePatient))
+	mux.HandleFunc("POST /api/patients/{id}/disable", s.authGuard(accessPermission, permPatientsUpdate, s.handleDisablePatient))
+	mux.HandleFunc("POST /api/patients/{id}/enable", s.authGuard(accessPermission, permPatientsUpdate, s.handleEnablePatient))
+	mux.HandleFunc("GET /api/patients/{id}/authorizations", s.authGuard(accessPermission, permPatientsRead, s.handleListAuthorizations))
+	mux.HandleFunc("POST /api/patients/{id}/data-authorizations", s.authGuard(accessPermission, permPatientsDataAuth, s.handleRecordDataAuthorization))
+	mux.HandleFunc("POST /api/patients/{id}/data-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsDataAuth, s.handleRevokeDataAuthorization))
+	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRecordThirdPartyAuthorization))
+	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRevokeThirdPartyAuthorization))
+}
+
+// registerCatalog registra las rutas de parametrización: campos y
+// especialidades.
+func (s *server) registerCatalog() {
+	if s.opts.Fields != nil {
+		mux := s.mux
+		mux.HandleFunc("GET /api/catalog/fields", s.authGuard(accessPermission, permCatalogRead, s.handleListFields))
+		mux.HandleFunc("POST /api/catalog/fields", s.authGuard(accessPermission, permCatalogManage, s.handleCreateField))
+		mux.HandleFunc("POST /api/catalog/fields/reorder", s.authGuard(accessPermission, permCatalogManage, s.handleReorderFields))
+		mux.HandleFunc("PUT /api/catalog/fields/{id}", s.authGuard(accessPermission, permCatalogManage, s.handleUpdateField))
+		mux.HandleFunc("POST /api/catalog/fields/{id}/disable", s.authGuard(accessPermission, permCatalogManage, s.handleDisableField))
+		mux.HandleFunc("POST /api/catalog/fields/{id}/enable", s.authGuard(accessPermission, permCatalogManage, s.handleEnableField))
+	}
+	if s.opts.Catalog != nil {
+		mux := s.mux
+		mux.HandleFunc("GET /api/catalog/specialties", s.authGuard(accessPermission, permCatalogRead, s.handleListSpecialties))
+		mux.HandleFunc("POST /api/catalog/specialties/{code}/enable", s.authGuard(accessPermission, permCatalogManage, s.handleEnableSpecialty))
+		mux.HandleFunc("POST /api/catalog/specialties/{code}/disable", s.authGuard(accessPermission, permCatalogManage, s.handleDisableSpecialty))
+	}
 }
 
 // authGuard es el único punto de control de autorización. Resuelve la sesión,
@@ -366,6 +420,28 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, permissions.ErrNoOverride):
 		writeError(w, http.StatusNotFound, "no hay una excepción para ese permiso")
+	case errors.Is(err, patients.ErrPatientNotFound):
+		writeError(w, http.StatusNotFound, "el paciente no existe")
+	case errors.Is(err, patients.ErrDocumentTaken):
+		writeError(w, http.StatusConflict, "ya existe un paciente con ese documento")
+	case errors.Is(err, patients.ErrInvalidPatient):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrAuthorizationNotFound):
+		writeError(w, http.StatusNotFound, "la autorización no existe")
+	case errors.Is(err, patients.ErrAlreadyRevoked):
+		writeError(w, http.StatusConflict, "la autorización ya estaba revocada")
+	case errors.Is(err, patients.ErrInvalidAuthorization):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, fields.ErrFieldNotFound):
+		writeError(w, http.StatusNotFound, "el campo no existe")
+	case errors.Is(err, fields.ErrFieldKeyTaken):
+		writeError(w, http.StatusConflict, "ya existe un campo con esa clave")
+	case errors.Is(err, fields.ErrKeyReserved):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, fields.ErrInvalidField):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, catalog.ErrSpecialtyNotFound):
+		writeError(w, http.StatusNotFound, "la especialidad no existe")
 	default:
 		writeError(w, http.StatusInternalServerError, "no se pudo completar la operación")
 	}

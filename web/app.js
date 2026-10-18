@@ -173,6 +173,8 @@
     });
     if (clave === "users") { pintarUsuarios(); return; }
     if (clave === "roles") { pintarRoles(); return; }
+    if (clave === "patients") { pintarPacientes(); return; }
+    if (clave === "catalog") { pintarParametrizacion(); return; }
     if (clave === "audit") { pintarAuditoria(); return; }
     pintarPendiente(clave);
   }
@@ -670,6 +672,465 @@
       }
     });
   });
+
+  // --- Sección de pacientes ---------------------------------------------
+
+  function camposActivos() {
+    return pedir("GET", "/api/catalog/fields").then(function (r) {
+      var campos = r.ok ? (r.datos.fields || []) : [];
+      return campos.filter(function (campo) { return !campo.disabled; });
+    });
+  }
+
+  function pintarPacientes() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Pacientes", "seccion-titulo"));
+
+    var barra = texto("div", undefined, "barra-busqueda");
+    var entrada = texto("input");
+    entrada.type = "search";
+    entrada.placeholder = "Buscar por nombre, documento o campo";
+    barra.appendChild(entrada);
+    barra.appendChild(boton("Buscar", "boton boton--secundario", function () { cargarLista(entrada.value); }));
+    entrada.addEventListener("keydown", function (evento) {
+      if (evento.key === "Enter") { evento.preventDefault(); cargarLista(entrada.value); }
+    });
+    if (puede("patients.create")) {
+      barra.appendChild(boton("Nuevo paciente", "boton", function () { fichaPaciente(null); }));
+    }
+    if (puede("patients.import")) {
+      barra.appendChild(boton("Importar planilla", "boton boton--secundario", function () { panelImportar(); }));
+    }
+    cont.appendChild(barra);
+
+    var lista = texto("div", undefined, "lista-pacientes");
+    lista.id = "lista-pacientes";
+    cont.appendChild(lista);
+    cargarLista("");
+  }
+
+  function cargarLista(texto) {
+    var lista = $("lista-pacientes");
+    if (!lista) { return; }
+    limpiarNodo(lista);
+    pedir("GET", "/api/patients?q=" + encodeURIComponent(texto || "")).then(function (r) {
+      var pacientes = r.datos.patients || [];
+      if (pacientes.length === 0) {
+        lista.appendChild(textoDe("p", "No hay pacientes que coincidan.", "subtitulo"));
+        return;
+      }
+      var tabla = textoDe("table", undefined, "tabla");
+      var cabeza = textoDe("thead");
+      var fila = textoDe("tr");
+      ["Nombre", "Documento", "Teléfono", "Acciones"].forEach(function (titulo) {
+        fila.appendChild(textoDe("th", titulo));
+      });
+      cabeza.appendChild(fila);
+      tabla.appendChild(cabeza);
+      var cuerpo = textoDe("tbody");
+      pacientes.forEach(function (paciente) {
+        var filaCuerpo = textoDe("tr");
+        filaCuerpo.appendChild(textoDe("td", paciente.full_name));
+        filaCuerpo.appendChild(textoDe("td", paciente.document_number || "—"));
+        filaCuerpo.appendChild(textoDe("td", paciente.phone || "—"));
+        var acciones = textoDe("td", undefined, "acciones");
+        acciones.appendChild(boton("Abrir ficha", "boton boton--secundario", function () { fichaPaciente(paciente.id); }));
+        filaCuerpo.appendChild(acciones);
+        cuerpo.appendChild(filaCuerpo);
+      });
+      tabla.appendChild(cuerpo);
+      lista.appendChild(tabla);
+    });
+  }
+
+  // textoDe es un alias claro de texto() para las listas; evita confundir la
+  // función con una variable local llamada igual.
+  function textoDe(etiqueta, contenido, clase) { return texto(etiqueta, contenido, clase); }
+
+  // botonEnviar crea un botón de tipo submit para los formularios.
+  function botonEnviar(etiqueta, clase) {
+    var el = texto("button", etiqueta, clase);
+    el.type = "submit";
+    return el;
+  }
+
+  function fichaPaciente(id) {
+    var cont = $("contenido");
+    limpiarPaneles("panel-ficha");
+    var panel = texto("section", undefined, "panel panel-ficha");
+    cont.appendChild(panel);
+
+    Promise.all([camposActivos(), id ? pedir("GET", "/api/patients/" + id) : Promise.resolve({ ok: true, datos: {} })])
+      .then(function (resultados) {
+        var campos = resultados[0];
+        var paciente = id ? (resultados[1].datos.patient || null) : null;
+        if (id && !paciente) { panel.appendChild(texto("p", "No se pudo cargar la ficha.", "aviso aviso--error")); return; }
+
+        panel.appendChild(texto("h3", paciente ? paciente.full_name : "Nuevo paciente"));
+
+        var form = texto("form", undefined, "formulario");
+        form.innerHTML =
+          '<label>Nombre completo <input name="full_name" required></label>' +
+          '<label>Tipo de documento <input name="document_type"></label>' +
+          '<label>Número de documento <input name="document_number"></label>' +
+          '<label>Fecha de nacimiento <input name="birth_date" placeholder="AAAA-MM-DD"></label>' +
+          '<label>Teléfono <input name="phone"></label>' +
+          '<label>Dirección <input name="address"></label>' +
+          '<label>Correo <input name="email" type="email"></label>' +
+          '<label>Contacto de emergencia <input name="emergency_contact_name"></label>' +
+          '<label>Teléfono de emergencia <input name="emergency_contact_phone"></label>';
+        panel.appendChild(form);
+
+        if (paciente) {
+          Object.keys(paciente).forEach(function (clave) {
+            if (form.elements[clave]) { form.elements[clave].value = paciente[clave] || ""; }
+          });
+        }
+
+        // Campos configurables vigentes del consultorio.
+        campos.forEach(function (campo) {
+          var valor = paciente && paciente.field_values ? (paciente.field_values[campo.key] || "") : "";
+          var label = texto("label", campo.label + (campo.required ? " *" : ""));
+          var control;
+          if (campo.type === "select") {
+            control = texto("select");
+            (campo.options || []).forEach(function (opcion) {
+              var opt = new Option(opcion, opcion);
+              if (opcion === valor) { opt.selected = true; }
+              control.appendChild(opt);
+            });
+          } else {
+            control = texto("textarea");
+            control.rows = campo.type === "textarea" ? 3 : 1;
+            control.value = valor;
+          }
+          control.dataset.campo = campo.key;
+          label.appendChild(control);
+          form.appendChild(label);
+        });
+
+        var error = texto("p", undefined, "aviso aviso--error");
+        error.setAttribute("role", "alert");
+        form.appendChild(error);
+
+        if (!id || puede("patients.update")) {
+          form.appendChild(botonEnviar(paciente ? "Guardar cambios" : "Registrar paciente", "boton"));
+        }
+        form.addEventListener("submit", function (evento) {
+          evento.preventDefault();
+          error.textContent = "";
+          var datos = leer(form);
+          datos.field_values = {};
+          Array.prototype.forEach.call(form.querySelectorAll("[data-campo]"), function (control) {
+            datos.field_values[control.dataset.campo] = control.value;
+          });
+          var peticion = id ? pedir("PUT", "/api/patients/" + id, datos) : pedir("POST", "/api/patients", datos);
+          peticion.then(function (r) {
+            if (r.ok) { fichaPaciente(r.datos.patient.id); cargarLista(""); }
+            else { error.textContent = r.datos.error || "No se pudo guardar la ficha."; }
+          });
+        });
+
+        if (paciente) {
+          var acciones = texto("div", undefined, "acciones");
+          if (puede("patients.update")) {
+            acciones.appendChild(boton(paciente.disabled ? "Habilitar" : "Deshabilitar", "boton boton--secundario", function () {
+              pedir("POST", "/api/patients/" + paciente.id + (paciente.disabled ? "/enable" : "/disable")).then(function () {
+                fichaPaciente(paciente.id);
+                cargarLista("");
+              });
+            }));
+          }
+          if (puede("patients.data_authorization") || puede("patients.third_party")) {
+            acciones.appendChild(boton("Autorizaciones", "boton boton--secundario", function () { panelAutorizaciones(paciente); }));
+          }
+          panel.appendChild(acciones);
+        }
+
+        panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+        panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+  }
+
+  // panelAutorizaciones muestra y captura las autorizaciones de datos personales
+  // y de acceso de terceros. Las autorizaciones registradas no se editan: solo se
+  // revocan, y el original queda a la vista.
+  function panelAutorizaciones(paciente) {
+    var cont = $("contenido");
+    limpiarPaneles("panel-autorizaciones");
+    var panel = texto("section", undefined, "panel panel-autorizaciones");
+    panel.appendChild(texto("h3", "Autorizaciones de " + paciente.full_name));
+
+    function recargar() {
+      pedir("GET", "/api/patients/" + paciente.id + "/authorizations").then(function (r) {
+        var datos = r.datos.data_authorizations || [];
+        var terceros = r.datos.third_party_authorizations || [];
+        pintarListaAutorizaciones(panel, "Datos personales", datos, paciente);
+        pintarListaAutorizaciones(panel, "Acceso de terceros", terceros, paciente);
+      });
+    }
+
+    if (puede("patients.data_authorization")) {
+      panel.appendChild(formAutorizacion(paciente, "Datos personales", "/data-authorizations", false, recargar));
+    }
+    if (puede("patients.third_party")) {
+      panel.appendChild(formAutorizacion(paciente, "Acceso de terceros", "/third-party-authorizations", true, recargar));
+    }
+
+    var lista = texto("div", undefined, "autorizaciones-registradas");
+    lista.id = "autorizaciones-registradas";
+    panel.appendChild(lista);
+    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    cont.appendChild(panel);
+    recargar();
+  }
+
+  function pintarListaAutorizaciones(panel, titulo, items, paciente) {
+    var lista = panel.querySelector(".autorizaciones-registradas");
+    lista.appendChild(texto("h4", titulo + " (" + items.length + ")"));
+    if (items.length === 0) {
+      lista.appendChild(texto("p", "Sin registros.", "subtitulo"));
+      return;
+    }
+    items.forEach(function (auth) {
+      var item = texto("div", undefined, "autorizacion");
+      var descripcion = auth.third_party_name
+        ? auth.third_party_name + " · " + (auth.scope || "sin alcance definido")
+        : "Política " + auth.policy_version + " · " + auth.medium;
+      item.appendChild(texto("p", descripcion + " · aceptada " + (auth.accepted_on || "sin fecha") + " · " + (auth.revoked ? "REVOCADA" : "vigente")));
+      item.appendChild(texto("p", "Texto: " + recortar(auth.policy_text, 120), "subtitulo"));
+      if (!auth.revoked && paciente) {
+        var ruta = auth.third_party_name ? "/third-party-authorizations/" : "/data-authorizations/";
+        item.appendChild(boton("Revocar", "boton boton--secundario", function () {
+          var motivo = window.prompt("Motivo de la revocación (queda registrado):", "");
+          if (motivo === null) { return; }
+          pedir("POST", "/api/patients/" + paciente.id + ruta + auth.id + "/revoke", { reason: motivo }).then(function (r) {
+            if (r.ok) { limpiarPaneles("panel-autorizaciones"); panelAutorizaciones(paciente); }
+            else { window.alert(r.datos.error || "No se pudo revocar."); }
+          });
+        }));
+      }
+      lista.appendChild(item);
+    });
+  }
+
+  function formAutorizacion(paciente, titulo, ruta, conTercero, alGuardar) {
+    var form = texto("form", undefined, "formulario");
+    var html = "<h4>Registrar " + titulo.toLowerCase() + "</h4>";
+    if (conTercero) {
+      html +=
+        '<label>Nombre del tercero <input name="third_party_name" required></label>' +
+        '<label>Documento del tercero <input name="third_party_document"></label>' +
+        '<label>Parentesco o relación <input name="relationship"></label>' +
+        '<label>Alcance autorizado <input name="scope"></label>';
+    }
+    html +=
+      '<label>Versión de la política <input name="policy_version" placeholder="v1" required></label>' +
+      '<label>Texto aceptado <textarea name="policy_text" rows="3" required></textarea></label>' +
+      '<label>Medio <select name="medium">' +
+      '<option value="en_pantalla">En pantalla</option>' +
+      '<option value="papel">Papel</option>' +
+      '<option value="digital_firmado">Firma digital</option>' +
+      '</select></label>' +
+      '<label>Fecha de aceptación <input name="accepted_on" placeholder="AAAA-MM-DD"></label>';
+    form.innerHTML = html;
+    form.appendChild(botonEnviar("Registrar", "boton"));
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      pedir("POST", "/api/patients/" + paciente.id + ruta, leer(form)).then(function (r) {
+        if (r.ok) { form.reset(); alGuardar(); }
+        else { window.alert(r.datos.error || "No se pudo registrar la autorización."); }
+      });
+    });
+    return form;
+  }
+
+  // panelImportar lee una planilla, muestra la previsualización con los motivos de
+  // rechazo y solo escribe al confirmar.
+  function panelImportar() {
+    var cont = $("contenido");
+    limpiarPaneles("panel-importar");
+    var panel = texto("section", undefined, "panel panel-importar");
+    panel.appendChild(texto("h3", "Importar pacientes desde planilla"));
+    panel.appendChild(texto("p", "Pegue el contenido de la planilla (CSV separado por coma o punto y coma). La primera fila son los encabezados.", "subtitulo"));
+
+    var area = texto("textarea");
+    area.rows = 8;
+    area.placeholder = "nombre;documento;telefono\nAna Ríos;10203040;300 555 0000";
+    panel.appendChild(area);
+
+    var previsualizacion = texto("div", undefined, "resultado-importacion");
+    panel.appendChild(previsualizacion);
+
+    panel.appendChild(boton("Previsualizar", "boton", function () {
+      pedir("POST", "/api/patients/import/preview", { content: area.value }).then(function (r) {
+        limpiarNodo(previsualizacion);
+        if (!r.ok) { window.alert(r.datos.error || "No se pudo leer la planilla."); return; }
+        var filas = r.datos.rows || [];
+        previsualizacion.appendChild(texto("p", r.datos.ready + " listas, " + r.datos.blocked + " bloqueadas."));
+        var tabla = texto("table", undefined, "tabla");
+        var cabeza = texto("thead");
+        var fila = texto("tr");
+        ["Línea", "Nombre", "Documento", "Estado"].forEach(function (t) { fila.appendChild(texto("th", t)); });
+        cabeza.appendChild(fila);
+        tabla.appendChild(cabeza);
+        var cuerpo = texto("tbody");
+        filas.forEach(function (f) {
+          var tr = texto("tr");
+          tr.appendChild(texto("td", String(f.number)));
+          tr.appendChild(texto("td", f.full_name || "—"));
+          tr.appendChild(texto("td", f.document_number || "—"));
+          tr.appendChild(texto("td", (f.problems && f.problems.length) ? f.problems.join("; ") : "Lista"));
+          cuerpo.appendChild(tr);
+        });
+        tabla.appendChild(cuerpo);
+        previsualizacion.appendChild(tabla);
+
+        if (r.datos.ready > 0) {
+          previsualizacion.appendChild(boton("Confirmar importación", "boton", function () {
+            pedir("POST", "/api/patients/import/confirm", { rows: filas }).then(function (res) {
+              if (res.ok) {
+                window.alert("Importados: " + res.datos.created + ". Omitidos: " + res.datos.skipped + ".");
+                limpiarPaneles("panel-importar");
+                cargarLista("");
+              } else {
+                window.alert(res.datos.error || "No se pudo importar.");
+              }
+            });
+          }));
+        }
+      });
+    }));
+
+    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    cont.appendChild(panel);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // --- Sección de parametrización ---------------------------------------
+
+  function pintarParametrizacion() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Parametrización", "seccion-titulo"));
+
+    var seccionCampos = texto("section", undefined, "panel");
+    seccionCampos.appendChild(texto("h3", "Campos de la ficha del paciente"));
+    seccionCampos.appendChild(texto("p", "Agregue campos propios del consultorio. Deshabilitar un campo deja de ofrecerlo, pero conserva los datos ya cargados.", "subtitulo"));
+    var listaCampos = texto("div");
+    listaCampos.id = "lista-campos";
+    seccionCampos.appendChild(listaCampos);
+    cont.appendChild(seccionCampos);
+
+    var seccionEspecialidades = texto("section", undefined, "panel");
+    seccionEspecialidades.appendChild(texto("h3", "Especialidades del consultorio"));
+    var listaEspecialidades = texto("div");
+    listaEspecialidades.id = "lista-especialidades";
+    seccionEspecialidades.appendChild(listaEspecialidades);
+    cont.appendChild(seccionEspecialidades);
+
+    cargarCampos();
+    cargarEspecialidades();
+  }
+
+  function cargarCampos() {
+    var contenedor = $("lista-campos");
+    if (!contenedor) { return; }
+    limpiarNodo(contenedor);
+
+    if (puede("catalog.manage")) {
+      var form = texto("form", undefined, "formulario formulario--en-linea");
+      form.innerHTML =
+        '<label>Clave <input name="key" placeholder="segundo_telefono" required></label>' +
+        '<label>Etiqueta <input name="label" required></label>' +
+        '<label>Tipo <select name="type">' +
+        '<option value="text">Texto</option>' +
+        '<option value="textarea">Texto largo</option>' +
+        '<option value="number">Número</option>' +
+        '<option value="date">Fecha</option>' +
+        '<option value="phone">Teléfono</option>' +
+        '<option value="email">Correo</option>' +
+        '<option value="select">Lista</option>' +
+        '</select></label>' +
+        '<label>Opciones (separadas por coma, solo lista) <input name="options"></label>' +
+        '<label class="casilla"><input name="required" type="checkbox"> Obligatorio</label>' +
+        '<button type="submit">Agregar campo</button>';
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        var datos = leer(form);
+        datos.required = !!datos.required;
+        datos.options = datos.options ? datos.options.split(",").map(function (o) { return o.trim(); }).filter(Boolean) : [];
+        pedir("POST", "/api/catalog/fields", datos).then(function (r) {
+          if (r.ok) { cargarCampos(); } else { window.alert(r.datos.error || "No se pudo crear el campo."); }
+        });
+      });
+      contenedor.appendChild(form);
+    }
+
+    pedir("GET", "/api/catalog/fields").then(function (r) {
+      var campos = r.datos.fields || [];
+      var tabla = texto("table", undefined, "tabla");
+      var cabeza = texto("thead");
+      var fila = texto("tr");
+      ["Orden", "Etiqueta", "Clave", "Tipo", "Estado", "Acciones"].forEach(function (t) { fila.appendChild(texto("th", t)); });
+      cabeza.appendChild(fila);
+      tabla.appendChild(cabeza);
+      var cuerpo = texto("tbody");
+      campos.forEach(function (campo, indice) {
+        var tr = texto("tr");
+        tr.appendChild(texto("td", String(campo.position)));
+        tr.appendChild(texto("td", campo.label + (campo.required ? " *" : "")));
+        tr.appendChild(texto("td", campo.key));
+        tr.appendChild(texto("td", campo.type));
+        tr.appendChild(texto("td", campo.disabled ? "Deshabilitado" : "Activo"));
+        var acciones = texto("td", undefined, "acciones");
+        if (puede("catalog.manage")) {
+          if (indice > 0) {
+            acciones.appendChild(boton("Subir", "boton boton--secundario", function () { moverCampo(campos, indice, -1); }));
+          }
+          if (indice < campos.length - 1) {
+            acciones.appendChild(boton("Bajar", "boton boton--secundario", function () { moverCampo(campos, indice, 1); }));
+          }
+          acciones.appendChild(boton(campo.disabled ? "Habilitar" : "Deshabilitar", "boton boton--secundario", function () {
+            pedir("POST", "/api/catalog/fields/" + campo.id + (campo.disabled ? "/enable" : "/disable")).then(function () { cargarCampos(); });
+          }));
+        }
+        tr.appendChild(acciones);
+        cuerpo.appendChild(tr);
+      });
+      tabla.appendChild(cuerpo);
+      contenedor.appendChild(tabla);
+    });
+  }
+
+  function moverCampo(campos, indice, delta) {
+    var ids = campos.map(function (campo) { return campo.id; });
+    var destino = indice + delta;
+    var temporal = ids[indice];
+    ids[indice] = ids[destino];
+    ids[destino] = temporal;
+    pedir("POST", "/api/catalog/fields/reorder", { ids: ids }).then(function () { cargarCampos(); });
+  }
+
+  function cargarEspecialidades() {
+    var contenedor = $("lista-especialidades");
+    if (!contenedor) { return; }
+    limpiarNodo(contenedor);
+    pedir("GET", "/api/catalog/specialties").then(function (r) {
+      var especialidades = r.datos.specialties || [];
+      especialidades.forEach(function (esp) {
+        var fila = texto("div", undefined, "especialidad");
+        fila.appendChild(texto("span", esp.label + " — " + (esp.enabled ? "activa" : "inactiva")));
+        if (puede("catalog.manage")) {
+          fila.appendChild(boton(esp.enabled ? "Desactivar" : "Activar", "boton boton--secundario", function () {
+            pedir("POST", "/api/catalog/specialties/" + esp.code + (esp.enabled ? "/disable" : "/enable")).then(function () { cargarEspecialidades(); });
+          }));
+        }
+        contenedor.appendChild(fila);
+      });
+    });
+  }
 
   iniciar();
 })();
