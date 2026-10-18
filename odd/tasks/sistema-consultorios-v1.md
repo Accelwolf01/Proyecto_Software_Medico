@@ -307,8 +307,8 @@ apoya todo lo demás.
 - [x] `T0.2` Inicializar el módulo Go y fijar la versión de Go
 - [ ] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
 - [x] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
-- [ ] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
-- [ ] `T0.6` Esquema base: `users`, `roles`, `audit_log`
+- [x] `T0.5` Ejecutor de migraciones sobre archivos `*.sql` embebidos
+- [x] `T0.6` Esquema base: `users`, `roles`, `audit_log`
 - [ ] `T0.7` Servidor HTTP embebido con `/healthz`
 - [ ] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
 - [ ] `T0.9` Cascarón mínimo de interfaz web servido por el binario
@@ -545,3 +545,5 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.2` — módulo Go inicializado y versión fijada | Módulo `github.com/Accelwolf01/Proyecto_Software_Medico` con directiva `go 1.26.5`; agregado `.gitignore`; esqueleto de `cmd/app` e `internal/version` |
 | 2026-10-17 | `T0.4` — driver de SQLite puro en Go | `modernc.org/sqlite` v1.60.1; compilación verificada con `CGO_ENABLED=0` y cruce a `linux/amd64`; esqueleto de `internal/store` con pruebas |
 | 2026-10-17 | `T0.11` — durabilidad ante corte de energía | DSN con `journal_mode(WAL)`, `synchronous(FULL)`, `busy_timeout(5000)` y `foreign_keys(1)`; `PRAGMA integrity_check` al arrancar que aborta si la base no está sana; pruebas en `internal/store` |
+| 2026-10-17 | `T0.5` — ejecutor de migraciones | `internal/migrate`: migraciones `*.sql` embebidas, idempotente, registra `checksum`, rechaza versiones fuera de orden, contenido cambiado, versiones duplicadas y archivos faltantes; pruebas positivas y negativas |
+| 2026-10-17 | `T0.6` — esquema base | `migrations/0001_base_schema.sql` con `roles`, `users` y `audit_log`; `disabled_at` en lugar de borrado; disparadores que rechazan `UPDATE`/`DELETE` sobre la bitácora; prueba negativa `TestAuditLogIsAppendOnly` observó RED antes de los disparadores |
