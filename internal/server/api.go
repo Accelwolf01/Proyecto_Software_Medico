@@ -115,6 +115,9 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "no se pudieron resolver los permisos")
 		return
 	}
+	// La pantalla de bloqueo necesita saber que la sesión está bloqueada sin
+	// intentar operar.
+	payload["locked"] = rc.session.Locked()
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -314,14 +317,27 @@ func (s *server) handleDeleteOverride(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// identityPayload arma la respuesta con el usuario y sus permisos efectivos.
+// identityPayload arma la respuesta con el usuario, sus permisos efectivos y los
+// módulos que puede ver. La navegación la decide el servidor: el cliente no
+// adivina qué pestañas mostrar.
 func (s *server) identityPayload(ctx context.Context, user auth.User) (map[string]any, error) {
 	principal := permissions.Principal{UserID: user.ID, RoleID: user.RoleID, IsSuperadmin: user.IsSuperadmin}
 	granted, err := s.effectivePermissions(ctx, principal)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": userJSON(user), "permissions": granted}, nil
+	modules, err := s.opts.Perms.Navigation(ctx, principal)
+	if err != nil {
+		return nil, err
+	}
+	navigation := make([]map[string]any, 0, len(modules))
+	for _, module := range modules {
+		navigation = append(navigation, map[string]any{
+			"key":   module.Key,
+			"label": module.Label,
+		})
+	}
+	return map[string]any{"user": userJSON(user), "permissions": granted, "navigation": navigation}, nil
 }
 
 // effectivePermissions devuelve las claves vigentes ordenadas.
@@ -360,6 +376,7 @@ func userJSON(user auth.User) map[string]any {
 		"role_id":       user.RoleID,
 		"is_superadmin": user.IsSuperadmin,
 		"disabled":      user.Disabled(),
+		"has_pin":       user.HasPIN,
 		"created_at":    user.CreatedAt,
 	}
 	if user.DocumentType != "" {

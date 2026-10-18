@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
@@ -60,13 +61,15 @@ type Options struct {
 	Perms *permissions.Service
 	// Auditor recibe los eventos de sesión y de administración.
 	Auditor permissions.Auditor
+	// AuditReader consulta la bitácora para las pantallas de auditoría.
+	AuditReader *audit.Reader
 	// SecureCookies activa el atributo Secure de la cookie de sesión.
 	SecureCookies bool
 }
 
 // New construye el enrutador del servidor.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts, mux: http.NewServeMux()}
+	s := &server{opts: opts, mux: http.NewServeMux(), pinFailures: map[int64]*pinFailure{}}
 
 	// El arranque inicial depende de que no exista ningún usuario. Si la
 	// consulta falla, se exige configurar: es más seguro pedir credenciales que
@@ -86,7 +89,25 @@ type server struct {
 
 	setupMu       sync.RWMutex
 	setupRequired bool
+
+	// El PIN es corto: se limita el número de intentos fallidos por sesión para
+	// que probar combinaciones a mano no sea viable.
+	pinMu       sync.Mutex
+	pinFailures map[int64]*pinFailure
 }
+
+// pinFailure cuenta los intentos fallidos de una sesión y hasta cuándo vale ese
+// conteo.
+type pinFailure struct {
+	count   int
+	expires time.Time
+}
+
+const (
+	pinMaxAttempts = 5
+	pinBlockWindow = time.Minute
+	pinIdleWindow  = 15 * time.Minute
+)
 
 // accessKind indica cómo trata el punto de control a una ruta.
 type accessKind int
@@ -128,15 +149,33 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/permissions", s.authGuard(accessSession, "", s.handleListPermissions))
 
 	s.mux.HandleFunc("GET /api/roles", s.authGuard(accessPermission, permissions.PermRolesRead, s.handleListRoles))
+	s.mux.HandleFunc("GET /api/role-presets", s.authGuard(accessPermission, permissions.PermRolesRead, s.handleListPresets))
+	s.mux.HandleFunc("POST /api/roles", s.authGuard(accessPermission, permissions.PermRolesManage, s.handleCreateRole))
+	s.mux.HandleFunc("GET /api/roles/{id}", s.authGuard(accessPermission, permissions.PermRolesRead, s.handleGetRole))
+	s.mux.HandleFunc("PUT /api/roles/{id}", s.authGuard(accessPermission, permissions.PermRolesManage, s.handleUpdateRole))
 
 	s.mux.HandleFunc("GET /api/users", s.authGuard(accessPermission, auth.PermUsersRead, s.handleListUsers))
 	s.mux.HandleFunc("POST /api/users", s.authGuard(accessPermission, auth.PermUsersCreate, s.handleCreateUser))
 	s.mux.HandleFunc("PATCH /api/users/{id}", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleUpdateUser))
 	s.mux.HandleFunc("POST /api/users/{id}/disable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleDisableUser))
 	s.mux.HandleFunc("POST /api/users/{id}/enable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleEnableUser))
+	s.mux.HandleFunc("GET /api/users/{id}/effective", s.authGuard(accessPermission, permissions.PermManage, s.handleEffective))
 	s.mux.HandleFunc("GET /api/users/{id}/overrides", s.authGuard(accessPermission, permissions.PermManage, s.handleListOverrides))
 	s.mux.HandleFunc("PUT /api/users/{id}/overrides", s.authGuard(accessPermission, permissions.PermManage, s.handleSetOverride))
 	s.mux.HandleFunc("DELETE /api/users/{id}/overrides/{permission}", s.authGuard(accessPermission, permissions.PermManage, s.handleDeleteOverride))
+
+	// Puesto compartido: bloquear, desbloquear y cambiar de usuario con PIN.
+	s.mux.HandleFunc("POST /api/session/lock", s.authGuard(accessSession, "", s.handleLock))
+	s.mux.HandleFunc("POST /api/session/unlock", s.authGuard(accessSession, "", s.handleUnlock))
+	s.mux.HandleFunc("GET /api/session/users", s.authGuard(accessSession, "", s.handlePINUsers))
+	s.mux.HandleFunc("POST /api/session/switch", s.authGuard(accessSession, "", s.handleSwitch))
+	s.mux.HandleFunc("PUT /api/me/pin", s.authGuard(accessSession, "", s.handleSetPIN))
+
+	// Auditoría. Leer la bitácora y exportarla son capacidades distintas: quien
+	// revisa no necesariamente puede sacar los datos del sistema.
+	s.mux.HandleFunc("GET /api/audit", s.authGuard(accessPermission, permissions.PermAuditRead, s.handleAuditList))
+	s.mux.HandleFunc("GET /api/audit/export", s.authGuard(accessPermission, permissions.PermDataExport, s.handleAuditExport))
+	s.mux.HandleFunc("GET /api/clinical/records/{patient}/access", s.authGuard(accessPermission, permissions.PermAuditPatientAccess, s.handlePatientAccess))
 }
 
 // authGuard es el único punto de control de autorización. Resuelve la sesión,
@@ -157,6 +196,13 @@ func (s *server) authGuard(kind accessKind, permission string, h http.HandlerFun
 		user, err := s.opts.Users.ByID(r.Context(), session.UserID)
 		if err != nil || user.Disabled() {
 			writeError(w, http.StatusUnauthorized, "la sesión no es válida")
+			return
+		}
+
+		// Una sesión bloqueada solo alcanza las rutas del propio bloqueo y la
+		// identidad: con ella no se opera ni se consultan datos.
+		if session.Locked() && !allowedWhileLocked(r.URL.Path) {
+			writeError(w, http.StatusLocked, "la sesión está bloqueada")
 			return
 		}
 
@@ -192,6 +238,16 @@ type requestContext struct {
 func currentRequest(r *http.Request) requestContext {
 	rc, _ := r.Context().Value(requestKey{}).(requestContext)
 	return rc
+}
+
+// allowedWhileLocked indica las rutas que siguen disponibles con la sesión
+// bloqueada: consultar la identidad, cerrar sesión y desbloquear o cambiar de
+// usuario. Todo lo demás responde 423.
+func allowedWhileLocked(path string) bool {
+	if path == "/api/me" || path == "/api/logout" {
+		return true
+	}
+	return strings.HasPrefix(path, "/api/session/")
 }
 
 // isSetupRequired informa si todavía falta el arranque inicial.
@@ -300,6 +356,14 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, permissions.ErrUnknownPermission):
 		writeError(w, http.StatusUnprocessableEntity, "el permiso indicado no existe")
+	case errors.Is(err, permissions.ErrUnknownPreset):
+		writeError(w, http.StatusUnprocessableEntity, "la plantilla de rol indicada no existe")
+	case errors.Is(err, permissions.ErrRoleNameTaken):
+		writeError(w, http.StatusConflict, "el nombre del rol ya está en uso")
+	case errors.Is(err, permissions.ErrRoleNotFound):
+		writeError(w, http.StatusNotFound, "el rol no existe")
+	case errors.Is(err, permissions.ErrInvalidRole):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, permissions.ErrNoOverride):
 		writeError(w, http.StatusNotFound, "no hay una excepción para ese permiso")
 	default:

@@ -108,6 +108,18 @@ func newAPI(t *testing.T) *harness {
 	}
 
 	registry := permissions.NewRegistry()
+	if err := registry.RegisterModules(permissions.ProductModules()...); err != nil {
+		t.Fatalf("registrar módulos de producto: %v", err)
+	}
+	if err := registry.RegisterModules(permissions.Modules()...); err != nil {
+		t.Fatalf("registrar módulos de permisos: %v", err)
+	}
+	if err := registry.RegisterModules(auth.Modules()...); err != nil {
+		t.Fatalf("registrar módulos de usuarios: %v", err)
+	}
+	if err := registry.Register(permissions.ProductCapabilities()...); err != nil {
+		t.Fatalf("registrar capacidades de producto: %v", err)
+	}
 	if err := registry.Register(auth.Capabilities()...); err != nil {
 		t.Fatalf("registrar capacidades de usuarios: %v", err)
 	}
@@ -120,13 +132,14 @@ func newAPI(t *testing.T) *harness {
 	perms := permissions.NewService(db, registry, writer)
 
 	h := server.New(server.Options{
-		DB:       server.DBPinger{DB: db},
-		Static:   fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
-		Version:  "test",
-		Users:    users,
-		Sessions: sessions,
-		Perms:    perms,
-		Auditor:  writer,
+		DB:          server.DBPinger{DB: db},
+		Static:      fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
+		Version:     "test",
+		Users:       users,
+		Sessions:    sessions,
+		Perms:       perms,
+		Auditor:     writer,
+		AuditReader: audit.NewReader(db),
 	})
 	return &harness{handler: h, db: db, users: users}
 }

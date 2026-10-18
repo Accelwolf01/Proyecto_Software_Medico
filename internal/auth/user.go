@@ -41,6 +41,13 @@ func Capabilities() []permissions.Definition {
 	}
 }
 
+// Modules declara el módulo de usuarios para la navegación.
+func Modules() []permissions.Module {
+	return []permissions.Module{
+		{Key: permissions.ModuleUsers, Label: "Usuarios", NavPermission: PermUsersRead},
+	}
+}
+
 // Errores del módulo de usuarios.
 var (
 	// ErrInvalidCredentials es el error uniforme de autenticación. Se devuelve

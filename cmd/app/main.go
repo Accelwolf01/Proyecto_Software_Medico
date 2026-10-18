@@ -63,8 +63,22 @@ func run(ctx context.Context) error {
 	}
 
 	// Cada módulo declara sus capacidades al arrancar; el registro se compone
-	// aquí y el servidor lo usa para saber qué permisos existen.
+	// aquí y el servidor lo usa para saber qué permisos existen. El catálogo de
+	// producto declara desde ya los módulos de las fases siguientes para que los
+	// permisos no cambien de nombre cuando esos módulos lleguen.
 	registry := permissions.NewRegistry()
+	if err := registry.RegisterModules(permissions.ProductModules()...); err != nil {
+		return err
+	}
+	if err := registry.RegisterModules(permissions.Modules()...); err != nil {
+		return err
+	}
+	if err := registry.RegisterModules(auth.Modules()...); err != nil {
+		return err
+	}
+	if err := registry.Register(permissions.ProductCapabilities()...); err != nil {
+		return err
+	}
 	if err := registry.Register(auth.Capabilities()...); err != nil {
 		return err
 	}
@@ -73,6 +87,7 @@ func run(ctx context.Context) error {
 	}
 
 	writer := audit.NewWriter(db)
+	reader := audit.NewReader(db)
 	userSvc := auth.NewUserService(db, writer)
 	sessionSvc := auth.NewSessionService(db, sessionTTL)
 	permSvc := permissions.NewService(db, registry, writer)
@@ -80,13 +95,14 @@ func run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: server.New(server.Options{
-			DB:       server.DBPinger{DB: db},
-			Static:   web.FS,
-			Version:  version.Version,
-			Users:    userSvc,
-			Sessions: sessionSvc,
-			Perms:    permSvc,
-			Auditor:  writer,
+			DB:          server.DBPinger{DB: db},
+			Static:      web.FS,
+			Version:     version.Version,
+			Users:       userSvc,
+			Sessions:    sessionSvc,
+			Perms:       permSvc,
+			Auditor:     writer,
+			AuditReader: reader,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
