@@ -834,6 +834,9 @@
 
         if (paciente) {
           var acciones = texto("div", undefined, "acciones");
+          if (puede("clinical.records.read")) {
+            acciones.appendChild(boton("Historia clínica", "boton boton--secundario", function () { panelHistoria(paciente); }));
+          }
           if (puede("patients.update")) {
             acciones.appendChild(boton(paciente.disabled ? "Habilitar" : "Deshabilitar", "boton boton--secundario", function () {
               pedir("POST", "/api/patients/" + paciente.id + (paciente.disabled ? "/enable" : "/disable")).then(function () {
@@ -851,6 +854,203 @@
         panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
         panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
+  }
+
+  // --- Historia clínica -------------------------------------------------
+
+  // panelHistoria muestra la línea de tiempo de un paciente. Cada atención se
+  // pinta junto a sus notas aclaratorias: el original nunca se reemplaza, se lee
+  // con la corrección al lado para que el cambio quede a la vista.
+  function panelHistoria(paciente) {
+    var cont = $("contenido");
+    limpiarPaneles("panel-historia");
+    var panel = texto("section", undefined, "panel panel-historia");
+    panel.appendChild(texto("h3", "Historia clínica de " + paciente.full_name));
+    panel.appendChild(texto("p", "Los registros firmados no se editan. Una corrección se agrega como nota aclaratoria y el original queda a la vista.", "subtitulo"));
+
+    var lista = texto("div", undefined, "historia-linea");
+    panel.appendChild(lista);
+
+    if (puede("clinical.records.write")) {
+      var form = texto("form", undefined, "formulario formulario--atencion");
+      var label = texto("label", "Nueva atención");
+      var area = texto("textarea");
+      area.rows = 4;
+      area.required = true;
+      area.placeholder = "Motivo, hallazgos, diagnóstico y plan";
+      label.appendChild(area);
+      form.appendChild(label);
+      var error = texto("p", undefined, "aviso aviso--error");
+      error.setAttribute("role", "alert");
+      form.appendChild(error);
+      form.appendChild(botonEnviar("Registrar atención", "boton"));
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        error.textContent = "";
+        pedir("POST", "/api/patients/" + paciente.id + "/clinical/records", { content: area.value }).then(function (r) {
+          if (r.ok) { area.value = ""; recargarHistoria(panel, paciente); }
+          else { error.textContent = r.datos.error || "No se pudo registrar la atención."; }
+        });
+      });
+      panel.appendChild(form);
+    }
+
+    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    cont.appendChild(panel);
+    recargarHistoria(panel, paciente);
+  }
+
+  function recargarHistoria(panel, paciente) {
+    var lista = panel.querySelector(".historia-linea");
+    if (!lista) { return; }
+    limpiarNodo(lista);
+    pedir("GET", "/api/patients/" + paciente.id + "/clinical/records").then(function (r) {
+      if (!r.ok) {
+        lista.appendChild(texto("p", r.datos.error || "No se pudo abrir la historia.", "aviso aviso--error"));
+        return;
+      }
+      var registros = r.datos.records || [];
+      if (registros.length === 0) {
+        lista.appendChild(texto("p", "Todavía no hay atenciones registradas.", "subtitulo"));
+        return;
+      }
+      pintarLineaTiempo(lista, paciente, registros);
+    });
+  }
+
+  // pintarLineaTiempo agrupa cada aclaración bajo el registro que corrige.
+  // Una aclaración cuyo original no venga en la lista se muestra sola: nunca se
+  // oculta un registro clínico por un problema de agrupación.
+  function pintarLineaTiempo(lista, paciente, registros) {
+    var grupos = [];
+    var porId = {};
+    registros.forEach(function (registro) {
+      if (registro.kind === "encounter") {
+        var grupo = { atencion: registro, aclaraciones: [] };
+        grupos.push(grupo);
+        porId[registro.id] = grupo;
+        return;
+      }
+      var destino = porId[registro.corrects_record_id];
+      if (destino) {
+        destino.aclaraciones.push(registro);
+        porId[registro.id] = destino;
+      } else {
+        var suelto = { atencion: registro, aclaraciones: [] };
+        grupos.push(suelto);
+        porId[registro.id] = suelto;
+      }
+    });
+    grupos.forEach(function (grupo) { lista.appendChild(pintarEntrada(paciente, grupo)); });
+  }
+
+  function pintarEntrada(paciente, grupo) {
+    var atencion = grupo.atencion;
+    var entrada = texto("article", undefined, "historia-entrada");
+
+    var cabecera = texto("div", undefined, "historia-entrada__cabecera");
+    cabecera.appendChild(texto("span", fecha(atencion.created_at), "subtitulo"));
+    cabecera.appendChild(insignia(atencion));
+    entrada.appendChild(cabecera);
+
+    if (atencion.kind === "correction") {
+      // Una aclaración huérfana se muestra con su propio contenido estructurado.
+      entrada.appendChild(pintarAclaracion(atencion, paciente, entrada));
+    } else {
+      entrada.appendChild(texto("p", atencion.content, "historia-texto"));
+
+      var acciones = texto("div", undefined, "acciones");
+      if (!atencion.signed && puede("clinical.records.write")) {
+        acciones.appendChild(boton("Editar borrador", "boton boton--secundario", function () {
+          var nuevo = window.prompt("Contenido de la atención:", atencion.content);
+          if (nuevo === null) { return; }
+          pedir("PUT", "/api/clinical/records/" + atencion.id, { content: nuevo }).then(function (r) {
+            if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); }
+            else { window.alert(r.datos.error || "No se pudo editar el borrador."); }
+          });
+        }));
+        acciones.appendChild(boton("Firmar y cerrar", "boton", function () {
+          if (!window.confirm("Al firmar, la atención queda cerrada y no podrá editarse. ¿Continuar?")) { return; }
+          pedir("POST", "/api/clinical/records/" + atencion.id + "/sign").then(function (r) {
+            if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); }
+            else { window.alert(r.datos.error || "No se pudo firmar la atención."); }
+          });
+        }));
+      }
+      if (atencion.signed && puede("clinical.records.correct")) {
+        acciones.appendChild(boton("Agregar aclaración", "boton boton--secundario", function () {
+          formAclaracion(entrada, paciente, atencion);
+        }));
+      }
+      if (acciones.children.length > 0) { entrada.appendChild(acciones); }
+    }
+
+    grupo.aclaraciones.forEach(function (aclaracion) {
+      entrada.appendChild(pintarAclaracion(aclaracion, paciente, entrada));
+    });
+
+    return entrada;
+  }
+
+  // pintarAclaracion pinta la nota con su estructura obligatoria. Si todavía no
+  // está firmada, ofrece cerrarla: una aclaración en borrador aún se puede
+  // completar, pero no se considera parte definitiva de la historia.
+  function pintarAclaracion(aclaracion, paciente, entrada) {
+    var nota = texto("div", undefined, "historia-aclaracion");
+    nota.appendChild(texto("p", fecha(aclaracion.created_at) + " · nota aclaratoria", "historia-aclaracion__titulo"));
+    nota.appendChild(texto("p", "Decía: " + aclaracion.previous_text));
+    nota.appendChild(texto("p", "Debía decir: " + aclaracion.corrected_text));
+    nota.appendChild(texto("p", "Motivo: " + aclaracion.reason, "subtitulo"));
+    if (!aclaracion.signed && puede("clinical.records.sign")) {
+      var acciones = texto("div", undefined, "acciones");
+      acciones.appendChild(boton("Firmar aclaración", "boton", function () {
+        if (!window.confirm("Al firmar, la aclaración queda cerrada. ¿Continuar?")) { return; }
+        pedir("POST", "/api/clinical/records/" + aclaracion.id + "/sign").then(function (r) {
+          if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); }
+          else { window.alert(r.datos.error || "No se pudo firmar la aclaración."); }
+        });
+      }));
+      nota.appendChild(acciones);
+    }
+    return nota;
+  }
+
+  function insignia(registro) {
+    if (registro.kind === "correction") {
+      return registro.signed
+        ? texto("span", "Aclaración", "insignia insignia--aclaracion")
+        : texto("span", "Borrador", "insignia insignia--borrador");
+    }
+    return registro.signed
+      ? texto("span", "Firmada", "insignia insignia--firmada")
+      : texto("span", "Borrador", "insignia insignia--borrador");
+  }
+
+  function formAclaracion(entrada, paciente, atencion) {
+    if (entrada.querySelector(".formulario--aclaracion")) { return; }
+    var form = texto("form", undefined, "formulario formulario--aclaracion");
+    form.innerHTML =
+      '<label>Qué decía <textarea name="previous_text" rows="2"></textarea></label>' +
+      '<label>Qué debía decir <textarea name="corrected_text" rows="2"></textarea></label>' +
+      '<label>Motivo <textarea name="reason" rows="2"></textarea></label>';
+    form.elements.previous_text.value = atencion.content;
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    var acciones = texto("div", undefined, "acciones");
+    acciones.appendChild(botonEnviar("Agregar aclaración", "boton"));
+    acciones.appendChild(boton("Cancelar", "boton boton--secundario", function () { form.remove(); }));
+    form.appendChild(acciones);
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      pedir("POST", "/api/clinical/records/" + atencion.id + "/corrections", leer(form)).then(function (r) {
+        if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); }
+        else { error.textContent = r.datos.error || "No se pudo agregar la aclaración."; }
+      });
+    });
+    entrada.appendChild(form);
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   // panelAutorizaciones muestra y captura las autorizaciones de datos personales

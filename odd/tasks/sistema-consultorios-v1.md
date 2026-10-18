@@ -399,7 +399,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
 - [x] `T3.4` Nota aclaratoria que referencia al registro original por su ID
 - [x] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
-- [ ] `T3.6` Vista de línea de tiempo que muestra el original y su aclaración juntos
+- [x] `T3.6` Vista de línea de tiempo que muestra el original y su aclaración juntos
 - [ ] `T3.7` Pruebas negativas: toda vía de mutación sobre registros firmados debe fallar
 - [ ] `T3.8` Corrección de datos administrativos a solicitud del titular, sin tocar los actos clínicos documentados (art. 24.3)
 - [ ] `T3.9` Encadenamiento de hashes sobre los registros clínicos y de auditoría, que detecte una edición hecha por fuera de la aplicación
