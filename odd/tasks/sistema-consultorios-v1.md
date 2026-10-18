@@ -303,7 +303,7 @@ Cada fase termina con algo ejecutable y demostrable.
 Establece la forma del repositorio, las herramientas y las decisiones sobre las que se
 apoya todo lo demás.
 
-- [ ] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
+- [x] `T0.1` Crear la rama de trabajo `feature/v1-core` desde `develop`
 - [x] `T0.2` Inicializar el módulo Go y fijar la versión de Go
 - [x] `T0.3` Estructura del proyecto: `cmd/`, `internal/`, `migrations/`, `web/`
 - [x] `T0.4` Agregar el driver de SQLite puro en Go; probar la compilación con `CGO_ENABLED=0`
@@ -312,7 +312,7 @@ apoya todo lo demás.
 - [x] `T0.7` Servidor HTTP embebido con `/healthz`
 - [x] `T0.8` Arnés de pruebas, `go vet` y `gofmt` unificados en un solo comando
 - [x] `T0.9` Cascarón mínimo de interfaz web servido por el binario
-- [ ] `T0.10` Registro de ADR sembrado con las decisiones de §4
+- [x] `T0.10` Registro de ADR sembrado con las decisiones de §4
 - [x] `T0.11` **Durabilidad ante corte de energía**: configuración de SQLite (WAL y sincronización segura) y verificación de integridad al arrancar. El cliente le teme más a perder datos que a que se los roben, y un apagón en el momento equivocado no puede corromper la base
 
 **Demostrable:** `app.exe` arranca, crea la base de datos, sirve una página y pasa las pruebas.
@@ -550,3 +550,5 @@ usuario y la auditoría. Nadie que no lo busque se topa con eso.
 | 2026-10-17 | `T0.3` — estructura del proyecto | `cmd/` (punto de entrada), `internal/` (store, migrate, server, version), `migrations/` (esquema embebido) y `web/` (cascarón embebido); las cuatro carpetas ya tienen contenido real |
 | 2026-10-17 | `T0.7` y `T0.9` — servidor HTTP y cascarón web | `internal/server` con `/healthz` (200 si la base responde, 503 si no) y archivos estáticos embebidos; `web/` en HTML, CSS y JS simples, sin Node ni paso de compilación; `main` compone store, migraciones y servidor con cierre ordenado |
 | 2026-10-17 | `T0.8` — verificaciones unificadas en un solo comando | `go run ./cmd/devtool` ejecuta `gofmt -l .`, `go vet ./...` y `go test ./...` (con `-fix` y `-v`); escrito en Go para funcionar igual en PowerShell y Linux; documentado en `cmd/devtool/README.md` |
+| 2026-10-17 | `T0.10` — registro de ADR sembrado | `docs/adr/` con `README.md` e 19 archivos `0001`–`0019`, uno por cada decisión cerrada de §4; cada ADR con estado, contexto, decisión y consecuencias |
+| 2026-10-17 | `T0.1` — rama de trabajo | Verificada: `feature/v1-core` existe y está activa, creada desde `develop` en la sesión previa. Sin trabajo pendiente |
