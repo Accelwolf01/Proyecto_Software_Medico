@@ -36,6 +36,9 @@ var (
 	ErrNotDraft = errors.New("el registro no está en borrador: los registros firmados no se modifican")
 	// ErrAlreadySigned indica que se intentó firmar un registro ya firmado.
 	ErrAlreadySigned = errors.New("el registro ya está firmado")
+	// ErrOriginalNotSigned indica que se intentó aclarar un registro que todavía
+	// no fue firmado. Primero se firma; después se corrige.
+	ErrOriginalNotSigned = errors.New("el registro a corregir todavía no está firmado")
 )
 
 // Kind distingue una atención de una nota aclaratoria.
@@ -251,6 +254,93 @@ func (s *Service) Sign(ctx context.Context, actorID, id int64) (Record, error) {
 		return Record{}, fmt.Errorf("confirmar la firma: %w", err)
 	}
 	return signed, nil
+}
+
+// CorrectionInput reúne los datos de una nota aclaratoria. El paciente no se
+// pide: se toma del registro original, para que una aclaración no pueda quedar
+// colgada de otro paciente.
+type CorrectionInput struct {
+	// PreviousText es qué decía el registro original.
+	PreviousText string
+	// CorrectedText es qué debía decir.
+	CorrectedText string
+	// Reason es por qué se corrige.
+	Reason string
+	// ProfessionalID es el profesional responsable. Si es cero, se usa el actor.
+	ProfessionalID int64
+}
+
+// CreateCorrection agrega una nota aclaratoria que referencia al registro
+// original por su id. No modifica el original: agrega una fila nueva. El
+// original debe estar firmado (no se corrige un borrador) y la aclaración nace
+// como borrador, sujeta al mismo ciclo de firma.
+func (s *Service) CreateCorrection(ctx context.Context, actorID, correctsID int64, in CorrectionInput) (Record, error) {
+	original, err := s.Get(ctx, correctsID)
+	if err != nil {
+		return Record{}, err
+	}
+	if !original.Signed() {
+		return Record{}, ErrOriginalNotSigned
+	}
+	professional := in.ProfessionalID
+	if professional <= 0 {
+		professional = actorID
+	}
+	if professional <= 0 {
+		return Record{}, fmt.Errorf("%w: falta el profesional responsable", ErrInvalidRecord)
+	}
+
+	previous := strings.TrimSpace(in.PreviousText)
+	corrected := strings.TrimSpace(in.CorrectedText)
+	reason := strings.TrimSpace(in.Reason)
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("iniciar la transacción de la aclaración: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO clinical_records
+			(patient_id, kind, professional_id, content, corrects_record_id, previous_text, corrected_text, reason, created_by, created_at, updated_at)
+		 VALUES (?, 'correction', ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+		original.PatientID, professional, correctsID, previous, corrected, reason, actorID, stamp(now), stamp(now))
+	if err != nil {
+		return Record{}, fmt.Errorf("crear la aclaración: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Record{}, fmt.Errorf("obtener el id de la aclaración: %w", err)
+	}
+
+	correction := Record{
+		ID:               id,
+		PatientID:        original.PatientID,
+		Kind:             KindCorrection,
+		ProfessionalID:   professional,
+		CorrectsRecordID: correctsID,
+		PreviousText:     previous,
+		CorrectedText:    corrected,
+		Reason:           reason,
+		CreatedBy:        actorID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := s.audit(ctx, tx, actorID, "clinical.record.correct", id, correction); err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, fmt.Errorf("confirmar la aclaración: %w", err)
+	}
+	return correction, nil
+}
+
+// CorrectionsFor devuelve las aclaraciones que referencian a un registro, en
+// orden de alta.
+func (s *Service) CorrectionsFor(ctx context.Context, recordID int64) ([]Record, error) {
+	return s.query(ctx,
+		"SELECT "+recordColumns+" FROM clinical_records WHERE corrects_record_id = ? ORDER BY id", recordID)
 }
 
 // Get devuelve un registro por su identificador.

@@ -211,3 +211,68 @@ func TestDraftIsEditableAndSignClosesIt(t *testing.T) {
 		t.Errorf("el contenido firmado cambió: %q", loaded.Content)
 	}
 }
+
+// TestCorrectionReferencesOriginalAndLeavesItUntouched: corregir no es editar.
+// La aclaración es un registro nuevo que apunta al original por su id; el
+// original queda intacto y ambos se leen juntos.
+func TestCorrectionReferencesOriginalAndLeavesItUntouched(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "elena")
+	patientID := seedPatient(t, ctx, db, "Paciente Cinco")
+
+	original, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "50 mg cada 12 h"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+	if _, err := svc.Sign(ctx, userID, original.ID); err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+
+	correction, err := svc.CreateCorrection(ctx, userID, original.ID, CorrectionInput{
+		PreviousText:  "50 mg cada 12 h",
+		CorrectedText: "25 mg cada 12 h",
+		Reason:        "error de transcripción",
+	})
+	if err != nil {
+		t.Fatalf("crear la aclaración: %v", err)
+	}
+	if correction.Kind != KindCorrection {
+		t.Errorf("kind = %q, se esperaba %q", correction.Kind, KindCorrection)
+	}
+	if correction.CorrectsRecordID != original.ID {
+		t.Errorf("corrects_record_id = %d, se esperaba %d", correction.CorrectsRecordID, original.ID)
+	}
+	if correction.PatientID != patientID {
+		t.Errorf("patient_id = %d, se esperaba el del original %d", correction.PatientID, patientID)
+	}
+	if correction.Signed() {
+		t.Error("la aclaración nació firmada: debía nacer en borrador")
+	}
+
+	reloaded, err := svc.Get(ctx, original.ID)
+	if err != nil {
+		t.Fatalf("leer el original: %v", err)
+	}
+	if reloaded.Content != "50 mg cada 12 h" {
+		t.Errorf("el original cambió al corregirlo: %q", reloaded.Content)
+	}
+
+	corrections, err := svc.CorrectionsFor(ctx, original.ID)
+	if err != nil {
+		t.Fatalf("listar las aclaraciones: %v", err)
+	}
+	if len(corrections) != 1 || corrections[0].ID != correction.ID {
+		t.Fatalf("aclaraciones inesperadas: %+v", corrections)
+	}
+
+	// Una atención todavía en borrador no se corrige: primero se firma.
+	draft, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "borrador"})
+	if err != nil {
+		t.Fatalf("crear el borrador: %v", err)
+	}
+	if _, err := svc.CreateCorrection(ctx, userID, draft.ID, CorrectionInput{
+		PreviousText: "a", CorrectedText: "b", Reason: "c",
+	}); err != ErrOriginalNotSigned {
+		t.Errorf("corregir un borrador devolvió %v, se esperaba ErrOriginalNotSigned", err)
+	}
+}
