@@ -27,3 +27,63 @@ func TestClinicalRecordsRequireServerTimestamp(t *testing.T) {
 		t.Error("se aceptó una atención sin marca de tiempo del servidor")
 	}
 }
+
+// TestClinicalRecordsRejectMutationOfSignedRecords es la prueba negativa de la
+// fase: una vez firmado, un registro no puede modificarse ni borrarse. Un
+// borrador sí se edita (lo exige el ciclo de firma), pero nunca se borra: la
+// historia no se destruye por ninguna vía.
+func TestClinicalRecordsRejectMutationOfSignedRecords(t *testing.T) {
+	ctx, db := newMigratedDB(t)
+	const now = "2026-10-17T15:04:05.123Z"
+
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO users (username, full_name, password_hash, created_at, updated_at) VALUES ('ana', 'Ana', 'h', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el usuario: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO patients (full_name, created_at, updated_at) VALUES ('Paciente', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el paciente: %v", err)
+	}
+
+	// Fila ya firmada: el cierre completo (sello y encadenamiento) es obligatorio.
+	res, err := db.ExecContext(ctx, `INSERT INTO clinical_records
+		(patient_id, kind, professional_id, content, created_by, created_at, updated_at, signed_by, signed_at, chain_seq, entry_hash)
+		VALUES (1, 'encounter', 1, 'original', 1, ?, ?, 1, ?, 1, 'hash-1')`, now, now, now)
+	if err != nil {
+		t.Fatalf("no se pudo insertar la fila firmada: %v", err)
+	}
+	signedID, _ := res.LastInsertId()
+
+	if _, err := db.ExecContext(ctx, "UPDATE clinical_records SET content = 'alterado' WHERE id = ?", signedID); err == nil {
+		t.Error("un registro firmado permitió UPDATE")
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM clinical_records WHERE id = ?", signedID); err == nil {
+		t.Error("un registro firmado permitió DELETE")
+	}
+
+	var content string
+	if err := db.QueryRowContext(ctx, "SELECT content FROM clinical_records WHERE id = ?", signedID).Scan(&content); err != nil {
+		t.Fatalf("la fila firmada desapareció: %v", err)
+	}
+	if content != "original" {
+		t.Errorf("el contenido de la fila firmada cambió: %q", content)
+	}
+
+	// Un borrador sí se edita, porque todavía no está cerrado.
+	draft, err := db.ExecContext(ctx,
+		"INSERT INTO clinical_records (patient_id, kind, professional_id, content, created_by, created_at, updated_at) VALUES (1, 'encounter', 1, 'borrador', 1, ?, ?)",
+		now, now)
+	if err != nil {
+		t.Fatalf("no se pudo insertar el borrador: %v", err)
+	}
+	draftID, _ := draft.LastInsertId()
+	if _, err := db.ExecContext(ctx, "UPDATE clinical_records SET content = 'editado' WHERE id = ?", draftID); err != nil {
+		t.Errorf("un borrador no pudo editarse: %v", err)
+	}
+	// Pero un borrador tampoco se borra: no existe vía de destrucción.
+	if _, err := db.ExecContext(ctx, "DELETE FROM clinical_records WHERE id = ?", draftID); err == nil {
+		t.Error("un borrador permitió DELETE")
+	}
+}

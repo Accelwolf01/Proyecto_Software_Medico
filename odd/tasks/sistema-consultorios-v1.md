@@ -395,7 +395,7 @@ registro de auditoría.
 Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo inmutable:** modelo de atención, rechazo a nivel de base, ciclo de firma, corrección aditiva, línea de tiempo y encadenamiento de hashes (`T3.1`–`T3.7`, `T3.9`). **Tanda 2 — contenido clínico y derechos del titular:** alergias, antecedentes, adjuntos, estructura por especialidad y corrección administrativa a solicitud del titular (`T3.8`, `T3.10`–`T3.13`). La Tanda 1 va primero porque la Tanda 2 se apoya en ella: no tiene sentido modelar una alergia si todavía no existe una atención inmutable donde colgarla.
 
 - [x] `T3.1` Modelo de atención (encuentro), aditivo, con marca de tiempo del servidor
-- [ ] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
+- [x] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
 - [ ] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
 - [ ] `T3.4` Nota aclaratoria que referencia al registro original por su ID
 - [ ] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
