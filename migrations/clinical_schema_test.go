@@ -116,3 +116,46 @@ func TestClinicalRecordsRejectMutationOfSignedRecords(t *testing.T) {
 		t.Error("un borrador permitió DELETE")
 	}
 }
+
+// TestCorrectionRequiresStructureAtDatabaseLevel: la estructura forzada no es
+// solo una validación de la aplicación. La base rechaza una corrección sin qué
+// decía, sin qué debía decir o sin motivo.
+func TestCorrectionRequiresStructureAtDatabaseLevel(t *testing.T) {
+	ctx, db := newMigratedDB(t)
+	const now = "2026-10-17T15:04:05.123Z"
+
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO users (username, full_name, password_hash, created_at, updated_at) VALUES ('ana', 'Ana', 'h', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el usuario: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO patients (full_name, created_at, updated_at) VALUES ('Paciente', ?, ?)",
+		now, now); err != nil {
+		t.Fatalf("no se pudo sembrar el paciente: %v", err)
+	}
+	original, err := db.ExecContext(ctx, `INSERT INTO clinical_records
+		(patient_id, kind, professional_id, content, created_by, created_at, updated_at, signed_by, signed_at)
+		VALUES (1, 'encounter', 1, 'original', 1, ?, ?, 1, ?)`, now, now, now)
+	if err != nil {
+		t.Fatalf("no se pudo insertar el original firmado: %v", err)
+	}
+	originalID, _ := original.LastInsertId()
+
+	cases := []struct {
+		name                             string
+		previous, corrected, reasonValue string
+	}{
+		{"sin qué decía", "", "b", "c"},
+		{"sin qué debía decir", "a", "", "c"},
+		{"sin motivo", "a", "b", ""},
+	}
+	for _, tc := range cases {
+		if _, err := db.ExecContext(ctx, `INSERT INTO clinical_records
+			(patient_id, kind, professional_id, content, corrects_record_id, previous_text, corrected_text, reason, created_by, created_at, updated_at)
+			VALUES (1, 'correction', 1, '', ?, ?, ?, ?, 1, ?, ?)`,
+			originalID, tc.previous, tc.corrected, tc.reasonValue, now, now); err == nil {
+			t.Errorf("%s: la base aceptó una corrección incompleta", tc.name)
+		}
+	}
+}

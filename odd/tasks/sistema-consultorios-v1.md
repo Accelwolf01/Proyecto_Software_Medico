@@ -398,7 +398,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T3.2` Rechazo a nivel de base de datos de `UPDATE`/`DELETE` en tablas clínicas
 - [x] `T3.3` Ciclo de firma y cierre; los registros firmados se vuelven inmutables
 - [x] `T3.4` Nota aclaratoria que referencia al registro original por su ID
-- [ ] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
+- [x] `T3.5` Estructura forzada de la corrección: qué decía / qué debía decir / motivo
 - [ ] `T3.6` Vista de línea de tiempo que muestra el original y su aclaración juntos
 - [ ] `T3.7` Pruebas negativas: toda vía de mutación sobre registros firmados debe fallar
 - [ ] `T3.8` Corrección de datos administrativos a solicitud del titular, sin tocar los actos clínicos documentados (art. 24.3)

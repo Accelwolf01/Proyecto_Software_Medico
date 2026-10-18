@@ -294,6 +294,19 @@ func (s *Service) CreateCorrection(ctx context.Context, actorID, correctsID int6
 	corrected := strings.TrimSpace(in.CorrectedText)
 	reason := strings.TrimSpace(in.Reason)
 
+	// La estructura de la corrección es obligatoria (Resolución 1995, art. 18).
+	// Se valida acá y no solo en la base para devolver un error de dominio claro;
+	// la base lo vuelve a exigir por si alguien escribe por otra vía.
+	if previous == "" {
+		return Record{}, fmt.Errorf("%w: la aclaración debe indicar qué decía el registro original", ErrInvalidRecord)
+	}
+	if corrected == "" {
+		return Record{}, fmt.Errorf("%w: la aclaración debe indicar qué debía decir", ErrInvalidRecord)
+	}
+	if reason == "" {
+		return Record{}, fmt.Errorf("%w: la aclaración debe indicar el motivo", ErrInvalidRecord)
+	}
+
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

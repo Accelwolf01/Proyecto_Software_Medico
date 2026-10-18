@@ -3,6 +3,7 @@ package clinical
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -274,5 +275,45 @@ func TestCorrectionReferencesOriginalAndLeavesItUntouched(t *testing.T) {
 		PreviousText: "a", CorrectedText: "b", Reason: "c",
 	}); err != ErrOriginalNotSigned {
 		t.Errorf("corregir un borrador devolvió %v, se esperaba ErrOriginalNotSigned", err)
+	}
+}
+
+// TestCorrectionRequiresFullStructure: una corrección sin qué decía, sin qué
+// debía decir o sin motivo no se guarda, y el error es de dominio (no un fallo
+// crudo de la base).
+func TestCorrectionRequiresFullStructure(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "fabio")
+	patientID := seedPatient(t, ctx, db, "Paciente Seis")
+
+	original, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "dato"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+	if _, err := svc.Sign(ctx, userID, original.ID); err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		in   CorrectionInput
+	}{
+		{"sin qué decía", CorrectionInput{PreviousText: "", CorrectedText: "b", Reason: "c"}},
+		{"sin qué debía decir", CorrectionInput{PreviousText: "a", CorrectedText: "", Reason: "c"}},
+		{"sin motivo", CorrectionInput{PreviousText: "a", CorrectedText: "b", Reason: ""}},
+		{"solo espacios", CorrectionInput{PreviousText: "   ", CorrectedText: "b", Reason: "c"}},
+	}
+	for _, tc := range cases {
+		if _, err := svc.CreateCorrection(ctx, userID, original.ID, tc.in); !errors.Is(err, ErrInvalidRecord) {
+			t.Errorf("%s: err = %v, se esperaba ErrInvalidRecord", tc.name, err)
+		}
+	}
+
+	corrections, err := svc.CorrectionsFor(ctx, original.ID)
+	if err != nil {
+		t.Fatalf("listar las aclaraciones: %v", err)
+	}
+	if len(corrections) != 0 {
+		t.Errorf("se guardaron %d aclaraciones incompletas", len(corrections))
 	}
 }
