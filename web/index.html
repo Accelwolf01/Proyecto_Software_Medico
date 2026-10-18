@@ -8,10 +8,53 @@
 </head>
 <body>
   <main class="lienzo">
-    <h1 class="titulo">Sistema de Consultorios</h1>
-    <p class="subtitulo">Gestión de consultorios médicos y odontológicos</p>
-    <p id="estado" class="estado estado--pendiente" role="status">Comprobando el estado del servidor…</p>
-    <p class="nota">Cascarón de la interfaz. Las pantallas del producto se construyen sobre esta base.</p>
+    <section id="vista-carga" class="tarjeta">
+      <h1 class="titulo">Sistema de Consultorios</h1>
+      <p class="subtitulo" role="status">Comprobando el estado del servidor…</p>
+    </section>
+
+    <section id="vista-arranque" class="tarjeta oculto">
+      <h1 class="titulo">Configuración inicial</h1>
+      <p class="subtitulo">Todavía no existe ninguna cuenta. Cree el primer superadministrador para empezar.</p>
+      <form id="form-arranque" class="formulario" novalidate>
+        <label>Nombre completo
+          <input name="full_name" autocomplete="name" required>
+        </label>
+        <label>Nombre de usuario
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>Contraseña
+          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button type="submit">Crear superadministrador</button>
+        <p class="aviso aviso--error" data-error="form-arranque" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="vista-login" class="tarjeta oculto">
+      <h1 class="titulo">Iniciar sesión</h1>
+      <form id="form-login" class="formulario" novalidate>
+        <label>Usuario
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>Contraseña
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Entrar</button>
+        <p class="aviso aviso--error" data-error="form-login" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="vista-app" class="oculto">
+      <header class="cabecera">
+        <span class="marca">Sistema de Consultorios</span>
+        <span class="sesion"><span id="usuario-nombre"></span>
+          <button id="boton-salir" class="boton boton--secundario" type="button">Cerrar sesión</button>
+        </span>
+      </header>
+      <nav id="pestanas" class="pestanas" aria-label="Secciones"></nav>
+      <div id="contenido" class="contenido"></div>
+    </section>
   </main>
   <script src="/app.js"></script>
 </body>

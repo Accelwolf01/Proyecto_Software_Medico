@@ -2,6 +2,8 @@
   color-scheme: light dark;
   --color-text: #1b1b1b;
   --color-background: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-border: #d5d9e0;
   --color-accent: #0f6e5c;
   --color-ok: #1b7f4b;
   --color-fail: #b3261e;
@@ -11,6 +13,8 @@
   :root {
     --color-text: #eaeaea;
     --color-background: #16181d;
+    --color-surface: #1e2128;
+    --color-border: #333844;
   }
 }
 
@@ -29,9 +33,21 @@ body {
 }
 
 .lienzo {
-  max-width: 34rem;
+  width: 100%;
+  max-width: 52rem;
+  padding: 2rem;
+}
+
+.tarjeta {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
   padding: 2rem;
   text-align: center;
+}
+
+.oculto {
+  display: none;
 }
 
 .titulo {
@@ -71,4 +87,168 @@ body {
   margin-top: 2rem;
   font-size: 0.85rem;
   opacity: 0.6;
+}
+
+/* --- Formularios --- */
+
+.formulario {
+  display: grid;
+  gap: 0.9rem;
+  text-align: left;
+  margin: 0 auto;
+  max-width: 26rem;
+}
+
+.formulario label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.formulario input,
+.formulario select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  font: inherit;
+  color: inherit;
+  background: var(--color-background);
+}
+
+.formulario--en-linea {
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  align-items: end;
+  max-width: none;
+  margin-bottom: 1.5rem;
+}
+
+.formulario .casilla {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
+}
+
+.boton,
+.formulario button {
+  padding: 0.55rem 0.9rem;
+  border: none;
+  border-radius: 0.4rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: #fff;
+  background: var(--color-accent);
+}
+
+.boton--secundario {
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid var(--color-border);
+}
+
+.aviso {
+  margin: 0;
+  font-size: 0.85rem;
+  min-height: 1.2rem;
+}
+
+.aviso--error {
+  color: var(--color-fail);
+}
+
+/* --- Aplicación --- */
+
+.cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.marca {
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.sesion {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.pestanas {
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 1.25rem;
+}
+
+.pestana {
+  padding: 0.5rem 0.9rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pestana.activa {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.seccion-titulo {
+  margin: 0 0 1rem;
+}
+
+.tabla {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.tabla th,
+.tabla td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.acciones {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.panel {
+  margin-top: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.6rem;
+  background: var(--color-surface);
+  text-align: left;
+}
+
+.lista-permisos {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.lista-permisos li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
 }

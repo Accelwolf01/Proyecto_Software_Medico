@@ -134,6 +134,7 @@ func (s *server) routes() {
 	s.mux.HandleFunc("PATCH /api/users/{id}", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleUpdateUser))
 	s.mux.HandleFunc("POST /api/users/{id}/disable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleDisableUser))
 	s.mux.HandleFunc("POST /api/users/{id}/enable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleEnableUser))
+	s.mux.HandleFunc("GET /api/users/{id}/overrides", s.authGuard(accessPermission, permissions.PermManage, s.handleListOverrides))
 	s.mux.HandleFunc("PUT /api/users/{id}/overrides", s.authGuard(accessPermission, permissions.PermManage, s.handleSetOverride))
 	s.mux.HandleFunc("DELETE /api/users/{id}/overrides/{permission}", s.authGuard(accessPermission, permissions.PermManage, s.handleDeleteOverride))
 }

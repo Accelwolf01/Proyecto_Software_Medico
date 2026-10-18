@@ -259,6 +259,28 @@ type overrideRequest struct {
 	Reason     string `json:"reason"`
 }
 
+// handleListOverrides devuelve las excepciones vigentes de un usuario.
+func (s *server) handleListOverrides(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	overrides, err := s.opts.Perms.OverridesForUser(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(overrides))
+	for _, override := range overrides {
+		items = append(items, map[string]any{
+			"permission": override.Permission,
+			"effect":     string(override.Effect),
+			"reason":     override.Reason,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"overrides": items})
+}
+
 // handleSetOverride concede o deniega un permiso a un usuario.
 func (s *server) handleSetOverride(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
