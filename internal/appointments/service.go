@@ -90,12 +90,17 @@ const (
 
 // Appointment es una cita de la agenda.
 type Appointment struct {
-	ID              int64
-	PatientID       int64
-	ProfessionalID  int64
-	StartsAt        time.Time
-	EndsAt          time.Time
-	DurationMinutes int
+	ID             int64
+	PatientID      int64
+	ProfessionalID int64
+	// PatientName y ProfessionalName se resuelven al leer la cita, para que la
+	// agenda se pueda mostrar sin exigir permiso de padrón ni de usuarios. Son de
+	// solo lectura: se ignoran al crear.
+	PatientName      string
+	ProfessionalName string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	DurationMinutes  int
 	// Status es la caché del último evento. La historia vive en appointment_events.
 	Status Status
 	Notes  string
@@ -167,8 +172,16 @@ func NewService(db *sql.DB, auditor permissions.Auditor) *Service {
 	return &Service{db: db, auditor: auditor, now: func() time.Time { return time.Now().UTC() }}
 }
 
-const appointmentColumns = `id, patient_id, professional_id, starts_at, ends_at, duration_minutes, status,
-	notes, specialty_code, linked_record_id, created_by, created_at, updated_at`
+const appointmentColumns = `a.id, a.patient_id, a.professional_id, a.starts_at, a.ends_at,
+	a.duration_minutes, a.status, a.notes, a.specialty_code, a.linked_record_id,
+	a.created_by, a.created_at, a.updated_at, p.full_name, u.full_name`
+
+// appointmentFrom une el paciente y el profesional para que la agenda muestre
+// nombres, no identificadores. No filtra: las claves foráneas garantizan ambas
+// filas, y una cita sin nombre visible no debe desaparecer de la agenda.
+const appointmentFrom = ` FROM appointments a
+	JOIN patients p ON p.id = a.patient_id
+	JOIN users u ON u.id = a.professional_id`
 
 const eventColumns = `id, appointment_id, kind, actor_id, occurred_at, reason_code, reason_text,
 	previous_starts_at, new_starts_at, previous_ends_at, new_ends_at, linked_record_id`
@@ -234,7 +247,9 @@ func (s *Service) Create(ctx context.Context, actorID int64, in CreateInput) (Ap
 	if err := tx.Commit(); err != nil {
 		return Appointment{}, fmt.Errorf("confirmar el alta de la cita: %w", err)
 	}
-	return appt, nil
+	// Se relee para devolver la cita con los nombres resueltos, igual que la
+	// agenda: el alta y la consulta no deben describir la misma cita distinto.
+	return s.Get(ctx, id)
 }
 
 // Get devuelve una cita por su identificador.
@@ -249,9 +264,10 @@ func (s *Service) Get(ctx context.Context, id int64) (Appointment, error) {
 		updatedAt string
 	)
 	err := s.db.QueryRowContext(ctx,
-		"SELECT "+appointmentColumns+" FROM appointments WHERE id = ?", id).
+		"SELECT "+appointmentColumns+appointmentFrom+" WHERE a.id = ?", id).
 		Scan(&appt.ID, &appt.PatientID, &appt.ProfessionalID, &starts, &ends, &appt.DurationMinutes, &status,
-			&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt)
+			&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt,
+			&appt.PatientName, &appt.ProfessionalName)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Appointment{}, ErrAppointmentNotFound
@@ -304,14 +320,14 @@ func (s *Service) Agenda(ctx context.Context, from, to time.Time, professionalID
 		return nil, fmt.Errorf("%w: el hasta de la agenda debe ser posterior al desde", ErrInvalidAppointment)
 	}
 
-	query := "SELECT " + appointmentColumns + ` FROM appointments
-		WHERE starts_at < ? AND ends_at > ?`
+	query := "SELECT " + appointmentColumns + appointmentFrom + `
+		WHERE a.starts_at < ? AND a.ends_at > ?`
 	args := []any{instant(to), instant(from)}
 	if professionalID > 0 {
-		query += " AND professional_id = ?"
+		query += " AND a.professional_id = ?"
 		args = append(args, professionalID)
 	}
-	query += " ORDER BY starts_at, id"
+	query += " ORDER BY a.starts_at, a.id"
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -521,6 +537,11 @@ func (s *Service) LinkEncounter(ctx context.Context, actorID, appointmentID, rec
 // Reasons devuelve los motivos activos de un tipo, en el orden de la lista
 // cerrada. El tipo es "cancel", "no_show" o "reschedule".
 func (s *Service) Reasons(ctx context.Context, kind string) ([]Reason, error) {
+	switch kind {
+	case "cancel", "no_show", "reschedule":
+	default:
+		return nil, fmt.Errorf("%w: el tipo de motivo %q no existe", ErrInvalidReason, kind)
+	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT code, label, kind, position FROM appointment_reasons
 		 WHERE kind = ? AND active = 1 ORDER BY position, code`, kind)
@@ -757,7 +778,8 @@ func scanAppointment(row interface{ Scan(dest ...any) error }) (Appointment, err
 		updatedAt string
 	)
 	if err := row.Scan(&appt.ID, &appt.PatientID, &appt.ProfessionalID, &starts, &ends, &appt.DurationMinutes, &status,
-		&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt); err != nil {
+		&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt,
+		&appt.PatientName, &appt.ProfessionalName); err != nil {
 		return Appointment{}, fmt.Errorf("leer una cita: %w", err)
 	}
 	appt.Status = Status(status)

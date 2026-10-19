@@ -126,6 +126,14 @@ func TestCreateAppointmentRecordsCreatedEvent(t *testing.T) {
 	if !appt.CreatedAt.Equal(fixedNow) {
 		t.Errorf("created_at = %v, se esperaba el sello del servidor %v", appt.CreatedAt, fixedNow)
 	}
+	// La cita vuelve con los nombres resueltos, para que la agenda se pueda
+	// mostrar sin exigir permisos de padrón ni de usuarios.
+	if appt.PatientName != "Paciente Uno" {
+		t.Errorf("patient_name = %q, se esperaba el nombre del paciente", appt.PatientName)
+	}
+	if appt.ProfessionalName != "Profesional ana" {
+		t.Errorf("professional_name = %q, se esperaba el nombre del profesional", appt.ProfessionalName)
+	}
 
 	events, err := svc.Events(ctx, appt.ID)
 	if err != nil {
