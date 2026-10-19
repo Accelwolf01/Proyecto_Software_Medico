@@ -876,11 +876,144 @@
             acciones.appendChild(boton("Autorizaciones", "boton boton--secundario", function () { panelAutorizaciones(paciente); }));
           }
           panel.appendChild(acciones);
+
+          if (puede("patients.read")) {
+            panel.appendChild(bloqueCorreccionAdministrativa(paciente, campos));
+          }
         }
 
         panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
         panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
+  }
+
+  // --- Rectificación administrativa a solicitud del titular -------------
+
+  // CAMPOS_ADMINISTRATIVOS son las nueve columnas administrativas de la ficha,
+  // con su rótulo en español. Espeja el rótulo que el servidor guarda en cada
+  // detalle de corrección. Un campo configurable se dirige con el prefijo
+  // "field:" delante de la clave.
+  var CAMPOS_ADMINISTRATIVOS = [
+    { clave: "full_name", etiqueta: "Nombre completo" },
+    { clave: "document_type", etiqueta: "Tipo de documento" },
+    { clave: "document_number", etiqueta: "Número de documento" },
+    { clave: "birth_date", etiqueta: "Fecha de nacimiento" },
+    { clave: "phone", etiqueta: "Teléfono" },
+    { clave: "address", etiqueta: "Dirección" },
+    { clave: "email", etiqueta: "Correo electrónico" },
+    { clave: "emergency_contact_name", etiqueta: "Nombre del contacto de emergencia" },
+    { clave: "emergency_contact_phone", etiqueta: "Teléfono del contacto de emergencia" }
+  ];
+
+  // bloqueCorreccionAdministrativa muestra el historial de rectificaciones hechas
+  // a solicitud del titular y, si la cuenta puede registrarlas, el formulario para
+  // hacerlo. Corrige la ficha administrativa: nunca toca la historia clínica.
+  function bloqueCorreccionAdministrativa(paciente, campos) {
+    var seccion = texto("section", undefined, "rectificacion");
+    seccion.appendChild(texto("h4", "Rectificación a solicitud del titular"));
+    seccion.appendChild(texto("p", "Corrige los datos administrativos de la ficha cuando el titular lo pide. No modifica la historia clínica ni los actos ya documentados.", "subtitulo"));
+
+    var historial = texto("div", undefined, "rectificacion-historial");
+    seccion.appendChild(historial);
+    cargarCorreccionesAdministrativas(paciente.id, historial);
+
+    var form = formCorreccionAdministrativa(paciente, campos);
+    if (form) { seccion.appendChild(form); }
+    return seccion;
+  }
+
+  // cargarCorreccionesAdministrativas pinta el historial de la más reciente a la
+  // más antigua, con quién la pidió, el motivo, la fecha y cada dato cambiado.
+  function cargarCorreccionesAdministrativas(patientId, contenedor) {
+    limpiarNodo(contenedor);
+    pedir("GET", "/api/patients/" + patientId + "/administrative-corrections").then(function (r) {
+      if (!r.ok) {
+        contenedor.appendChild(texto("p", r.datos.error || "No se pudo leer el historial de rectificaciones.", "aviso aviso--error"));
+        return;
+      }
+      var correcciones = r.datos.corrections || [];
+      if (correcciones.length === 0) {
+        contenedor.appendChild(texto("p", "Todavía no hay rectificaciones registradas.", "subtitulo"));
+        return;
+      }
+      correcciones.forEach(function (correccion) {
+        contenedor.appendChild(pintarCorreccionAdministrativa(correccion));
+      });
+    });
+  }
+
+  function pintarCorreccionAdministrativa(correccion) {
+    var item = texto("div", undefined, "correccion");
+    item.appendChild(texto("p", "Solicitó: " + (correccion.requested_by || "—") + " · " + fecha(correccion.created_at), "correccion__cabecera"));
+    item.appendChild(texto("p", "Motivo: " + (correccion.reason || "—")));
+    var cambios = texto("ul", undefined, "correccion__cambios");
+    (correccion.changes || []).forEach(function (cambio) {
+      cambios.appendChild(texto("li", (cambio.field_label || cambio.field_key) + ": " + valorDato(cambio.before) + " → " + valorDato(cambio.after)));
+    });
+    item.appendChild(cambios);
+    return item;
+  }
+
+  // valorDato muestra un dato vacío como raya para que el antes/después se lea
+  // aunque uno de los dos extremos no tuviera valor.
+  function valorDato(valor) {
+    return (valor === undefined || valor === null || valor === "") ? "—" : valor;
+  }
+
+  // formCorreccionAdministrativa arma el formulario para registrar una
+  // rectificación. Solo se ofrece a quien tiene la capacidad de hacerlo; la
+  // decisión real la toma el servidor.
+  function formCorreccionAdministrativa(paciente, campos) {
+    if (!puede("patients.administrative_correction")) { return null; }
+
+    var form = texto("form", undefined, "formulario formulario--correccion");
+    form.innerHTML =
+      '<label>Quién lo solicita <input name="requested_by" placeholder="titular, representante…" required></label>' +
+      '<label>Motivo <input name="reason" required></label>' +
+      '<label>Dato a corregir <select name="field" required></select></label>' +
+      '<label>Valor nuevo <input name="value" required></label>';
+
+    var select = form.querySelector('select[name="field"]');
+    select.appendChild(new Option("Elija un dato", ""));
+    CAMPOS_ADMINISTRATIVOS.forEach(function (campo) {
+      select.appendChild(new Option(campo.etiqueta, campo.clave));
+    });
+    (campos || []).forEach(function (campo) {
+      select.appendChild(new Option(campo.label, "field:" + campo.key));
+    });
+
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    form.appendChild(botonEnviar("Registrar rectificación", "boton"));
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      var datos = leer(form);
+      if (!datos.field) { error.textContent = "Elija el dato a corregir."; return; }
+      var cambios = {};
+      cambios[datos.field] = datos.value;
+      pedir("POST", "/api/patients/" + paciente.id + "/administrative-corrections", {
+        requested_by: datos.requested_by,
+        reason: datos.reason,
+        changes: cambios
+      }).then(function (r) {
+        if (r.ok) {
+          fichaPaciente(paciente.id);
+          cargarLista("");
+          return;
+        }
+        // Un dato que ya tiene ese valor no deja nada que registrar: se explica
+        // en claro en lugar de mostrar el error crudo del servidor.
+        if (r.estado === 409 && /ya tiene ese valor/i.test(r.datos.error || "")) {
+          error.textContent = "El dato ya tiene ese valor: no hay nada que corregir.";
+          return;
+        }
+        error.textContent = r.datos.error || "No se pudo registrar la rectificación.";
+      });
+    });
+    return form;
   }
 
   // --- Historia clínica -------------------------------------------------
