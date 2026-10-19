@@ -100,6 +100,15 @@ func run(ctx context.Context) error {
 	patientSvc := patients.NewService(db, fieldSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
 
+	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
+	// verifican el encadenamiento de la bitácora y el de los registros clínicos
+	// firmados. No se aborta a propósito: un consultorio no puede quedar
+	// inutilizable por una edición hecha por fuera; la detección se registra en el
+	// log y queda consultable en /api/audit/verify. A la escala de la v1 revisar
+	// toda la cadena es barato; con años de bitácora hará falta un punto de control
+	// incremental.
+	verifyIntegrity(ctx, reader, clinicalSvc)
+
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: server.New(server.Options{
@@ -148,4 +157,22 @@ func defaultDataDir() string {
 		return "data"
 	}
 	return filepath.Join(filepath.Dir(exe), "data")
+}
+
+// verifyIntegrity comprueba las cadenas de hashes y deja constancia en el log.
+// No devuelve error a propósito: que una edición hecha por fuera haya alterado
+// un registro no debe impedir arrancar; el consultorio tiene que poder seguir
+// trabajando y la advertencia queda visible en el log y en /api/audit/verify.
+func verifyIntegrity(ctx context.Context, reader *audit.Reader, clinicalSvc *clinical.Service) {
+	if err := reader.VerifyChain(ctx); err != nil {
+		log.Printf("ADVERTENCIA DE INTEGRIDAD: la bitácora no supera la verificación: %v", err)
+	} else {
+		log.Printf("integridad: encadenamiento de la bitácora verificado")
+	}
+	checked, err := clinicalSvc.VerifyAllIntegrity(ctx)
+	if err != nil {
+		log.Printf("ADVERTENCIA DE INTEGRIDAD: un registro clínico firmado fue alterado: %v", err)
+	} else {
+		log.Printf("integridad: %d registros clínicos firmados verificados", checked)
+	}
 }
