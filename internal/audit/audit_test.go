@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -248,5 +250,57 @@ func TestVerifyChainAllowsEmptyLog(t *testing.T) {
 	db := newAuditDB(t)
 	if err := NewReader(db).VerifyChain(context.Background()); err != nil {
 		t.Errorf("VerifyChain sobre una bitácora vacía devolvió: %v", err)
+	}
+}
+
+// TestConcurrentRecordsKeepTheChainLinear impide que dos escrituras simultáneas
+// lean la misma huella anterior y bifurquen la cadena. Con una sola conexión,
+// leer el último evento e insertar el siguiente no son atómicos por sí solos:
+// entre las dos sentencias otra goroutine puede leer el mismo último evento.
+// Una bifurcación no es una edición externa, pero VerifyChain no puede
+// distinguirlas y denunciaría una manipulación inexistente.
+func TestConcurrentRecordsKeepTheChainLinear(t *testing.T) {
+	db := newAuditDB(t)
+	w := NewWriter(db)
+	ctx := context.Background()
+
+	const writers, perWriter = 8, 4
+	var wg sync.WaitGroup
+	errs := make(chan error, writers*perWriter)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for j := 0; j < perWriter; j++ {
+				if err := w.Record(ctx, Entry{
+					Action:     "test.concurrent",
+					EntityType: "test",
+					EntityID:   fmt.Sprintf("%d-%d", n, j),
+				}); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("Record() en paralelo devolvió error: %v", err)
+	}
+
+	// Una cadena lineal usa cada huella anterior una sola vez. La primera fila
+	// tiene la huella vacía, y solo ella.
+	var forks int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM (
+		SELECT COALESCE(prev_hash, '') AS p FROM audit_log GROUP BY p HAVING COUNT(*) > 1
+	)`).Scan(&forks); err != nil {
+		t.Fatalf("no se pudo contar las bifurcaciones: %v", err)
+	}
+	if forks != 0 {
+		t.Fatalf("la bitácora se bifurcó en %d puntos", forks)
+	}
+	if err := NewReader(db).VerifyChain(ctx); err != nil {
+		t.Fatalf("VerifyChain() rechazó una bitácora escrita en paralelo: %v", err)
 	}
 }

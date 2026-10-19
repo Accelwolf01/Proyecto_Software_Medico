@@ -64,9 +64,27 @@ const insertSQL = `INSERT INTO audit_log
 	(occurred_at, actor_id, action, entity_type, entity_id, before_hash, after_hash, details, prev_hash, entry_hash)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-// Record inserta un evento usando la conexión del escritor.
+// Record inserta un evento en una transacción propia.
+//
+// La transacción no es decorativa: leer el último evento e insertar el nuevo son
+// dos sentencias, y con una sola conexión otra goroutine puede leer la misma
+// huella anterior entre ambas, bifurcando la cadena. Al sostener la conexión
+// desde la lectura hasta el commit, las inserciones sueltas —inicio y cierre de
+// sesión, rechazos, lecturas— se serializan y la cadena queda lineal.
 func (w *Writer) Record(ctx context.Context, e Entry) error {
-	return w.record(ctx, w.db, e)
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("iniciar la transacción de auditoría: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := w.record(ctx, tx, e); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("confirmar el evento de auditoría: %w", err)
+	}
+	return nil
 }
 
 // RecordTx inserta un evento dentro de una transacción, de modo que el cambio y
