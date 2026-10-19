@@ -21,6 +21,11 @@ import (
 	"time"
 )
 
+// ErrChainBroken indica que la bitácora de auditoría fue alterada por fuera de
+// la aplicación: una fila no coincide con su propia huella o rompe el enlace con
+// la anterior.
+var ErrChainBroken = errors.New("la bitácora de auditoría fue alterada por fuera de la aplicación")
+
 // Entry es un evento de auditoría listo para persistir. ActorID igual a cero
 // significa que el evento no tiene un usuario asociado (por ejemplo, un intento
 // de inicio de sesión fallido). BeforeHash y AfterHash son huellas del estado
@@ -52,11 +57,12 @@ func NewWriter(db *sql.DB) *Writer {
 // dentro de una transacción junto con el cambio que la origina.
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 const insertSQL = `INSERT INTO audit_log
-	(occurred_at, actor_id, action, entity_type, entity_id, before_hash, after_hash, details)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	(occurred_at, actor_id, action, entity_type, entity_id, before_hash, after_hash, details, prev_hash, entry_hash)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // Record inserta un evento usando la conexión del escritor.
 func (w *Writer) Record(ctx context.Context, e Entry) error {
@@ -77,8 +83,19 @@ func (w *Writer) record(ctx context.Context, x execer, e Entry) error {
 		return errors.New("el evento de auditoría necesita un tipo de entidad")
 	}
 
+	at := w.now().UTC().Format(time.RFC3339Nano)
+
+	// Encadenamiento: se lee la huella del último evento y se sella este con la
+	// suya, que a su vez incluye la anterior. La lectura y la inserción van sobre
+	// el mismo x (base o transacción) para que el enlace sea coherente con el alta.
+	prevHash, err := lastEntryHash(ctx, x)
+	if err != nil {
+		return err
+	}
+	entryHash := chainHash(at, e.ActorID, e.Action, e.EntityType, e.EntityID, e.BeforeHash, e.AfterHash, e.Details, prevHash)
+
 	if _, err := x.ExecContext(ctx, insertSQL,
-		w.now().UTC().Format(time.RFC3339Nano),
+		at,
 		nullableInt(e.ActorID),
 		e.Action,
 		e.EntityType,
@@ -86,10 +103,38 @@ func (w *Writer) record(ctx context.Context, x execer, e Entry) error {
 		nullableString(e.BeforeHash),
 		nullableString(e.AfterHash),
 		nullableString(e.Details),
+		nullableString(prevHash),
+		nullableString(entryHash),
 	); err != nil {
 		return fmt.Errorf("insertar el evento de auditoría %q: %w", e.Action, err)
 	}
 	return nil
+}
+
+// lastEntryHash devuelve la huella del último evento encadenado, o "" si la
+// bitácora todavía no tiene ninguno.
+func lastEntryHash(ctx context.Context, x execer) (string, error) {
+	var h string
+	err := x.QueryRowContext(ctx, "SELECT COALESCE(entry_hash, '') FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&h)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", fmt.Errorf("leer la huella del último evento de auditoría: %w", err)
+	}
+	return h, nil
+}
+
+// chainHash calcula la huella encadenada (hex SHA-256) de un evento: su contenido
+// canónico más la huella del evento anterior. Usa los mismos valores normalizados
+// que se persisten (los vacíos como cadena vacía) para que la verificación
+// posterior coincida exactamente.
+func chainHash(occurredAt string, actorID int64, action, entityType, entityID, beforeHash, afterHash, details, prevHash string) string {
+	canonical := fmt.Sprintf(
+		"occurred_at=%s|actor_id=%d|action=%s|entity_type=%s|entity_id=%s|before_hash=%s|after_hash=%s|details=%s|prev_hash=%s",
+		occurredAt, actorID, action, entityType, entityID, beforeHash, afterHash, details, prevHash)
+	sum := sha256.Sum256([]byte(canonical))
+	return hex.EncodeToString(sum[:])
 }
 
 // HashState devuelve la huella de un estado serializable. Se usa para registrar

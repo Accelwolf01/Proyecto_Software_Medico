@@ -143,6 +143,47 @@ func (r *Reader) ByActor(ctx context.Context, actorID int64, limit int) ([]Recor
 	return r.List(ctx, Filter{ActorID: actorID, Limit: limit})
 }
 
+// VerifyChain recorre la bitácora en orden de inserción y comprueba que el
+// encadenamiento por hash esté intacto: cada fila debe llevar la huella de su
+// propio contenido y enlazar (prev_hash) con la huella de la fila anterior.
+// Devuelve ErrChainBroken en la primera fila alterada. Una bitácora vacía no
+// falla: sin filas no hay cadena que romper.
+func (r *Reader) VerifyChain(ctx context.Context) error {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, occurred_at, COALESCE(actor_id, 0),
+		action, entity_type, COALESCE(entity_id, ''), COALESCE(before_hash, ''),
+		COALESCE(after_hash, ''), COALESCE(details, ''), COALESCE(prev_hash, ''),
+		COALESCE(entry_hash, '') FROM audit_log ORDER BY id ASC`)
+	if err != nil {
+		return fmt.Errorf("leer la bitácora para verificar la cadena: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	prev := ""
+	for rows.Next() {
+		var (
+			id                             int64
+			actorID                        int64
+			occurredAt, action, entityType string
+			entityID, beforeHash           string
+			afterHash, details             string
+			prevHash, entryHash            string
+		)
+		if err := rows.Scan(&id, &occurredAt, &actorID, &action, &entityType,
+			&entityID, &beforeHash, &afterHash, &details, &prevHash, &entryHash); err != nil {
+			return fmt.Errorf("leer un evento de la bitácora: %w", err)
+		}
+		if prevHash != prev {
+			return fmt.Errorf("%w: la fila %d enlaza con una huella distinta de la anterior", ErrChainBroken, id)
+		}
+		want := chainHash(occurredAt, actorID, action, entityType, entityID, beforeHash, afterHash, details, prevHash)
+		if !strings.EqualFold(want, entryHash) {
+			return fmt.Errorf("%w: la huella de la fila %d no coincide", ErrChainBroken, id)
+		}
+		prev = entryHash
+	}
+	return rows.Err()
+}
+
 // RecordRead registra una lectura de datos. La acción se deriva del tipo de
 // entidad ("patient.read", "clinical_record.read") para que el historial de
 // accesos se consulte siempre igual. Es el mecanismo que la fase clínica usará

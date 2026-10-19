@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -155,5 +156,97 @@ func TestUpdateAndDeleteAreRejected(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("filas en la bitácora = %d, se esperaba 1", count)
+	}
+}
+
+// TestRecordChainsEntryHashes: cada evento se sella con su propia huella y enlaza
+// con la del evento anterior; VerifyChain recorre la cadena intacta sin fallar.
+func TestRecordChainsEntryHashes(t *testing.T) {
+	db := newAuditDB(t)
+	w, _ := fixedWriter(t, db)
+	ctx := context.Background()
+
+	entries := []Entry{
+		{Action: "user.create", EntityType: "user", EntityID: "1"},
+		{Action: "user.update", EntityType: "user", EntityID: "1"},
+		{Action: "session.login", EntityType: "user", EntityID: "1"},
+	}
+	for _, e := range entries {
+		if err := w.Record(ctx, e); err != nil {
+			t.Fatalf("Record(%q) devolvió error: %v", e.Action, err)
+		}
+	}
+
+	rows, err := db.QueryContext(ctx, "SELECT id, COALESCE(prev_hash, ''), COALESCE(entry_hash, '') FROM audit_log ORDER BY id ASC")
+	if err != nil {
+		t.Fatalf("no se pudo leer la bitácora: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	prev := ""
+	count := 0
+	for rows.Next() {
+		var id int64
+		var storedPrev, storedHash string
+		if err := rows.Scan(&id, &storedPrev, &storedHash); err != nil {
+			t.Fatalf("leer una fila de la bitácora: %v", err)
+		}
+		if storedHash == "" {
+			t.Errorf("la fila %d no tiene huella encadenada", id)
+		}
+		if storedPrev != prev {
+			t.Errorf("la fila %d enlaza con %q, se esperaba %q", id, storedPrev, prev)
+		}
+		prev = storedHash
+		count++
+	}
+	if count != len(entries) {
+		t.Fatalf("filas = %d, se esperaban %d", count, len(entries))
+	}
+
+	if err := NewReader(db).VerifyChain(ctx); err != nil {
+		t.Errorf("VerifyChain falló sobre una cadena intacta: %v", err)
+	}
+}
+
+// TestVerifyChainDetectsOutOfAppEdit: editar una fila por fuera de la aplicación
+// (sorteando el disparador de inmutabilidad) cambia el contenido sin re-sellar la
+// huella, y VerifyChain lo detecta.
+func TestVerifyChainDetectsOutOfAppEdit(t *testing.T) {
+	db := newAuditDB(t)
+	w, _ := fixedWriter(t, db)
+	ctx := context.Background()
+
+	if err := w.Record(ctx, Entry{Action: "user.create", EntityType: "user"}); err != nil {
+		t.Fatalf("Record() devolvió error: %v", err)
+	}
+	if err := w.Record(ctx, Entry{Action: "user.update", EntityType: "user"}); err != nil {
+		t.Fatalf("Record() devolvió error: %v", err)
+	}
+
+	r := NewReader(db)
+	if err := r.VerifyChain(ctx); err != nil {
+		t.Fatalf("la cadena recién escrita no debería fallar: %v", err)
+	}
+
+	// Edición por fuera de la aplicación: se quita el disparador y se altera el
+	// contenido de la primera fila sin re-sellar su huella.
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER audit_log_no_update"); err != nil {
+		t.Fatalf("no se pudo quitar el disparador: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE audit_log SET action = 'alterado' WHERE id = 1"); err != nil {
+		t.Fatalf("alterar la bitácora: %v", err)
+	}
+
+	if err := r.VerifyChain(ctx); !errors.Is(err, ErrChainBroken) {
+		t.Errorf("err = %v, se esperaba ErrChainBroken", err)
+	}
+}
+
+// TestVerifyChainAllowsEmptyLog: una bitácora sin filas no rompe la verificación.
+func TestVerifyChainAllowsEmptyLog(t *testing.T) {
+	db := newAuditDB(t)
+	if err := NewReader(db).VerifyChain(context.Background()); err != nil {
+		t.Errorf("VerifyChain sobre una bitácora vacía devolvió: %v", err)
 	}
 }
