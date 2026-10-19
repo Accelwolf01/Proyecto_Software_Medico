@@ -186,6 +186,7 @@ func (s *server) routes() {
 	// Auditoría. Leer la bitácora y exportarla son capacidades distintas: quien
 	// revisa no necesariamente puede sacar los datos del sistema.
 	s.mux.HandleFunc("GET /api/audit", s.authGuard(accessPermission, permissions.PermAuditRead, s.handleAuditList))
+	s.mux.HandleFunc("GET /api/audit/verify", s.authGuard(accessPermission, permissions.PermAuditRead, s.handleAuditVerify))
 	s.mux.HandleFunc("GET /api/audit/export", s.authGuard(accessPermission, permissions.PermDataExport, s.handleAuditExport))
 	s.mux.HandleFunc("GET /api/clinical/records/{patient}/access", s.authGuard(accessPermission, permissions.PermAuditPatientAccess, s.handlePatientAccess))
 
