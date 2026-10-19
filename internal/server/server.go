@@ -220,6 +220,12 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRecordThirdPartyAuthorization))
 	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRevokeThirdPartyAuthorization))
 
+	// Correcciones administrativas a solicitud del titular (Ley 1581, art. 24.3):
+	// leer el historial exige patients.read; registrar la corrección, su propia
+	// capacidad. Corrige la ficha, nunca el acto clínico.
+	mux.HandleFunc("GET /api/patients/{id}/administrative-corrections", s.authGuard(accessPermission, permPatientsRead, s.handleListAdministrativeCorrections))
+	mux.HandleFunc("POST /api/patients/{id}/administrative-corrections", s.authGuard(accessPermission, permPatientsAdministrativeCorrection, s.handleCorrectAdministrativeData))
+
 	// Alergias y antecedentes: contenido clínico del paciente. Leer exige el
 	// permiso clínico de lectura; registrar y resolver, el de escritura.
 	mux.HandleFunc("GET /api/patients/{id}/allergies", s.authGuard(accessPermission, permClinicalRead, s.handleListAllergies))
@@ -450,6 +456,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "ya existe un paciente con ese documento")
 	case errors.Is(err, patients.ErrInvalidPatient):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrInvalidCorrection):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrNoCorrection):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, patients.ErrAuthorizationNotFound):
 		writeError(w, http.StatusNotFound, "la autorización no existe")
 	case errors.Is(err, patients.ErrAlreadyRevoked):
