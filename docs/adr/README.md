@@ -34,3 +34,4 @@ un ADR nuevo que la sucede.
 | [0019](0019-presets-por-tipo.md) | Presets por tipo de consultorio |
 | [0020](0020-credenciales-de-persona-y-claves-de-maquina.md) | Credenciales de persona y claves de máquina |
 | [0021](0021-sin-cifrado-de-la-base-viva.md) | La base viva no se cifra en la v1 |
+| [0022](0022-correccion-administrativa.md) | La corrección administrativa no toca el acto clínico |
