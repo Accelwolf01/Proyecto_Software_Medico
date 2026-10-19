@@ -428,21 +428,57 @@ func (s *Service) VerifyIntegrity(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-
-	want := canonicalEntry(r)
-	sum := sha256.Sum256([]byte(want))
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), r.EntryHash) {
-		return fmt.Errorf("%w: la huella del contenido no coincide", ErrRecordTampered)
-	}
-
+	byID := map[int64]Record{}
 	if r.PrevHash != "" {
 		parent, err := s.Get(ctx, r.CorrectsRecordID)
 		if err != nil {
 			return fmt.Errorf("%w: el original ya no existe", ErrRecordTampered)
 		}
-		sum := sha256.Sum256([]byte(canonicalEntry(parent)))
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), r.PrevHash) {
-			return fmt.Errorf("%w: el enlace de la cadena no coincide", ErrRecordTampered)
+		byID[r.CorrectsRecordID] = parent
+	}
+	return verifySealed(r, byID)
+}
+
+// VerifyAllIntegrity recorre todos los registros clínicos sellados y comprueba
+// que ninguno haya sido alterado por fuera de la aplicación. Es la verificación
+// que corre al arrancar y la que sirve el endpoint de integridad. Devuelve
+// cuántos registros revisó y, en el primero que falle, ErrRecordTampered.
+func (s *Service) VerifyAllIntegrity(ctx context.Context) (int64, error) {
+	records, err := s.query(ctx, "SELECT "+recordColumns+
+		" FROM clinical_records WHERE entry_hash IS NOT NULL AND entry_hash <> '' ORDER BY chain_seq, id")
+	if err != nil {
+		return 0, err
+	}
+	byID := make(map[int64]Record, len(records))
+	for _, r := range records {
+		byID[r.ID] = r
+	}
+	var checked int64
+	for _, r := range records {
+		if err := verifySealed(r, byID); err != nil {
+			return checked, err
+		}
+		checked++
+	}
+	return checked, nil
+}
+
+// verifySealed comprueba la huella de un registro sellado y, si enlaza con un
+// original, que el enlace apunte a la huella de ese original. El mapa byID
+// resuelve los originales ya cargados para no volver a consultar la base.
+func verifySealed(r Record, byID map[int64]Record) error {
+	sum := sha256.Sum256([]byte(canonicalEntry(r)))
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), r.EntryHash) {
+		return fmt.Errorf("%w: la huella del contenido no coincide (registro %d)", ErrRecordTampered, r.ID)
+	}
+	if r.PrevHash != "" {
+		parent, ok := byID[r.CorrectsRecordID]
+		if !ok {
+			return fmt.Errorf("%w: el original del registro %d ya no existe", ErrRecordTampered, r.ID)
+		}
+		parentSum := sha256.Sum256([]byte(canonicalEntry(parent)))
+		if !strings.EqualFold(hex.EncodeToString(parentSum[:]), r.PrevHash) {
+			return fmt.Errorf("%w: el enlace de la cadena no coincide (registro %d)", ErrRecordTampered, r.ID)
 		}
 	}
 	return nil
