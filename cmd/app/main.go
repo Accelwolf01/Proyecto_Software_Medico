@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -41,6 +42,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	// El rescate del administrador es un subcomando, no una opción del servidor:
+	// tiene que poder ejecutarse con el servidor detenido y sin arrancar nada más.
+	if len(os.Args) > 1 && os.Args[1] == recoveryCommand {
+		if err := runRecovery(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("no se pudo rescatar al administrador: %v", err)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		log.Fatalf("no se pudo iniciar el servidor: %v", err)
 	}
@@ -49,6 +59,11 @@ func main() {
 func run(ctx context.Context) error {
 	dataDir := flag.String("data", defaultDataDir(), "directorio donde el servidor guarda la base de datos")
 	addr := flag.String("addr", "127.0.0.1:8080", "dirección de escucha (por defecto solo local)")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Uso: %s [opciones]\n       %s %s -data <carpeta> [-usuario <nombre>]\n\n",
+			os.Args[0], os.Args[0], recoveryCommand)
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	abs, err := filepath.Abs(*dataDir)
