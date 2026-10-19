@@ -29,6 +29,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -84,6 +85,8 @@ type Options struct {
 	Attachments *clinical.AttachmentService
 	// Appointments administra la agenda de citas.
 	Appointments *appointments.Service
+	// Documents administra los tipos de documento y sus plantillas.
+	Documents *documents.Service
 }
 
 // New construye el enrutador del servidor.
@@ -200,7 +203,26 @@ func (s *server) routes() {
 	s.registerPatients()
 	s.registerCatalog()
 	s.registerClinical()
+	s.registerDocuments()
 	s.registerAppointments()
+}
+
+// registerDocuments registra el catálogo de tipos y las plantillas versionadas.
+// Leer exige documents.read; administrar y publicar, documents.manage. Emitir
+// (documents.issue) llega con la emisión.
+func (s *server) registerDocuments() {
+	if s.opts.Documents == nil {
+		return
+	}
+	mux := s.mux
+	mux.HandleFunc("GET /api/document-types", s.authGuard(accessPermission, permDocumentsRead, s.handleListDocumentTypes))
+	mux.HandleFunc("POST /api/document-types", s.authGuard(accessPermission, permDocumentsManage, s.handleCreateDocumentType))
+	mux.HandleFunc("POST /api/document-types/{code}/enable", s.authGuard(accessPermission, permDocumentsManage, s.handleEnableDocumentType))
+	mux.HandleFunc("POST /api/document-types/{code}/disable", s.authGuard(accessPermission, permDocumentsManage, s.handleDisableDocumentType))
+
+	mux.HandleFunc("GET /api/document-templates", s.authGuard(accessPermission, permDocumentsRead, s.handleListDocumentTemplates))
+	mux.HandleFunc("GET /api/document-templates/{code}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetDocumentTemplate))
+	mux.HandleFunc("POST /api/document-templates/{code}/versions", s.authGuard(accessPermission, permDocumentsManage, s.handlePublishDocumentTemplate))
 }
 
 // registerPatients registra las rutas del padrón de pacientes y de las
@@ -531,6 +553,16 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, clinical.ErrNotDraft), errors.Is(err, clinical.ErrAlreadySigned), errors.Is(err, clinical.ErrOriginalNotSigned):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, documents.ErrTypeNotFound):
+		writeError(w, http.StatusNotFound, "el tipo de documento no existe")
+	case errors.Is(err, documents.ErrTypeCodeTaken):
+		writeError(w, http.StatusConflict, "ya existe un tipo de documento con ese código")
+	case errors.Is(err, documents.ErrInvalidType):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, documents.ErrTemplateNotFound):
+		writeError(w, http.StatusNotFound, "la plantilla del documento no existe")
+	case errors.Is(err, documents.ErrInvalidTemplate):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, appointments.ErrAppointmentNotFound):
 		writeError(w, http.StatusNotFound, "la cita no existe")
 	case errors.Is(err, appointments.ErrAppointmentConflict):

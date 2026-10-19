@@ -23,6 +23,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
@@ -118,6 +119,7 @@ func run(ctx context.Context) error {
 	templateSvc := clinical.NewTemplateService(db, writer)
 	attachmentSvc := clinical.NewAttachmentService(db, abs, writer)
 	appointmentSvc := appointments.NewService(db, writer)
+	documentSvc := documents.NewService(db, writer)
 
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
@@ -146,6 +148,7 @@ func run(ctx context.Context) error {
 			Templates:    templateSvc,
 			Attachments:  attachmentSvc,
 			Appointments: appointmentSvc,
+			Documents:    documentSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

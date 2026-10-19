@@ -9,6 +9,7 @@ const (
 	ModulePatients     = "patients"
 	ModuleCatalog      = "catalog"
 	ModuleClinical     = "clinical"
+	ModuleDocuments    = "documents"
 	ModuleAppointments = "appointments"
 	ModuleReports      = "reports"
 	ModuleAudit        = "audit"
@@ -60,6 +61,14 @@ const (
 	// firmado. Corregir es agregar, nunca editar.
 	PermClinicalCorrect = "clinical.records.correct"
 
+	// PermDocumentsRead permite ver los documentos emitidos y las plantillas.
+	PermDocumentsRead = "documents.read"
+	// PermDocumentsManage permite administrar los tipos de documento y publicar
+	// versiones de sus plantillas.
+	PermDocumentsManage = "documents.manage"
+	// PermDocumentsIssue permite emitir documentos a nombre del consultorio.
+	PermDocumentsIssue = "documents.issue"
+
 	// PermAppointmentsRead permite ver la agenda.
 	PermAppointmentsRead = "appointments.read"
 	// PermAppointmentsManage permite crear, mover y cancelar citas.
@@ -102,6 +111,10 @@ func ProductCapabilities() []Definition {
 		{Key: PermClinicalSign, Module: ModuleClinical, Description: "Firmar y cerrar una atención"},
 		{Key: PermClinicalCorrect, Module: ModuleClinical, Description: "Agregar una nota aclaratoria a un registro firmado"},
 
+		{Key: PermDocumentsRead, Module: ModuleDocuments, Description: "Ver los documentos emitidos y las plantillas"},
+		{Key: PermDocumentsManage, Module: ModuleDocuments, Description: "Administrar los tipos de documento y publicar plantillas"},
+		{Key: PermDocumentsIssue, Module: ModuleDocuments, Description: "Emitir documentos a nombre del consultorio"},
+
 		{Key: PermAppointmentsRead, Module: ModuleAppointments, Description: "Ver la agenda"},
 		{Key: PermAppointmentsManage, Module: ModuleAppointments, Description: "Crear, mover y cancelar citas"},
 
@@ -122,6 +135,7 @@ func ProductModules() []Module {
 		{Key: ModulePatients, Label: "Pacientes", NavPermission: PermPatientsRead},
 		{Key: ModuleCatalog, Label: "Parametrización", NavPermission: PermCatalogRead},
 		{Key: ModuleClinical, Label: "Historia clínica", NavPermission: PermClinicalRead},
+		{Key: ModuleDocuments, Label: "Documentos", NavPermission: PermDocumentsRead},
 		{Key: ModuleAppointments, Label: "Agenda", NavPermission: PermAppointmentsRead},
 		{Key: ModuleReports, Label: "Reportes", NavPermission: PermReportsRead},
 		{Key: ModuleAudit, Label: "Auditoría", NavPermission: PermAuditRead},
