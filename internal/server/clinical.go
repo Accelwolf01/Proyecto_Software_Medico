@@ -42,6 +42,12 @@ func (s *server) registerClinical() {
 	mux.HandleFunc("PUT /api/clinical/records/{id}", s.authGuard(accessPermission, permClinicalWrite, s.handleUpdateDraft))
 	mux.HandleFunc("POST /api/clinical/records/{id}/sign", s.authGuard(accessPermission, permClinicalSign, s.handleSignRecord))
 	mux.HandleFunc("POST /api/clinical/records/{id}/corrections", s.authGuard(accessPermission, permClinicalCorrect, s.handleCreateCorrection))
+
+	// Adjuntos de la atención: parte de la historia clínica. Listar y descargar
+	// exigen lectura clínica; subir, escritura clínica.
+	mux.HandleFunc("GET /api/clinical/records/{id}/attachments", s.authGuard(accessPermission, permClinicalRead, s.handleListAttachments))
+	mux.HandleFunc("POST /api/clinical/records/{id}/attachments", s.authGuard(accessPermission, permClinicalWrite, s.handleUploadAttachment))
+	mux.HandleFunc("GET /api/clinical/attachments/{id}", s.authGuard(accessPermission, permClinicalRead, s.handleDownloadAttachment))
 }
 
 func (s *server) handleCreateEncounter(w http.ResponseWriter, r *http.Request) {

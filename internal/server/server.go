@@ -79,6 +79,8 @@ type Options struct {
 	Clinical *clinical.Service
 	// Templates administra las plantillas de atención por especialidad.
 	Templates *clinical.TemplateService
+	// Attachments administra los adjuntos de la historia clínica.
+	Attachments *clinical.AttachmentService
 }
 
 // New construye el enrutador del servidor.
@@ -483,6 +485,16 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, clinical.ErrTemplateNotFound):
 		writeError(w, http.StatusNotFound, "la plantilla de la especialidad no existe")
 	case errors.Is(err, clinical.ErrInvalidTemplate):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, clinical.ErrAttachmentNotFound):
+		writeError(w, http.StatusNotFound, "el adjunto no existe")
+	case errors.Is(err, clinical.ErrUnknownRecord):
+		writeError(w, http.StatusNotFound, "el registro clínico no existe")
+	case errors.Is(err, clinical.ErrAttachmentTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "el adjunto supera el tamaño máximo permitido")
+	case errors.Is(err, clinical.ErrEmptyAttachment):
+		writeError(w, http.StatusUnprocessableEntity, "el adjunto está vacío")
+	case errors.Is(err, clinical.ErrInvalidAttachment):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, clinical.ErrNotDraft), errors.Is(err, clinical.ErrAlreadySigned), errors.Is(err, clinical.ErrOriginalNotSigned):
 		writeError(w, http.StatusConflict, err.Error())

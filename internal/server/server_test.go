@@ -139,6 +139,7 @@ func newAPI(t *testing.T) *harness {
 	patientsSvc := patients.NewService(db, fieldsSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
 	templateSvc := clinical.NewTemplateService(db, writer)
+	attachmentSvc := clinical.NewAttachmentService(db, t.TempDir(), writer)
 
 	h := server.New(server.Options{
 		DB:          server.DBPinger{DB: db},
@@ -154,6 +155,7 @@ func newAPI(t *testing.T) *harness {
 		Catalog:     catalogSvc,
 		Clinical:    clinicalSvc,
 		Templates:   templateSvc,
+		Attachments: attachmentSvc,
 	})
 	return &harness{handler: h, db: db, users: users}
 }
