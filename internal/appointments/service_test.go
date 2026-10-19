@@ -651,6 +651,29 @@ func TestConcurrentCreatesCannotDoubleBook(t *testing.T) {
 	}
 }
 
+// TestProfessionalsAreActiveAccounts verifica que la agenda ofrezca solo las
+// cuentas activas: una cuenta deshabilitada no puede recibir citas nuevas.
+func TestProfessionalsAreActiveAccounts(t *testing.T) {
+	ctx, db, svc := newService(t)
+	active := seedUser(t, ctx, db, "ana")
+	disabled := seedUser(t, ctx, db, "beto")
+	if _, err := db.ExecContext(ctx,
+		"UPDATE users SET disabled_at = ? WHERE id = ?", fixedNow.Format(time.RFC3339Nano), disabled); err != nil {
+		t.Fatalf("deshabilitar la cuenta: %v", err)
+	}
+
+	items, err := svc.Professionals(ctx)
+	if err != nil {
+		t.Fatalf("listar profesionales: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("profesionales = %d, se esperaba solo la cuenta activa: %+v", len(items), items)
+	}
+	if items[0].ID != active || items[0].FullName != "Profesional ana" {
+		t.Errorf("profesional = %+v, se esperaba la cuenta activa", items[0])
+	}
+}
+
 func TestAppointmentEventsAreAppendOnly(t *testing.T) {
 	ctx, db, svc := newService(t)
 	actor := seedUser(t, ctx, db, "ana")

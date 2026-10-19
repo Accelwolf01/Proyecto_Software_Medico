@@ -275,6 +275,7 @@ func (s *server) registerAppointments() {
 	mux := s.mux
 	mux.HandleFunc("GET /api/appointments", s.authGuard(accessPermission, permAppointmentsRead, s.handleAgenda))
 	mux.HandleFunc("GET /api/appointments/reasons", s.authGuard(accessPermission, permAppointmentsRead, s.handleAppointmentReasons))
+	mux.HandleFunc("GET /api/appointments/professionals", s.authGuard(accessPermission, permAppointmentsRead, s.handleAppointmentProfessionals))
 	mux.HandleFunc("GET /api/appointments/{id}", s.authGuard(accessPermission, permAppointmentsRead, s.handleGetAppointment))
 	mux.HandleFunc("POST /api/appointments", s.authGuard(accessPermission, permAppointmentsManage, s.handleCreateAppointment))
 	mux.HandleFunc("POST /api/appointments/{id}/reschedule", s.authGuard(accessPermission, permAppointmentsManage, s.handleRescheduleAppointment))

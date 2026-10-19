@@ -256,6 +256,25 @@ func (s *server) handleLinkAppointmentEncounter(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"appointment": appointmentJSON(appointment)})
 }
 
+// handleAppointmentProfessionals devuelve las cuentas activas que pueden recibir
+// citas, para el filtro y el alta sin exigir el permiso de usuarios.
+func (s *server) handleAppointmentProfessionals(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Appointments == nil {
+		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
+		return
+	}
+	items, err := s.opts.Appointments.Professionals(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, professional := range items {
+		out = append(out, map[string]any{"id": professional.ID, "full_name": professional.FullName})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"professionals": out})
+}
+
 // handleAppointmentReasons devuelve la lista cerrada de motivos de un tipo:
 // cancel, no_show o reschedule.
 func (s *server) handleAppointmentReasons(w http.ResponseWriter, r *http.Request) {

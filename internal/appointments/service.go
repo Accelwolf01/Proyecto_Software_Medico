@@ -131,6 +131,14 @@ type Event struct {
 	LinkedRecordID   int64
 }
 
+// Professional es una cuenta activa que puede recibir citas. La agenda solo
+// necesita el nombre para ofrecer el filtro y el alta, sin exigir el permiso de
+// administración de usuarios.
+type Professional struct {
+	ID       int64
+	FullName string
+}
+
 // Reason es un motivo de la lista cerrada, guardado en datos para que el dueño
 // del consultorio pueda contarlo y reportarlo.
 type Reason struct {
@@ -532,6 +540,28 @@ func (s *Service) LinkEncounter(ctx context.Context, actorID, appointmentID, rec
 		return Appointment{}, fmt.Errorf("confirmar el cierre de la cita: %w", err)
 	}
 	return completed, nil
+}
+
+// Professionals devuelve las cuentas activas que pueden recibir una cita. No
+// expone credenciales ni datos administrativos: solo el nombre que la agenda
+// necesita para elegir y filtrar.
+func (s *Service) Professionals(ctx context.Context) ([]Professional, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, full_name FROM users WHERE disabled_at IS NULL ORDER BY full_name, id")
+	if err != nil {
+		return nil, fmt.Errorf("consultar los profesionales de la agenda: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Professional
+	for rows.Next() {
+		var professional Professional
+		if err := rows.Scan(&professional.ID, &professional.FullName); err != nil {
+			return nil, fmt.Errorf("leer un profesional de la agenda: %w", err)
+		}
+		out = append(out, professional)
+	}
+	return out, rows.Err()
 }
 
 // Reasons devuelve los motivos activos de un tipo, en el orden de la lista

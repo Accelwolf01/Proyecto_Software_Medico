@@ -174,6 +174,14 @@ func TestAppointmentConflictsAndReasonsViaAPI(t *testing.T) {
 	if invalid := h.request(t, http.MethodGet, "/api/appointments/reasons?kind=inventado", "", admin); invalid.Code != http.StatusUnprocessableEntity {
 		t.Errorf("tipo de motivo inventado: código = %d, se esperaba %d", invalid.Code, http.StatusUnprocessableEntity)
 	}
+
+	professionals := h.request(t, http.MethodGet, "/api/appointments/professionals", "", admin)
+	if professionals.Code != http.StatusOK {
+		t.Fatalf("listar profesionales: código = %d (%s)", professionals.Code, professionals.Body.String())
+	}
+	if !contieneID(decodeMap(t, professionals)["professionals"], adminID) {
+		t.Errorf("la cuenta activa no aparece entre los profesionales: %s", professionals.Body.String())
+	}
 }
 
 // TestAppointmentArrivalAndEncounterLinkViaAPI cierra la cita contra la atención
