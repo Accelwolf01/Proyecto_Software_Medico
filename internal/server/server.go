@@ -87,6 +87,8 @@ type Options struct {
 	Appointments *appointments.Service
 	// Documents administra los tipos de documento y sus plantillas.
 	Documents *documents.Service
+	// Issuing emite documentos, los numera y guarda su PDF congelado.
+	Issuing *documents.IssuingService
 }
 
 // New construye el enrutador del servidor.
@@ -207,9 +209,9 @@ func (s *server) routes() {
 	s.registerAppointments()
 }
 
-// registerDocuments registra el catálogo de tipos y las plantillas versionadas.
-// Leer exige documents.read; administrar y publicar, documents.manage. Emitir
-// (documents.issue) llega con la emisión.
+// registerDocuments registra el catálogo de tipos, las plantillas versionadas y
+// la emisión. Leer exige documents.read; administrar y publicar,
+// documents.manage; emitir, documents.issue.
 func (s *server) registerDocuments() {
 	if s.opts.Documents == nil {
 		return
@@ -223,6 +225,14 @@ func (s *server) registerDocuments() {
 	mux.HandleFunc("GET /api/document-templates", s.authGuard(accessPermission, permDocumentsRead, s.handleListDocumentTemplates))
 	mux.HandleFunc("GET /api/document-templates/{code}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetDocumentTemplate))
 	mux.HandleFunc("POST /api/document-templates/{code}/versions", s.authGuard(accessPermission, permDocumentsManage, s.handlePublishDocumentTemplate))
+
+	if s.opts.Issuing == nil {
+		return
+	}
+	mux.HandleFunc("POST /api/documents", s.authGuard(accessPermission, permDocumentsIssue, s.handleIssueDocument))
+	mux.HandleFunc("GET /api/documents", s.authGuard(accessPermission, permDocumentsRead, s.handleListIssuedDocuments))
+	mux.HandleFunc("GET /api/documents/{id}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetIssuedDocument))
+	mux.HandleFunc("GET /api/documents/{id}/pdf", s.authGuard(accessPermission, permDocumentsRead, s.handleDownloadIssuedPDF))
 }
 
 // registerPatients registra las rutas del padrón de pacientes y de las
@@ -563,6 +573,18 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "la plantilla del documento no existe")
 	case errors.Is(err, documents.ErrInvalidTemplate):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, documents.ErrDocumentTypeDisabled):
+		writeError(w, http.StatusConflict, "el tipo de documento está desactivado")
+	case errors.Is(err, documents.ErrPatientNotFound):
+		writeError(w, http.StatusNotFound, "el paciente no existe")
+	case errors.Is(err, documents.ErrPatientRequired):
+		writeError(w, http.StatusUnprocessableEntity, "el tipo de documento exige un paciente")
+	case errors.Is(err, documents.ErrMissingValues), errors.Is(err, documents.ErrInvalidDocument):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, documents.ErrDocumentNotFound):
+		writeError(w, http.StatusNotFound, "el documento emitido no existe")
+	case errors.Is(err, documents.ErrDocumentFile):
+		writeError(w, http.StatusInternalServerError, "el archivo del documento no coincide con su huella")
 	case errors.Is(err, appointments.ErrAppointmentNotFound):
 		writeError(w, http.StatusNotFound, "la cita no existe")
 	case errors.Is(err, appointments.ErrAppointmentConflict):

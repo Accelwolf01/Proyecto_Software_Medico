@@ -1,0 +1,178 @@
+package server_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// issuePrescription deja lista una receta publicada y devuelve el paciente.
+func issueFixtures(t *testing.T, h *harness, cookie *http.Cookie) int64 {
+	t.Helper()
+	publish := h.request(t, http.MethodPost, "/api/document-templates/prescription/versions",
+		`{"title":"Receta médica","body":"Paciente: {{paciente}}\nDocumento: {{paciente_documento}}\n\nRp. {{medicamentos}}"}`, cookie)
+	if publish.Code != http.StatusCreated {
+		t.Fatalf("publicar plantilla: código = %d (%s)", publish.Code, publish.Body.String())
+	}
+
+	created := h.request(t, http.MethodPost, "/api/patients",
+		`{"full_name":"Juana Pérez","document_type":"CC","document_number":"10203040"}`, cookie)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("crear paciente: código = %d (%s)", created.Code, created.Body.String())
+	}
+	patient, _ := decodeMap(t, created)["patient"].(map[string]any)
+	id, _ := patient["id"].(float64)
+	if id <= 0 {
+		t.Fatalf("el paciente creado no trae identificador: %s", created.Body.String())
+	}
+	return int64(id)
+}
+
+// TestIssueDocumentViaAPI emite, lee y descarga un documento con el paciente
+// congelado en el momento de la emisión.
+func TestIssueDocumentViaAPI(t *testing.T) {
+	h := newAPI(t)
+	cookie, _ := h.setupSuperadmin(t)
+	patientID := issueFixtures(t, h, cookie)
+
+	rec := h.request(t, http.MethodPost, "/api/documents",
+		`{"type_code":"prescription","patient_id":`+itoa(patientID)+`,"values":{"medicamentos":"Amoxicilina 500 mg cada 8 h por 7 días"}}`, cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("emitir: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+	issued, _ := decodeMap(t, rec)["document"].(map[string]any)
+	if issued["number"] != "REC-000001" {
+		t.Errorf("número = %v, se esperaba REC-000001", issued["number"])
+	}
+	if issued["sequence"] != float64(1) {
+		t.Errorf("secuencia = %v, se esperaba 1", issued["sequence"])
+	}
+	if issued["patient_name"] != "Juana Pérez" || issued["patient_document"] != "CC 10203040" {
+		t.Errorf("el paciente no quedó congelado: %+v", issued)
+	}
+	body, _ := issued["body"].(string)
+	if !strings.Contains(body, "Juana Pérez") || !strings.Contains(body, "Amoxicilina") {
+		t.Errorf("el cuerpo no resolvió los marcadores: %q", body)
+	}
+	if strings.Contains(body, "{{") {
+		t.Errorf("quedaron marcadores sin resolver: %q", body)
+	}
+	hash, _ := issued["content_hash"].(string)
+	if len(hash) != 64 {
+		t.Errorf("huella de contenido inesperada: %q", hash)
+	}
+	if issued["template_version"] != float64(1) {
+		t.Errorf("versión de plantilla = %v, se esperaba 1", issued["template_version"])
+	}
+	if issued["issuer"] != "Admin" {
+		t.Errorf("emisor = %v, se esperaba Admin", issued["issuer"])
+	}
+	id, _ := issued["id"].(float64)
+
+	// La lista filtrada por paciente trae exactamente ese documento.
+	list := h.request(t, http.MethodGet, "/api/documents?patient_id="+itoa(patientID), "", cookie)
+	if list.Code != http.StatusOK {
+		t.Fatalf("listar: código = %d (%s)", list.Code, list.Body.String())
+	}
+	if count, _ := decodeMap(t, list)["count"].(float64); count != 1 {
+		t.Errorf("la lista trae %v documentos, se esperaba 1 (%s)", count, list.Body.String())
+	}
+
+	// Otra lista, sin filtro, también lo incluye.
+	all := h.request(t, http.MethodGet, "/api/documents", "", cookie)
+	if all.Code != http.StatusOK {
+		t.Fatalf("listar todo: código = %d (%s)", all.Code, all.Body.String())
+	}
+
+	one := h.request(t, http.MethodGet, "/api/documents/"+itoa(int64(id)), "", cookie)
+	if one.Code != http.StatusOK {
+		t.Fatalf("leer documento: código = %d (%s)", one.Code, one.Body.String())
+	}
+	got, _ := decodeMap(t, one)["document"].(map[string]any)
+	if got["number"] != "REC-000001" || got["body"] != body {
+		t.Errorf("el documento leído difiere del emitido: %+v", got)
+	}
+
+	pdf := h.request(t, http.MethodGet, "/api/documents/"+itoa(int64(id))+"/pdf", "", cookie)
+	if pdf.Code != http.StatusOK {
+		t.Fatalf("descargar PDF: código = %d (%s)", pdf.Code, pdf.Body.String())
+	}
+	if ct := pdf.Header().Get("Content-Type"); ct != "application/pdf" {
+		t.Errorf("Content-Type = %q, se esperaba application/pdf", ct)
+	}
+	if !strings.Contains(pdf.Header().Get("Content-Disposition"), "REC-000001.pdf") {
+		t.Errorf("Content-Disposition = %q", pdf.Header().Get("Content-Disposition"))
+	}
+	if !strings.HasPrefix(pdf.Body.String(), "%PDF-") {
+		t.Errorf("el archivo no empieza con %%PDF-: %q", pdf.Body.String()[:min(12, pdf.Body.Len())])
+	}
+}
+
+// TestIssueDocumentRejectsInvalidInput cubre los rechazos que no deben dejar
+// fila emitida.
+func TestIssueDocumentRejectsInvalidInput(t *testing.T) {
+	h := newAPI(t)
+	cookie, _ := h.setupSuperadmin(t)
+	patientID := issueFixtures(t, h, cookie)
+
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"paciente inexistente", `{"type_code":"prescription","patient_id":9999,"values":{"medicamentos":"x"}}`, http.StatusNotFound},
+		{"tipo inexistente", `{"type_code":"no_existe","patient_id":` + itoa(patientID) + `,"values":{}}`, http.StatusNotFound},
+		{"sin valores obligatorios", `{"type_code":"prescription","patient_id":` + itoa(patientID) + `}`, http.StatusUnprocessableEntity},
+		{"paciente ausente", `{"type_code":"prescription","values":{"medicamentos":"x"}}`, http.StatusUnprocessableEntity},
+	}
+	for _, tc := range cases {
+		rec := h.request(t, http.MethodPost, "/api/documents", tc.body, cookie)
+		if rec.Code != tc.want {
+			t.Errorf("%s: código = %d, se esperaba %d (%s)", tc.name, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+
+	// Un marcador mal escrito no se emite con el texto crudo: se rechaza.
+	malformed := h.request(t, http.MethodPost, "/api/document-templates/prescription/versions",
+		`{"title":"Receta médica","body":"Paciente: {{paciente.nombre}}"}`, cookie)
+	if malformed.Code != http.StatusCreated {
+		t.Fatalf("publicar plantilla con marcador inválido: código = %d (%s)", malformed.Code, malformed.Body.String())
+	}
+	bad := h.request(t, http.MethodPost, "/api/documents",
+		`{"type_code":"prescription","patient_id":`+itoa(patientID)+`}`, cookie)
+	if bad.Code != http.StatusUnprocessableEntity {
+		t.Errorf("marcador inválido: código = %d, se esperaba %d (%s)", bad.Code, http.StatusUnprocessableEntity, bad.Body.String())
+	}
+
+	// Nada de lo rechazado se guardó: la lista sigue vacía.
+	list := h.request(t, http.MethodGet, "/api/documents", "", cookie)
+	if count, _ := decodeMap(t, list)["count"].(float64); count != 0 {
+		t.Errorf("quedaron %v documentos tras los rechazos", count)
+	}
+}
+
+// TestIssueDocumentRequiresPermission comprueba que emitir exige
+// documents.issue y que leer exige documents.read.
+func TestIssueDocumentRequiresPermission(t *testing.T) {
+	h := newAPI(t)
+	adminCookie, _ := h.setupSuperadmin(t)
+	patientID := issueFixtures(t, h, adminCookie)
+
+	create := h.request(t, http.MethodPost, "/api/users",
+		`{"full_name":"Recepción","username":"recepcion","password":"Clave-Segura-3"}`, adminCookie)
+	if create.Code != http.StatusCreated {
+		t.Fatalf("crear usuario: código = %d (%s)", create.Code, create.Body.String())
+	}
+	userCookie := h.login(t, "recepcion", "Clave-Segura-3")
+
+	if rec := h.request(t, http.MethodPost, "/api/documents",
+		`{"type_code":"prescription","patient_id":`+itoa(patientID)+`,"values":{"medicamentos":"x"}}`, userCookie); rec.Code != http.StatusForbidden {
+		t.Errorf("emitir sin permiso: código = %d, se esperaba %d (%s)", rec.Code, http.StatusForbidden, rec.Body.String())
+	}
+	if rec := h.request(t, http.MethodGet, "/api/documents", "", userCookie); rec.Code != http.StatusForbidden {
+		t.Errorf("listar sin permiso: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+	}
+	if rec := h.request(t, http.MethodGet, "/api/documents/1/pdf", "", userCookie); rec.Code != http.StatusForbidden {
+		t.Errorf("descargar sin permiso: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+	}
+}

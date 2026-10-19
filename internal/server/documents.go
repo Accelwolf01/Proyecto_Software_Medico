@@ -12,6 +12,7 @@ import (
 var (
 	permDocumentsRead   = permissions.PermDocumentsRead
 	permDocumentsManage = permissions.PermDocumentsManage
+	permDocumentsIssue  = permissions.PermDocumentsIssue
 )
 
 // --- Manejadores del catálogo de documentos ---

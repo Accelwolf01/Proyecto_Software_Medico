@@ -120,6 +120,7 @@ func run(ctx context.Context) error {
 	attachmentSvc := clinical.NewAttachmentService(db, abs, writer)
 	appointmentSvc := appointments.NewService(db, writer)
 	documentSvc := documents.NewService(db, writer)
+	issuingSvc := documents.NewIssuingService(db, abs, documents.NewFPDFRenderer(), writer)
 
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
@@ -149,6 +150,7 @@ func run(ctx context.Context) error {
 			Attachments:  attachmentSvc,
 			Appointments: appointmentSvc,
 			Documents:    documentSvc,
+			Issuing:      issuingSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
