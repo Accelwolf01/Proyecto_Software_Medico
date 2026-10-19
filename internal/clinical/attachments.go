@@ -1,0 +1,326 @@
+package clinical
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+)
+
+// Errores de los adjuntos de la atención.
+var (
+	// ErrAttachmentNotFound indica que no existe un adjunto con ese identificador.
+	ErrAttachmentNotFound = errors.New("el adjunto no existe")
+	// ErrUnknownRecord indica que la atención a la que se quiere adjuntar no existe.
+	ErrUnknownRecord = errors.New("el registro clínico no existe")
+	// ErrAttachmentTooLarge indica que el contenido supera el tope permitido.
+	ErrAttachmentTooLarge = errors.New("el adjunto supera el tamaño máximo permitido")
+	// ErrEmptyAttachment indica que el contenido del adjunto está vacío.
+	ErrEmptyAttachment = errors.New("el adjunto está vacío")
+	// ErrInvalidAttachment indica datos inválidos del adjunto.
+	ErrInvalidAttachment = errors.New("datos del adjunto inválidos")
+)
+
+const (
+	// maxAttachmentBytes es el tope de un adjunto: 25 MiB.
+	maxAttachmentBytes int64 = 25 << 20
+	// defaultMediaType se usa cuando el cliente no informa el tipo de contenido.
+	defaultMediaType = "application/octet-stream"
+)
+
+// Attachment es un archivo adjunto a una atención: resultados de laboratorio,
+// imágenes o fotografías clínicas.
+//
+// Es parte de la historia clínica: se guarda una sola vez y es inmutable. El
+// contenido vive en disco, direccionado por su SHA-256, de modo que dos altas del
+// mismo contenido comparten un único archivo y cada una conserva sus metadatos.
+type Attachment struct {
+	ID         int64
+	RecordID   int64
+	PatientID  int64
+	Filename   string
+	MediaType  string
+	SizeBytes  int64
+	SHA256     string
+	UploadedBy int64
+	CreatedAt  time.Time
+}
+
+// AttachmentService administra los adjuntos de la historia clínica. Es un
+// servicio aparte para no alterar clinical.Service ni su constructor.
+type AttachmentService struct {
+	db      *sql.DB
+	dir     string
+	auditor permissions.Auditor
+	now     func() time.Time
+}
+
+// NewAttachmentService construye el servicio sobre la base dada y guarda los
+// archivos bajo dir. El auditor puede ser nil en pruebas de esquema, en cuyo caso
+// no se registran eventos.
+func NewAttachmentService(db *sql.DB, dir string, auditor permissions.Auditor) *AttachmentService {
+	return &AttachmentService{db: db, dir: dir, auditor: auditor, now: func() time.Time { return time.Now().UTC() }}
+}
+
+const attachmentColumns = `id, record_id, patient_id, filename, media_type, size_bytes, sha256, uploaded_by, created_at`
+
+// Attach registra un adjunto de la atención. Valida que la atención exista, lee
+// el contenido una sola vez, lo guarda en disco direccionado por su SHA-256 y
+// asienta los metadatos y la auditoría en una misma transacción.
+func (s *AttachmentService) Attach(ctx context.Context, actorID, recordID int64, filename, mediaType string, r io.Reader) (Attachment, error) {
+	filename = strings.TrimSpace(filename)
+	if recordID <= 0 {
+		return Attachment{}, fmt.Errorf("%w: falta la atención", ErrInvalidAttachment)
+	}
+	if filename == "" {
+		return Attachment{}, fmt.Errorf("%w: el nombre del archivo es obligatorio", ErrInvalidAttachment)
+	}
+	if r == nil {
+		return Attachment{}, fmt.Errorf("%w: falta el contenido del archivo", ErrInvalidAttachment)
+	}
+
+	// El adjunto cuelga de una atención existente y hereda su paciente, para que
+	// no pueda quedar ligado a un paciente distinto del de la historia.
+	var patientID int64
+	err := s.db.QueryRowContext(ctx, "SELECT patient_id FROM clinical_records WHERE id = ?", recordID).Scan(&patientID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attachment{}, ErrUnknownRecord
+	}
+	if err != nil {
+		return Attachment{}, fmt.Errorf("consultar la atención del adjunto: %w", err)
+	}
+
+	// Se lee como máximo un byte de más que el tope: alcanza para distinguir un
+	// archivo justo en el límite de uno que lo supera, sin cargar de más.
+	content, err := io.ReadAll(io.LimitReader(r, maxAttachmentBytes+1))
+	if err != nil {
+		return Attachment{}, fmt.Errorf("leer el contenido del adjunto: %w", err)
+	}
+	if len(content) == 0 {
+		return Attachment{}, ErrEmptyAttachment
+	}
+	if int64(len(content)) > maxAttachmentBytes {
+		return Attachment{}, ErrAttachmentTooLarge
+	}
+
+	sum := sha256.Sum256(content)
+	sha := hex.EncodeToString(sum[:])
+	if err := s.writeContent(sha, content); err != nil {
+		return Attachment{}, err
+	}
+
+	mediaType = strings.TrimSpace(mediaType)
+	if mediaType == "" {
+		mediaType = defaultMediaType
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Attachment{}, fmt.Errorf("iniciar la transacción del adjunto: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO record_attachments
+			(record_id, patient_id, filename, media_type, size_bytes, sha256, uploaded_by, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		recordID, patientID, filename, mediaType, int64(len(content)), sha, actorID, stamp(now))
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return Attachment{}, ErrUnknownRecord
+		}
+		return Attachment{}, fmt.Errorf("registrar el adjunto: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Attachment{}, fmt.Errorf("obtener el id del adjunto: %w", err)
+	}
+
+	attachment := Attachment{
+		ID: id, RecordID: recordID, PatientID: patientID, Filename: filename,
+		MediaType: mediaType, SizeBytes: int64(len(content)), SHA256: sha,
+		UploadedBy: actorID, CreatedAt: now,
+	}
+	if err := s.audit(ctx, tx, actorID, "record.attachment.add", id, attachment); err != nil {
+		return Attachment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Attachment{}, fmt.Errorf("confirmar el adjunto: %w", err)
+	}
+	return attachment, nil
+}
+
+// AttachmentsForRecord devuelve los adjuntos de una atención en orden de alta.
+func (s *AttachmentService) AttachmentsForRecord(ctx context.Context, recordID int64) ([]Attachment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+attachmentColumns+" FROM record_attachments WHERE record_id = ? ORDER BY created_at, id", recordID)
+	if err != nil {
+		return nil, fmt.Errorf("consultar los adjuntos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Attachment
+	for rows.Next() {
+		attachment, err := scanAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, attachment)
+	}
+	return out, rows.Err()
+}
+
+// AttachmentByID devuelve un adjunto por su identificador.
+func (s *AttachmentService) AttachmentByID(ctx context.Context, id int64) (Attachment, error) {
+	return s.attachment(ctx, id)
+}
+
+// Open devuelve los metadatos del adjunto y un lector abierto sobre su archivo.
+// El llamador debe cerrar el lector.
+func (s *AttachmentService) Open(ctx context.Context, id int64) (Attachment, io.ReadCloser, error) {
+	attachment, err := s.attachment(ctx, id)
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	file, err := os.Open(s.storagePath(attachment.SHA256))
+	if err != nil {
+		return Attachment{}, nil, fmt.Errorf("abrir el archivo del adjunto: %w", err)
+	}
+	return attachment, file, nil
+}
+
+func (s *AttachmentService) attachment(ctx context.Context, id int64) (Attachment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+attachmentColumns+" FROM record_attachments WHERE id = ?", id)
+	if err != nil {
+		return Attachment{}, fmt.Errorf("consultar el adjunto: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return Attachment{}, err
+		}
+		return Attachment{}, ErrAttachmentNotFound
+	}
+	return scanAttachment(rows)
+}
+
+func scanAttachment(row interface{ Scan(dest ...any) error }) (Attachment, error) {
+	var (
+		attachment Attachment
+		createdAt  string
+	)
+	if err := row.Scan(&attachment.ID, &attachment.RecordID, &attachment.PatientID,
+		&attachment.Filename, &attachment.MediaType, &attachment.SizeBytes,
+		&attachment.SHA256, &attachment.UploadedBy, &createdAt); err != nil {
+		return Attachment{}, fmt.Errorf("leer un adjunto: %w", err)
+	}
+	attachment.CreatedAt = parseTime(createdAt)
+	return attachment, nil
+}
+
+func attachmentState(a Attachment) string {
+	return fmt.Sprintf(`{"id":%d,"record_id":%d,"patient_id":%d,"filename":%q,"media_type":%q,"size_bytes":%d,"sha256":%q,"uploaded_by":%d}`,
+		a.ID, a.RecordID, a.PatientID, a.Filename, a.MediaType, a.SizeBytes, a.SHA256, a.UploadedBy)
+}
+
+// storagePath arma la ruta del contenido: los dos primeros caracteres del hash
+// como subdirectorio, para no acumular todos los archivos en una sola carpeta.
+func (s *AttachmentService) storagePath(sha string) string {
+	prefix := sha
+	if len(prefix) > 2 {
+		prefix = prefix[:2]
+	}
+	return filepath.Join(s.dir, "attachments", prefix, sha)
+}
+
+// writeContent guarda el contenido de forma atómica: escribe un temporal en el
+// mismo directorio y lo renombra al destino. Si el archivo ya existe se conserva
+// el existente (deduplicación por contenido) y se descarta el temporal.
+func (s *AttachmentService) writeContent(sha string, content []byte) error {
+	path := s.storagePath(sha)
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("comprobar el archivo del adjunto: %w", err)
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("crear el directorio del adjunto: %w", err)
+	}
+
+	tmp, err := os.CreateTemp(dir, "*.tmp")
+	if err != nil {
+		return fmt.Errorf("crear el archivo temporal del adjunto: %w", err)
+	}
+	tmpName := tmp.Name()
+	// Mientras no se confirme el renombre, el temporal no debe quedar en disco.
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("escribir el archivo temporal del adjunto: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sincronizar el archivo temporal del adjunto: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("cerrar el archivo temporal del adjunto: %w", err)
+	}
+
+	if err := os.Rename(tmpName, path); err != nil {
+		// Otra alta pudo ganar la carrera entre la comprobación y el renombre: si
+		// el destino ya existe, se conserva el archivo existente.
+		if _, statErr := os.Stat(path); statErr == nil {
+			return nil
+		}
+		return fmt.Errorf("guardar el archivo del adjunto: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+func (s *AttachmentService) audit(ctx context.Context, tx *sql.Tx, actorID int64, action string, id int64, attachment Attachment) error {
+	if s.auditor == nil {
+		return nil
+	}
+	state := attachmentState(attachment)
+	entry := audit.Entry{
+		ActorID:    actorID,
+		Action:     action,
+		EntityType: "record_attachment",
+		EntityID:   fmt.Sprintf("%d", id),
+		AfterHash:  audit.HashState(state),
+		Details:    state,
+	}
+	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
+		return fmt.Errorf("registrar la auditoría del adjunto: %w", err)
+	}
+	return nil
+}
+
+// parseTime interpreta una marca de tiempo del servidor, en UTC.
+func parseTime(value string) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t
+	}
+	return time.Time{}
+}
