@@ -341,6 +341,7 @@ func appointmentEventJSON(items []appointments.Event) []map[string]any {
 			"appointment_id":     event.AppointmentID,
 			"kind":               string(event.Kind),
 			"actor_id":           event.ActorID,
+			"actor_name":         event.ActorName,
 			"occurred_at":        formatTime(event.OccurredAt),
 			"reason_code":        event.ReasonCode,
 			"reason_text":        event.ReasonText,

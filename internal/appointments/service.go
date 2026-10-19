@@ -120,9 +120,12 @@ type Event struct {
 	AppointmentID int64
 	Kind          EventKind
 	ActorID       int64
-	OccurredAt    time.Time
-	ReasonCode    string
-	ReasonText    string
+	// ActorName resuelve quién hizo el cambio, para que la historia de la cita
+	// se pueda leer sin exigir el permiso de administración de usuarios.
+	ActorName  string
+	OccurredAt time.Time
+	ReasonCode string
+	ReasonText string
 	// PreviousStartsAt y PreviousEndsAt solo tienen valor en una reprogramación.
 	PreviousStartsAt time.Time
 	NewStartsAt      time.Time
@@ -191,8 +194,9 @@ const appointmentFrom = ` FROM appointments a
 	JOIN patients p ON p.id = a.patient_id
 	JOIN users u ON u.id = a.professional_id`
 
-const eventColumns = `id, appointment_id, kind, actor_id, occurred_at, reason_code, reason_text,
-	previous_starts_at, new_starts_at, previous_ends_at, new_ends_at, linked_record_id`
+const eventColumns = `e.id, e.appointment_id, e.kind, e.actor_id, e.occurred_at, e.reason_code,
+	e.reason_text, e.previous_starts_at, e.new_starts_at, e.previous_ends_at, e.new_ends_at,
+	e.linked_record_id, u.full_name`
 
 // Create registra una cita, su evento de alta y la auditoría en una sola
 // transacción. Rechaza un intervalo vacío o invertido y un horario ocupado.
@@ -299,7 +303,9 @@ func (s *Service) Events(ctx context.Context, id int64) ([]Event, error) {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT "+eventColumns+" FROM appointment_events WHERE appointment_id = ? ORDER BY occurred_at, id", id)
+		"SELECT "+eventColumns+` FROM appointment_events e
+		 JOIN users u ON u.id = e.actor_id
+		 WHERE e.appointment_id = ? ORDER BY e.occurred_at, e.id`, id)
 	if err != nil {
 		return nil, fmt.Errorf("consultar los eventos de la cita: %w", err)
 	}
@@ -835,7 +841,8 @@ func scanEvent(row interface{ Scan(dest ...any) error }) (Event, error) {
 		linked     sql.NullInt64
 	)
 	if err := row.Scan(&event.ID, &event.AppointmentID, &kind, &event.ActorID, &occurredAt,
-		&event.ReasonCode, &event.ReasonText, &prevStart, &newStart, &prevEnd, &newEnd, &linked); err != nil {
+		&event.ReasonCode, &event.ReasonText, &prevStart, &newStart, &prevEnd, &newEnd, &linked,
+		&event.ActorName); err != nil {
 		return Event{}, fmt.Errorf("leer un evento de la cita: %w", err)
 	}
 	event.Kind = EventKind(kind)

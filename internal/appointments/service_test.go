@@ -149,6 +149,9 @@ func TestCreateAppointmentRecordsCreatedEvent(t *testing.T) {
 	if created.ActorID != actor {
 		t.Errorf("actor_id = %d, se esperaba %d", created.ActorID, actor)
 	}
+	if created.ActorName != "Profesional ana" {
+		t.Errorf("actor_name = %q, se esperaba el nombre del actor", created.ActorName)
+	}
 	if !created.OccurredAt.Equal(fixedNow) {
 		t.Errorf("occurred_at = %v, se esperaba el sello del servidor %v", created.OccurredAt, fixedNow)
 	}
