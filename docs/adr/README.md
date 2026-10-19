@@ -38,3 +38,4 @@ un ADR nuevo que la sucede.
 | [0023](0023-agenda-de-citas.md) | La agenda conserva la cita y su historia como eventos |
 | [0024](0024-rescate-del-administrador.md) | El rescate del administrador es por presencia física |
 | [0025](0025-auditoria-en-transaccion.md) | La bitácora se escribe en transacción para no bifurcar la cadena |
+| [0026](0026-documentos-versionados.md) | Los documentos se emiten contra una versión de plantilla inmutable |
