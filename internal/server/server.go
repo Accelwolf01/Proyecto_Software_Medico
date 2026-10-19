@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/appointments"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
@@ -81,6 +82,8 @@ type Options struct {
 	Templates *clinical.TemplateService
 	// Attachments administra los adjuntos de la historia clínica.
 	Attachments *clinical.AttachmentService
+	// Appointments administra la agenda de citas.
+	Appointments *appointments.Service
 }
 
 // New construye el enrutador del servidor.
@@ -197,6 +200,7 @@ func (s *server) routes() {
 	s.registerPatients()
 	s.registerCatalog()
 	s.registerClinical()
+	s.registerAppointments()
 }
 
 // registerPatients registra las rutas del padrón de pacientes y de las
@@ -260,6 +264,24 @@ func (s *server) registerCatalog() {
 		mux.HandleFunc("GET /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogRead, s.handleGetEncounterTemplate))
 		mux.HandleFunc("PUT /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogManage, s.handleSetEncounterTemplate))
 	}
+}
+
+// registerAppointments registra la agenda. Leer exige appointments.read; crear,
+// mover y cambiar el estado, appointments.manage.
+func (s *server) registerAppointments() {
+	if s.opts.Appointments == nil {
+		return
+	}
+	mux := s.mux
+	mux.HandleFunc("GET /api/appointments", s.authGuard(accessPermission, permAppointmentsRead, s.handleAgenda))
+	mux.HandleFunc("GET /api/appointments/reasons", s.authGuard(accessPermission, permAppointmentsRead, s.handleAppointmentReasons))
+	mux.HandleFunc("GET /api/appointments/{id}", s.authGuard(accessPermission, permAppointmentsRead, s.handleGetAppointment))
+	mux.HandleFunc("POST /api/appointments", s.authGuard(accessPermission, permAppointmentsManage, s.handleCreateAppointment))
+	mux.HandleFunc("POST /api/appointments/{id}/reschedule", s.authGuard(accessPermission, permAppointmentsManage, s.handleRescheduleAppointment))
+	mux.HandleFunc("POST /api/appointments/{id}/cancel", s.authGuard(accessPermission, permAppointmentsManage, s.handleCancelAppointment))
+	mux.HandleFunc("POST /api/appointments/{id}/no-show", s.authGuard(accessPermission, permAppointmentsManage, s.handleNoShowAppointment))
+	mux.HandleFunc("POST /api/appointments/{id}/arrive", s.authGuard(accessPermission, permAppointmentsManage, s.handleArriveAppointment))
+	mux.HandleFunc("POST /api/appointments/{id}/link-encounter", s.authGuard(accessPermission, permAppointmentsManage, s.handleLinkAppointmentEncounter))
 }
 
 // authGuard es el único punto de control de autorización. Resuelve la sesión,
@@ -508,6 +530,14 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, clinical.ErrNotDraft), errors.Is(err, clinical.ErrAlreadySigned), errors.Is(err, clinical.ErrOriginalNotSigned):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, appointments.ErrAppointmentNotFound):
+		writeError(w, http.StatusNotFound, "la cita no existe")
+	case errors.Is(err, appointments.ErrAppointmentConflict):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, appointments.ErrNotScheduled), errors.Is(err, appointments.ErrAlreadyLinked):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, appointments.ErrInvalidAppointment), errors.Is(err, appointments.ErrInvalidReason):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "no se pudo completar la operación")
 	}

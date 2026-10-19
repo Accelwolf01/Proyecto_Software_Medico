@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/appointments"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
@@ -140,22 +141,24 @@ func newAPI(t *testing.T) *harness {
 	clinicalSvc := clinical.NewService(db, writer)
 	templateSvc := clinical.NewTemplateService(db, writer)
 	attachmentSvc := clinical.NewAttachmentService(db, t.TempDir(), writer)
+	appointmentSvc := appointments.NewService(db, writer)
 
 	h := server.New(server.Options{
-		DB:          server.DBPinger{DB: db},
-		Static:      fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
-		Version:     "test",
-		Users:       users,
-		Sessions:    sessions,
-		Perms:       perms,
-		Auditor:     writer,
-		AuditReader: audit.NewReader(db),
-		Patients:    patientsSvc,
-		Fields:      fieldsSvc,
-		Catalog:     catalogSvc,
-		Clinical:    clinicalSvc,
-		Templates:   templateSvc,
-		Attachments: attachmentSvc,
+		DB:           server.DBPinger{DB: db},
+		Static:       fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
+		Version:      "test",
+		Users:        users,
+		Sessions:     sessions,
+		Perms:        perms,
+		Auditor:      writer,
+		AuditReader:  audit.NewReader(db),
+		Patients:     patientsSvc,
+		Fields:       fieldsSvc,
+		Catalog:      catalogSvc,
+		Clinical:     clinicalSvc,
+		Templates:    templateSvc,
+		Attachments:  attachmentSvc,
+		Appointments: appointmentSvc,
 	})
 	return &harness{handler: h, db: db, users: users}
 }

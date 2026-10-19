@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/appointments"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
@@ -101,6 +102,7 @@ func run(ctx context.Context) error {
 	clinicalSvc := clinical.NewService(db, writer)
 	templateSvc := clinical.NewTemplateService(db, writer)
 	attachmentSvc := clinical.NewAttachmentService(db, abs, writer)
+	appointmentSvc := appointments.NewService(db, writer)
 
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
@@ -114,20 +116,21 @@ func run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: server.New(server.Options{
-			DB:          server.DBPinger{DB: db},
-			Static:      web.FS,
-			Version:     version.Version,
-			Users:       userSvc,
-			Sessions:    sessionSvc,
-			Perms:       permSvc,
-			Auditor:     writer,
-			AuditReader: reader,
-			Patients:    patientSvc,
-			Fields:      fieldSvc,
-			Catalog:     catalogSvc,
-			Clinical:    clinicalSvc,
-			Templates:   templateSvc,
-			Attachments: attachmentSvc,
+			DB:           server.DBPinger{DB: db},
+			Static:       web.FS,
+			Version:      version.Version,
+			Users:        userSvc,
+			Sessions:     sessionSvc,
+			Perms:        permSvc,
+			Auditor:      writer,
+			AuditReader:  reader,
+			Patients:     patientSvc,
+			Fields:       fieldSvc,
+			Catalog:      catalogSvc,
+			Clinical:     clinicalSvc,
+			Templates:    templateSvc,
+			Attachments:  attachmentSvc,
+			Appointments: appointmentSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
