@@ -410,3 +410,152 @@ body {
   max-width: none;
 }
 
+/* --- Alergias y antecedentes --- */
+
+.antecedentes {
+  margin: 0 0 1.25rem;
+  padding: 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-background);
+}
+
+.alergias-vigentes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.alergia {
+  padding: 0.6rem 0.75rem;
+  border: 2px solid var(--color-fail);
+  border-left-width: 6px;
+  border-radius: 0.4rem;
+  background: rgba(179, 38, 30, 0.08);
+}
+
+.alergia p {
+  margin: 0.15rem 0;
+}
+
+.alergia__sustancia {
+  font-weight: 700;
+  color: var(--color-fail);
+}
+
+.alergias-vigentes__vacio {
+  margin: 0;
+  opacity: 0.75;
+}
+
+.antecedentes-vigentes {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.antecedentes h5 {
+  margin: 0.9rem 0 0.4rem;
+}
+
+.antecedente {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.antecedente p {
+  margin: 0;
+}
+
+.antecedentes-historial {
+  margin-top: 0.5rem;
+}
+
+.antecedentes-historial summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* --- Adjuntos de la atención --- */
+
+.adjuntos {
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--color-border);
+}
+
+.adjuntos h5 {
+  margin: 0 0 0.35rem;
+}
+
+.adjuntos__lista {
+  display: grid;
+  gap: 0.2rem;
+  margin-bottom: 0.5rem;
+}
+
+.adjunto {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.formulario--adjunto {
+  display: flex;
+  align-items: end;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  max-width: none;
+}
+
+.formulario--adjunto label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.formulario--adjunto input[type="file"] {
+  font: inherit;
+}
+
+/* --- Editor de la plantilla de atención --- */
+
+.plantilla-campos {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.barra-plantilla {
+  margin-bottom: 0.75rem;
+}
+
+.barra-plantilla select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  font: inherit;
+  color: inherit;
+  background: var(--color-background);
+}
+
+.tabla--plantilla input,
+.tabla--plantilla select {
+  width: 100%;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.3rem;
+  font: inherit;
+  color: inherit;
+  background: var(--color-background);
+}
+
+.tabla--plantilla td {
+  vertical-align: top;
+}
+

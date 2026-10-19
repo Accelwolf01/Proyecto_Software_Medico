@@ -29,6 +29,26 @@
     });
   }
 
+  // enviarArchivo sube un formulario multipart (por ejemplo, un adjunto). No fija
+  // Content-Type: el navegador lo arma con el delimitador del formulario. Devuelve
+  // la misma forma que pedir() para que el manejo del resultado sea idéntico.
+  function enviarArchivo(ruta, datos) {
+    return fetch(ruta, { method: "POST", body: datos, credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (respuesta) {
+        if (respuesta.status === 204) {
+          return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
+        }
+        return respuesta.json().then(
+          function (cuerpo) { return { ok: respuesta.ok, estado: respuesta.status, datos: cuerpo }; },
+          function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+        );
+      });
+  }
+
+  // TAMANO_ADJUNTO espeja el tope del servidor (25 MiB). La comprobación en el
+  // cliente es solo una ayuda: la decisión real la toma el servidor.
+  var TAMANO_ADJUNTO = 25 * 1024 * 1024;
+
   // --- Utilidades de pantalla -------------------------------------------
 
   function mostrar(idVista) {
@@ -88,6 +108,13 @@
   function recortar(valor, largo) {
     if (!valor) { return ""; }
     return valor.length > largo ? valor.slice(0, largo) + "…" : valor;
+  }
+
+  function formatoBytes(valor) {
+    var bytes = Number(valor) || 0;
+    if (bytes < 1024) { return bytes + " B"; }
+    if (bytes < 1024 * 1024) { return (bytes / 1024).toFixed(1) + " KB"; }
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   }
 
   // --- Estado en memoria -------------------------------------------------
@@ -868,31 +895,15 @@
     panel.appendChild(texto("h3", "Historia clínica de " + paciente.full_name));
     panel.appendChild(texto("p", "Los registros firmados no se editan. Una corrección se agrega como nota aclaratoria y el original queda a la vista.", "subtitulo"));
 
+    // Alergias y antecedentes van antes de la línea de tiempo: una alergia
+    // vigente es un dato de seguridad que debe verse sin desplazarse.
+    panel.appendChild(bloqueAntecedentes(paciente));
+
     var lista = texto("div", undefined, "historia-linea");
     panel.appendChild(lista);
 
     if (puede("clinical.records.write")) {
-      var form = texto("form", undefined, "formulario formulario--atencion");
-      var label = texto("label", "Nueva atención");
-      var area = texto("textarea");
-      area.rows = 4;
-      area.required = true;
-      area.placeholder = "Motivo, hallazgos, diagnóstico y plan";
-      label.appendChild(area);
-      form.appendChild(label);
-      var error = texto("p", undefined, "aviso aviso--error");
-      error.setAttribute("role", "alert");
-      form.appendChild(error);
-      form.appendChild(botonEnviar("Registrar atención", "boton"));
-      form.addEventListener("submit", function (evento) {
-        evento.preventDefault();
-        error.textContent = "";
-        pedir("POST", "/api/patients/" + paciente.id + "/clinical/records", { content: area.value }).then(function (r) {
-          if (r.ok) { area.value = ""; recargarHistoria(panel, paciente); }
-          else { error.textContent = r.datos.error || "No se pudo registrar la atención."; }
-        });
-      });
-      panel.appendChild(form);
+      panel.appendChild(formNuevaAtencion(paciente, panel));
     }
 
     panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
@@ -983,6 +994,9 @@
         }));
       }
       if (acciones.children.length > 0) { entrada.appendChild(acciones); }
+
+      // Los adjuntos cuelgan de la atención concreta: van dentro de su fila.
+      entrada.appendChild(bloqueAdjuntos(atencion));
     }
 
     grupo.aclaraciones.forEach(function (aclaracion) {
@@ -1051,6 +1065,351 @@
     });
     entrada.appendChild(form);
     form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // --- Alergias y antecedentes ------------------------------------------
+
+  // Etiquetas de las categorías de antecedentes, tal como las define el servidor.
+  var CATEGORIAS_ANTECEDENTE = {
+    personal: "Personales",
+    familiar: "Familiares",
+    quirurgico: "Quirúrgicos",
+    medicacion: "Medicación"
+  };
+
+  // bloqueAntecedentes reúne alergias y antecedentes vigentes del paciente más sus
+  // formularios de alta. Las alergias se destacan porque son un dato de seguridad.
+  // Se recarga solo tras cada cambio, sin volver a pintar la historia clínica.
+  function bloqueAntecedentes(paciente) {
+    var seccion = texto("section", undefined, "antecedentes");
+    seccion.appendChild(texto("h4", "Alergias y antecedentes"));
+
+    var alergiasVigentes = texto("div", undefined, "alergias-vigentes");
+    seccion.appendChild(alergiasVigentes);
+
+    var antecedentesVigentes = texto("div", undefined, "antecedentes-vigentes");
+    seccion.appendChild(antecedentesVigentes);
+
+    var historial = texto("details", undefined, "antecedentes-historial");
+    historial.appendChild(texto("summary", "Historial resuelto"));
+    var historialLista = texto("div");
+    historial.appendChild(historialLista);
+    seccion.appendChild(historial);
+
+    if (puede("clinical.records.write")) {
+      seccion.appendChild(formAlergia(paciente, recargar));
+      seccion.appendChild(formAntecedente(paciente, recargar));
+    }
+
+    function recargar() {
+      Promise.all([
+        pedir("GET", "/api/patients/" + paciente.id + "/allergies"),
+        pedir("GET", "/api/patients/" + paciente.id + "/history")
+      ]).then(function (resultados) {
+        pintarAlergiasVigentes(alergiasVigentes, resultados[0].datos.current_allergies || [], paciente, recargar);
+        pintarAntecedentesVigentes(antecedentesVigentes, resultados[1].datos.current_history || [], paciente, recargar);
+        pintarHistorialResuelto(historialLista, resultados[0].datos.allergies || [], resultados[1].datos.history || []);
+      });
+    }
+    recargar();
+    return seccion;
+  }
+
+  function pintarAlergiasVigentes(contenedor, alergias, paciente, recargar) {
+    limpiarNodo(contenedor);
+    if (alergias.length === 0) {
+      contenedor.appendChild(texto("p", "Sin alergias registradas.", "alergias-vigentes__vacio"));
+      return;
+    }
+    alergias.forEach(function (alergia) {
+      var caja = texto("div", undefined, "alergia");
+      caja.appendChild(texto("p", "Alergia: " + alergia.substance, "alergia__sustancia"));
+      caja.appendChild(texto("p", "Reacción: " + (alergia.reaction || "no especificada")));
+      if (alergia.notes) { caja.appendChild(texto("p", "Notas: " + alergia.notes, "subtitulo")); }
+      if (puede("clinical.records.write")) {
+        caja.appendChild(boton("Resolver", "boton boton--secundario", function () {
+          resolverContenido("/api/patients/" + paciente.id + "/allergies/" + alergia.id + "/resolve", recargar);
+        }));
+      }
+      contenedor.appendChild(caja);
+    });
+  }
+
+  function pintarAntecedentesVigentes(contenedor, antecedentes, paciente, recargar) {
+    limpiarNodo(contenedor);
+    if (antecedentes.length === 0) {
+      contenedor.appendChild(texto("p", "Sin antecedentes registrados.", "subtitulo"));
+      return;
+    }
+    var grupos = {};
+    var orden = [];
+    antecedentes.forEach(function (antecedente) {
+      if (!grupos[antecedente.category]) { grupos[antecedente.category] = []; orden.push(antecedente.category); }
+      grupos[antecedente.category].push(antecedente);
+    });
+    orden.forEach(function (categoria) {
+      contenedor.appendChild(texto("h5", "Antecedentes " + (CATEGORIAS_ANTECEDENTE[categoria] || categoria).toLowerCase()));
+      grupos[categoria].forEach(function (antecedente) {
+        var item = texto("div", undefined, "antecedente");
+        item.appendChild(texto("p", antecedente.description + (antecedente.detail ? " · " + antecedente.detail : "")));
+        if (puede("clinical.records.write")) {
+          item.appendChild(boton("Resolver", "boton boton--secundario", function () {
+            resolverContenido("/api/patients/" + paciente.id + "/history/" + antecedente.id + "/resolve", recargar);
+          }));
+        }
+        contenedor.appendChild(item);
+      });
+    });
+  }
+
+  // El historial resuelto queda plegado: no compite con lo vigente, pero sigue a
+  // la vista con su motivo de resolución.
+  function pintarHistorialResuelto(contenedor, alergias, antecedentes) {
+    limpiarNodo(contenedor);
+    var resueltas = alergias.filter(function (alergia) { return alergia.resolved; });
+    var resueltos = antecedentes.filter(function (antecedente) { return antecedente.resolved; });
+    if (resueltas.length === 0 && resueltos.length === 0) {
+      contenedor.appendChild(texto("p", "Nada resuelto.", "subtitulo"));
+      return;
+    }
+    resueltas.forEach(function (alergia) {
+      contenedor.appendChild(texto("p", "Alergia: " + alergia.substance + " · resuelta" + (alergia.resolve_reason ? " (" + alergia.resolve_reason + ")" : ""), "subtitulo"));
+    });
+    resueltos.forEach(function (antecedente) {
+      contenedor.appendChild(texto("p", "Antecedente: " + antecedente.description + " · resuelto" + (antecedente.resolve_reason ? " (" + antecedente.resolve_reason + ")" : ""), "subtitulo"));
+    });
+  }
+
+  // resolverContenido pide el motivo y deja de considerar vigente un registro sin
+  // borrarlo: alergias y antecedentes comparten el mismo gesto.
+  function resolverContenido(ruta, recargar) {
+    var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
+    if (motivo === null) { return; }
+    pedir("POST", ruta, { reason: motivo }).then(function (r) {
+      if (r.ok) { recargar(); } else { window.alert(r.datos.error || "No se pudo resolver."); }
+    });
+  }
+
+  function formAlergia(paciente, recargar) {
+    var form = texto("form", undefined, "formulario formulario--en-linea");
+    form.innerHTML =
+      '<label>Sustancia <input name="substance" required></label>' +
+      '<label>Reacción <input name="reaction"></label>' +
+      '<label>Notas <input name="notes"></label>' +
+      '<button type="submit">Registrar alergia</button>';
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      pedir("POST", "/api/patients/" + paciente.id + "/allergies", leer(form)).then(function (r) {
+        if (r.ok) { form.reset(); recargar(); }
+        else { error.textContent = r.datos.error || "No se pudo registrar la alergia."; }
+      });
+    });
+    return form;
+  }
+
+  function formAntecedente(paciente, recargar) {
+    var form = texto("form", undefined, "formulario formulario--en-linea");
+    form.innerHTML =
+      '<label>Categoría <select name="category">' +
+      '<option value="personal">Personal</option>' +
+      '<option value="familiar">Familiar</option>' +
+      '<option value="quirurgico">Quirúrgico</option>' +
+      '<option value="medicacion">Medicación</option>' +
+      '</select></label>' +
+      '<label>Descripción <input name="description" required></label>' +
+      '<label>Detalle <input name="detail"></label>' +
+      '<button type="submit">Registrar antecedente</button>';
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      pedir("POST", "/api/patients/" + paciente.id + "/history", leer(form)).then(function (r) {
+        if (r.ok) { form.reset(); recargar(); }
+        else { error.textContent = r.datos.error || "No se pudo registrar el antecedente."; }
+      });
+    });
+    return form;
+  }
+
+  // --- Adjuntos de la atención ------------------------------------------
+
+  // bloqueAdjuntos lista los adjuntos de una atención y permite subir uno nuevo.
+  // El enlace de descarga apunta al endpoint que entrega los bytes del archivo.
+  function bloqueAdjuntos(atencion) {
+    var bloque = texto("div", undefined, "adjuntos");
+    bloque.appendChild(texto("h5", "Adjuntos", "adjuntos__titulo"));
+    var lista = texto("div", undefined, "adjuntos__lista");
+    bloque.appendChild(lista);
+
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    bloque.appendChild(error);
+
+    if (puede("clinical.records.write")) {
+      var form = texto("form", undefined, "formulario formulario--adjunto");
+      var etiqueta = texto("label", "Agregar archivo");
+      var archivo = texto("input");
+      archivo.type = "file";
+      archivo.name = "file";
+      archivo.required = true;
+      etiqueta.appendChild(archivo);
+      form.appendChild(etiqueta);
+      form.appendChild(botonEnviar("Subir adjunto", "boton"));
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        error.textContent = "";
+        var seleccionado = archivo.files && archivo.files[0];
+        if (!seleccionado) { error.textContent = "Elija un archivo."; return; }
+        if (seleccionado.size > TAMANO_ADJUNTO) {
+          error.textContent = "El archivo supera el tamaño máximo permitido (25 MB).";
+          return;
+        }
+        var datos = new FormData();
+        datos.append("file", seleccionado);
+        enviarArchivo("/api/clinical/records/" + atencion.id + "/attachments", datos).then(function (r) {
+          if (r.ok) { archivo.value = ""; cargarAdjuntos(atencion.id, lista); }
+          else if (r.estado === 413) { error.textContent = "El archivo supera el tamaño máximo permitido (25 MB)."; }
+          else { error.textContent = r.datos.error || "No se pudo subir el adjunto."; }
+        });
+      });
+      bloque.appendChild(form);
+    }
+
+    cargarAdjuntos(atencion.id, lista);
+    return bloque;
+  }
+
+  function cargarAdjuntos(recordId, lista) {
+    limpiarNodo(lista);
+    pedir("GET", "/api/clinical/records/" + recordId + "/attachments").then(function (r) {
+      if (!r.ok) {
+        lista.appendChild(texto("p", r.datos.error || "No se pudieron leer los adjuntos.", "subtitulo"));
+        return;
+      }
+      var adjuntos = r.datos.attachments || [];
+      if (adjuntos.length === 0) {
+        lista.appendChild(texto("p", "Sin adjuntos.", "subtitulo"));
+        return;
+      }
+      adjuntos.forEach(function (adjunto) {
+        var item = texto("div", undefined, "adjunto");
+        var enlace = texto("a", adjunto.filename || ("Adjunto " + adjunto.id));
+        enlace.href = "/api/clinical/attachments/" + adjunto.id;
+        enlace.setAttribute("download", "");
+        item.appendChild(enlace);
+        item.appendChild(texto("span", " · " + (adjunto.media_type || "tipo desconocido") + " · " + formatoBytes(adjunto.size_bytes), "subtitulo"));
+        lista.appendChild(item);
+      });
+    });
+  }
+
+  // --- Nueva atención desde la plantilla de la especialidad -------------
+
+  // formNuevaAtencion arma el contenido de la atención a partir de las secciones
+  // de la plantilla de la especialidad elegida. Sigue enviando un texto libre: la
+  // plantilla solo define cómo se compone ese texto en el cliente, en líneas
+  // «Etiqueta: valor», y el registro firmado no cambia de formato.
+  function formNuevaAtencion(paciente, panel) {
+    var form = texto("form", undefined, "formulario formulario--atencion");
+
+    var selector = texto("label", "Especialidad (plantilla)");
+    var especialidades = texto("select");
+    especialidades.appendChild(new Option("Sin plantilla", ""));
+    selector.appendChild(especialidades);
+    form.appendChild(selector);
+
+    var camposPlantilla = texto("div", undefined, "plantilla-campos");
+    form.appendChild(camposPlantilla);
+
+    var controles = [];
+
+    var label = texto("label", "Notas adicionales (opcional)");
+    var area = texto("textarea");
+    area.rows = 3;
+    area.placeholder = "Texto libre que se agrega al final de la atención";
+    label.appendChild(area);
+    form.appendChild(label);
+
+    var error = texto("p", undefined, "aviso aviso--error");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    form.appendChild(botonEnviar("Registrar atención", "boton"));
+
+    pedir("GET", "/api/catalog/specialties").then(function (r) {
+      var listado = r.ok ? (r.datos.specialties || []) : [];
+      listado.filter(function (especialidad) { return especialidad.enabled; }).forEach(function (especialidad) {
+        especialidades.appendChild(new Option(especialidad.label, especialidad.code));
+      });
+    });
+
+    especialidades.addEventListener("change", function () {
+      error.textContent = "";
+      controles = [];
+      limpiarNodo(camposPlantilla);
+      if (!especialidades.value) { return; }
+      pedir("GET", "/api/catalog/specialties/" + encodeURIComponent(especialidades.value) + "/encounter-template").then(function (r) {
+        if (!r.ok || !r.datos.fields) { return; }
+        r.datos.fields.slice().sort(function (a, b) { return a.position - b.position; }).forEach(function (campo) {
+          var etiqueta = texto("label", campo.label + (campo.required ? " *" : ""));
+          var control = controlDePlantilla(campo);
+          etiqueta.appendChild(control);
+          camposPlantilla.appendChild(etiqueta);
+          controles.push({ etiqueta: campo.label, control: control });
+        });
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      var lineas = [];
+      controles.forEach(function (item) {
+        var valor = (item.control.value || "").trim();
+        if (valor !== "") { lineas.push(item.etiqueta + ": " + valor); }
+      });
+      var notas = area.value.trim();
+      if (notas !== "") { lineas.push(notas); }
+      var contenido = lineas.join("\n");
+      if (contenido === "") { error.textContent = "Escriba el contenido de la atención."; return; }
+      pedir("POST", "/api/patients/" + paciente.id + "/clinical/records", { content: contenido }).then(function (r) {
+        if (r.ok) {
+          area.value = "";
+          especialidades.value = "";
+          controles = [];
+          limpiarNodo(camposPlantilla);
+          recargarHistoria(panel, paciente);
+        } else {
+          error.textContent = r.datos.error || "No se pudo registrar la atención.";
+        }
+      });
+    });
+
+    return form;
+  }
+
+  // controlDePlantilla traduce el tipo de una sección a un control de entrada.
+  function controlDePlantilla(campo) {
+    if (campo.field_type === "textarea") {
+      var area = texto("textarea");
+      area.rows = 3;
+      return area;
+    }
+    if (campo.field_type === "select") {
+      var select = texto("select");
+      (campo.options || []).forEach(function (opcion) { select.appendChild(new Option(opcion, opcion)); });
+      return select;
+    }
+    var entrada = texto("input");
+    if (campo.field_type === "number") { entrada.type = "number"; }
+    else if (campo.field_type === "date") { entrada.type = "date"; }
+    else { entrada.type = "text"; }
+    return entrada;
   }
 
   // panelAutorizaciones muestra y captura las autorizaciones de datos personales
@@ -1230,8 +1589,17 @@
     seccionEspecialidades.appendChild(listaEspecialidades);
     cont.appendChild(seccionEspecialidades);
 
+    var seccionPlantillas = texto("section", undefined, "panel");
+    seccionPlantillas.appendChild(texto("h3", "Plantilla de atención por especialidad"));
+    seccionPlantillas.appendChild(texto("p", "Defina las secciones que se ofrecen al registrar una atención. El registro firmado sigue siendo texto libre: la plantilla solo describe cómo se compone.", "subtitulo"));
+    var editorPlantilla = texto("div");
+    editorPlantilla.id = "editor-plantilla";
+    seccionPlantillas.appendChild(editorPlantilla);
+    cont.appendChild(seccionPlantillas);
+
     cargarCampos();
     cargarEspecialidades();
+    cargarEditorPlantilla();
   }
 
   function cargarCampos() {
@@ -1329,6 +1697,164 @@
         }
         contenedor.appendChild(fila);
       });
+    });
+  }
+
+  // --- Editor de la plantilla de atención -------------------------------
+
+  // cargarEditorPlantilla administra las secciones de la plantilla de cada
+  // especialidad. Elegir una especialidad carga su plantilla; guardar la
+  // reemplaza por completo con las filas editadas.
+  function cargarEditorPlantilla() {
+    var contenedor = $("editor-plantilla");
+    if (!contenedor) { return; }
+    limpiarNodo(contenedor);
+
+    var barra = texto("div", undefined, "barra-plantilla");
+    var select = texto("select");
+    select.appendChild(new Option("Elija una especialidad", ""));
+    barra.appendChild(select);
+    contenedor.appendChild(barra);
+
+    var cuerpo = texto("div", undefined, "plantilla-editor");
+    contenedor.appendChild(cuerpo);
+
+    pedir("GET", "/api/catalog/specialties").then(function (r) {
+      (r.datos.specialties || []).forEach(function (esp) {
+        select.appendChild(new Option(esp.label, esp.code));
+      });
+    });
+
+    select.addEventListener("change", function () {
+      limpiarNodo(cuerpo);
+      if (!select.value) { return; }
+      cargarPlantillaEspecialidad(select.value, cuerpo);
+    });
+  }
+
+  function cargarPlantillaEspecialidad(code, contenedor) {
+    pedir("GET", "/api/catalog/specialties/" + encodeURIComponent(code) + "/encounter-template").then(function (r) {
+      limpiarNodo(contenedor);
+      if (!r.ok) {
+        contenedor.appendChild(texto("p", r.datos.error || "No se pudo leer la plantilla.", "aviso--error"));
+        return;
+      }
+      var campos = (r.datos.fields || []).slice().sort(function (a, b) { return a.position - b.position; });
+      pintarTablaPlantilla(code, contenedor, campos);
+    });
+  }
+
+  function pintarTablaPlantilla(code, contenedor, campos) {
+    var tabla = texto("table", undefined, "tabla tabla--plantilla");
+    var cabeza = texto("thead");
+    var fila = texto("tr");
+    ["Clave", "Etiqueta", "Tipo", "Opciones", "Posición", "Obligatorio", ""].forEach(function (titulo) {
+      fila.appendChild(texto("th", titulo));
+    });
+    cabeza.appendChild(fila);
+    tabla.appendChild(cabeza);
+
+    var cuerpo = texto("tbody");
+    tabla.appendChild(cuerpo);
+    if (puede("catalog.manage")) {
+      campos.forEach(function (campo) { filaPlantilla(cuerpo, campo); });
+    } else {
+      campos.forEach(function (campo) { filaPlantillaLectura(cuerpo, campo); });
+    }
+    contenedor.appendChild(tabla);
+
+    var acciones = texto("div", undefined, "acciones");
+    if (puede("catalog.manage")) {
+      acciones.appendChild(boton("Agregar sección", "boton boton--secundario", function () {
+        filaPlantilla(cuerpo, { key: "", label: "", field_type: "text", options: [], position: cuerpo.children.length, required: false });
+      }));
+      acciones.appendChild(boton("Guardar plantilla", "boton", function () { guardarPlantilla(code, contenedor, cuerpo); }));
+    } else {
+      acciones.appendChild(texto("p", "Su cuenta puede ver el catálogo pero no editarlo.", "subtitulo"));
+    }
+    contenedor.appendChild(acciones);
+  }
+
+  function filaPlantilla(cuerpo, campo) {
+    var fila = texto("tr");
+    fila.dataset.fila = "1";
+    fila.appendChild(celdaEntrada("key", campo.key, "text", "peso"));
+    fila.appendChild(celdaEntrada("label", campo.label, "text", "Peso"));
+    fila.appendChild(celdaTipo(campo.field_type));
+    fila.appendChild(celdaEntrada("options", (campo.options || []).join(", "), "text", "reposo, control"));
+    fila.appendChild(celdaEntrada("position", String(campo.position), "number", "0"));
+    var casilla = texto("td");
+    var obligatorio = document.createElement("input");
+    obligatorio.type = "checkbox";
+    obligatorio.name = "required";
+    obligatorio.checked = !!campo.required;
+    casilla.appendChild(obligatorio);
+    fila.appendChild(casilla);
+    fila.appendChild(celdaQuitar(fila));
+    cuerpo.appendChild(fila);
+  }
+
+  function filaPlantillaLectura(cuerpo, campo) {
+    var fila = texto("tr");
+    fila.appendChild(texto("td", campo.key));
+    fila.appendChild(texto("td", campo.label));
+    fila.appendChild(texto("td", campo.field_type));
+    fila.appendChild(texto("td", (campo.options || []).join(", ")));
+    fila.appendChild(texto("td", String(campo.position)));
+    fila.appendChild(texto("td", campo.required ? "Sí" : "No"));
+    fila.appendChild(texto("td"));
+    cuerpo.appendChild(fila);
+  }
+
+  function celdaEntrada(nombre, valor, tipo, marcador) {
+    var celda = texto("td");
+    var entrada = document.createElement("input");
+    entrada.name = nombre;
+    entrada.type = tipo;
+    entrada.value = valor === undefined || valor === null ? "" : valor;
+    if (marcador) { entrada.placeholder = marcador; }
+    celda.appendChild(entrada);
+    return celda;
+  }
+
+  function celdaTipo(seleccionado) {
+    var celda = texto("td");
+    var select = document.createElement("select");
+    select.name = "field_type";
+    [["text", "Texto"], ["textarea", "Texto largo"], ["number", "Número"], ["date", "Fecha"], ["select", "Lista"]].forEach(function (par) {
+      var opcion = new Option(par[1], par[0]);
+      if (par[0] === seleccionado) { opcion.selected = true; }
+      select.appendChild(opcion);
+    });
+    celda.appendChild(select);
+    return celda;
+  }
+
+  function celdaQuitar(fila) {
+    var celda = texto("td", undefined, "acciones");
+    celda.appendChild(boton("Quitar", "boton boton--secundario", function () { fila.remove(); }));
+    return celda;
+  }
+
+  function guardarPlantilla(code, contenedor, cuerpo) {
+    var fields = [];
+    Array.prototype.forEach.call(cuerpo.querySelectorAll("tr[data-fila]"), function (fila) {
+      var clave = fila.querySelector('[name="key"]').value.trim();
+      var etiqueta = fila.querySelector('[name="label"]').value.trim();
+      if (clave === "" && etiqueta === "") { return; }
+      var opciones = fila.querySelector('[name="options"]').value;
+      fields.push({
+        key: clave,
+        label: etiqueta,
+        field_type: fila.querySelector('[name="field_type"]').value,
+        options: opciones ? opciones.split(",").map(function (o) { return o.trim(); }).filter(Boolean) : [],
+        position: parseInt(fila.querySelector('[name="position"]').value, 10) || 0,
+        required: fila.querySelector('[name="required"]').checked
+      });
+    });
+    pedir("PUT", "/api/catalog/specialties/" + encodeURIComponent(code) + "/encounter-template", { fields: fields }).then(function (r) {
+      if (r.ok) { cargarPlantillaEspecialidad(code, contenedor); }
+      else { window.alert(r.datos.error || "No se pudo guardar la plantilla."); }
     });
   }
 
