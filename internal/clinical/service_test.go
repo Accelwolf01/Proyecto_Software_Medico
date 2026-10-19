@@ -2,7 +2,9 @@ package clinical
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -363,5 +365,159 @@ func TestSignedRecordsRejectEveryServiceMutation(t *testing.T) {
 	}
 	if _, err := svc.Sign(ctx, userID, correction.ID); !errors.Is(err, ErrAlreadySigned) {
 		t.Errorf("firmar dos veces la aclaración devolvió %v, se esperaba ErrAlreadySigned", err)
+	}
+}
+
+// TestSignPopulatesChainFieldsAndLeavesDraftEmpty: un borrador no lleva
+// encadenamiento (las tres columnas vacías); al firmar se sella una posición
+// global (chain_seq), la huella canónica (entry_hash) y el predecesor en cadena
+// (prev_hash). La huella es hex SHA-256 del contenido firmado.
+func TestSignPopulatesChainFieldsAndLeavesDraftEmpty(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "graciela")
+	patientID := seedPatient(t, ctx, db, "Paciente Siete")
+
+	draft, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "borrador"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+
+	drafted, err := svc.Get(ctx, draft.ID)
+	if err != nil {
+		t.Fatalf("leer el borrador: %v", err)
+	}
+	if drafted.ChainSeq != 0 || drafted.PrevHash != "" || drafted.EntryHash != "" {
+		t.Errorf("un borrador debe tener cadena vacía: %+v", drafted)
+	}
+
+	signed, err := svc.Sign(ctx, userID, draft.ID)
+	if err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+	if signed.ChainSeq == 0 {
+		t.Error("un registro firmado debe tener una posición en cadena")
+	}
+	if signed.EntryHash == "" {
+		t.Error("un registro firmado debe llevar su huella canónica")
+	}
+
+	// Independiente de Sign: re-calculamos la huella desde el contenido y comparamos.
+	sum := sha256.Sum256([]byte(canonicalEntry(signed)))
+	if got, want := hex.EncodeToString(sum[:]), signed.EntryHash; got != want {
+		t.Errorf("entry_hash = %q, se esperaba %q", signed.EntryHash, want)
+	}
+
+	if err := svc.VerifyIntegrity(ctx, signed.ID); err != nil {
+		t.Errorf("un registro recién firmado no debería fallar la verificación: %v", err)
+	}
+
+	reloaded, err := svc.Get(ctx, draft.ID)
+	if err != nil {
+		t.Fatalf("releer la atención firmada: %v", err)
+	}
+	if reloaded.ChainSeq != signed.ChainSeq || reloaded.PrevHash != signed.PrevHash || reloaded.EntryHash != signed.EntryHash {
+		t.Errorf("la lectura del firmado difiere de lo devuelto por Sign")
+	}
+}
+
+// TestVerifyIntegrityDetectsOutOfAppEdit: un registro firmado sano pasa la
+// verificación; al editar su contenido por fuera de la aplicación (sin pasar por
+// Sign) la huella guardada queda desactualizada y VerifyIntegrity lo detecta.
+func TestVerifyIntegrityDetectsOutOfAppEdit(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "hugo")
+	patientID := seedPatient(t, ctx, db, "Paciente Ocho")
+
+	rec, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "dosis correcta"})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+	signed, err := svc.Sign(ctx, userID, rec.ID)
+	if err != nil {
+		t.Fatalf("firmar la atención: %v", err)
+	}
+
+	if err := svc.VerifyIntegrity(ctx, signed.ID); err != nil {
+		t.Errorf("un registro firmado no debería fallar: %v", err)
+	}
+
+	// Edición por fuera de la aplicación: se quita el guard de inmutabilidad de la
+	// base (como haría quien edita el archivo por fuera) y se cambia el cuerpo
+	// clínico sin pasar por Sign. La huella guardada queda desactualizada.
+	dropSignedRecordGuard(t, ctx, db)
+	if _, err := db.ExecContext(ctx, "UPDATE clinical_records SET content = ? WHERE id = ?", "dosis alterada", rec.ID); err != nil {
+		t.Fatalf("alterar el contenido en la base: %v", err)
+	}
+
+	if err := svc.VerifyIntegrity(ctx, rec.ID); !errors.Is(err, ErrRecordTampered) {
+		t.Errorf("err = %v, se esperaba ErrRecordTampered al editar por fuera de la app", err)
+	}
+}
+
+// TestVerifyIntegrityChecksChainLinkage: una corrección firmada enlaza su huella
+// (prev_hash) con la del original; ambos pasan mientras la cadena está intacta, y
+// romper el enlace detecta la alteración.
+func TestVerifyIntegrityChecksChainLinkage(t *testing.T) {
+	ctx, db, svc := newClinicalService(t)
+	userID := seedUser(t, ctx, db, "iris")
+	patientID := seedPatient(t, ctx, db, "Paciente Nueve")
+
+	original, err := svc.CreateEncounter(ctx, userID, EncounterInput{PatientID: patientID, Content: "50 mg cada 12 h"})
+	if err != nil {
+		t.Fatalf("crear la atención original: %v", err)
+	}
+	original, err = svc.Sign(ctx, userID, original.ID)
+	if err != nil {
+		t.Fatalf("firmar la atención original: %v", err)
+	}
+
+	correction, err := svc.CreateCorrection(ctx, userID, original.ID, CorrectionInput{
+		PreviousText:  "50 mg cada 12 h",
+		CorrectedText: "25 mg cada 12 h",
+		Reason:        "error de transcripción",
+	})
+	if err != nil {
+		t.Fatalf("crear la aclaración: %v", err)
+	}
+	correctionSigned, err := svc.Sign(ctx, userID, correction.ID)
+	if err != nil {
+		t.Fatalf("firmar la aclaración: %v", err)
+	}
+
+	// El hijo apunta a la huella del padre.
+	if correctionSigned.ChainSeq == 0 || correctionSigned.PrevHash == "" {
+		t.Errorf("una corrección firmada debe llevar posición y predecesor: %+v", correctionSigned)
+	}
+	if correctionSigned.PrevHash != original.EntryHash {
+		t.Errorf("prev_hash = %q, se esperaba la huella del padre %q", correctionSigned.PrevHash, original.EntryHash)
+	}
+
+	// La cadena intacta no falla para ninguno de los dos registros.
+	for _, id := range []int64{original.ID, correctionSigned.ID} {
+		if err := svc.VerifyIntegrity(ctx, id); err != nil {
+			t.Errorf("registro %d no debería fallar: %v", id, err)
+		}
+	}
+
+	// Corrompemos el enlace de la cadena del hijo (edición por fuera de la app): se
+	// quita el guard de inmutabilidad y se cambia prev_hash sin tocar su contenido
+	// ni su huella propia.
+	dropSignedRecordGuard(t, ctx, db)
+	if _, err := db.ExecContext(ctx, "UPDATE clinical_records SET prev_hash = ? WHERE id = ?", "deadbeef", correction.ID); err != nil {
+		t.Fatalf("corromper el enlace de la cadena: %v", err)
+	}
+	if err := svc.VerifyIntegrity(ctx, correction.ID); !errors.Is(err, ErrRecordTampered) {
+		t.Errorf("err = %v, se esperaba ErrRecordTampered al romper el enlace de la cadena", err)
+	}
+}
+
+// dropSignedRecordGuard elimina el trigger que impide modificar un registro
+// firmado. Simula una edición hecha por fuera de la aplicación —que sorteó también
+// la barrera de la base— para comprobar que VerifyIntegrity detecta la alteración
+// por sí solo, sin depender de la inmutabilidad a nivel de base.
+func dropSignedRecordGuard(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER clinical_records_no_update_signed"); err != nil {
+		t.Fatalf("no se pudo quitar el guard de inmutabilidad: %v", err)
 	}
 }

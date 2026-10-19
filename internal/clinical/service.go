@@ -15,7 +15,9 @@ package clinical
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,6 +41,9 @@ var (
 	// ErrOriginalNotSigned indica que se intentó aclarar un registro que todavía
 	// no fue firmado. Primero se firma; después se corrige.
 	ErrOriginalNotSigned = errors.New("el registro a corregir todavía no está firmado")
+	// ErrRecordTampered indica que el contenido de un registro firmado no coincide
+	// con la huella que se firmó: alguien lo editó por fuera de la aplicación.
+	ErrRecordTampered = errors.New("el registro firmado fue alterado por fuera de la aplicación")
 )
 
 // Kind distingue una atención de una nota aclaratoria.
@@ -52,7 +57,8 @@ const (
 )
 
 // Record es un registro de la historia clínica. Un registro sin firmar está en
-// borrador y es editable; uno firmado tiene SignedAt y EntryHash y es inmutable.
+// borrador y es editable; uno firmado tiene SignedAt, su huella EntryHash y su
+// posición y predecesor en la cadena (ChainSeq y PrevHash), y es inmutable.
 type Record struct {
 	ID             int64
 	PatientID      int64
@@ -228,10 +234,30 @@ func (s *Service) Sign(ctx context.Context, actorID, id int64) (Record, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// El WHERE exige borrador: solo se firma una vez.
+	// Secuencia global del encadenamiento: el siguiente número en toda la tabla.
+	// Se lee dentro de la misma transacción para que dos firmas concurrentes no
+	// repitan un mismo chain_seq (que es UNIQUE).
+	var maxSeq int64 = -1
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(chain_seq), 0) FROM clinical_records").Scan(&maxSeq); err != nil {
+		return Record{}, fmt.Errorf("leer el último número de secuencia: %w", err)
+	}
+	chainSeq := maxSeq + 1
+
+	parentHash, err := parentEntryHash(ctx, tx, current.CorrectsRecordID)
+	if err != nil {
+		return Record{}, err
+	}
+
+	// La huella se calcula una sola vez desde el contenido ya cargado; no incluye
+	// SignedAt ni UpdatedAt, así que re-firmar el mismo contenido no la cambia.
+	entryHash := s.entryHash(current)
+
+	// El WHERE exige borrador: solo se firma una vez. Se sella todo junto — sello,
+	// huella y posición en cadena — para que entry_hash nunca quede a medias
+	// frente a chain_seq/signed_at (lo exige el CHECK de la migración 0008).
 	res, err := tx.ExecContext(ctx,
-		"UPDATE clinical_records SET signed_by = ?, signed_at = ?, updated_at = ? WHERE id = ? AND signed_at IS NULL",
-		actorID, stamp(now), stamp(now), id)
+		"UPDATE clinical_records SET signed_by = ?, signed_at = ?, updated_at = ?, entry_hash = ?, chain_seq = ?, prev_hash = ? WHERE id = ? AND signed_at IS NULL",
+		actorID, stamp(now), stamp(now), entryHash, chainSeq, parentHash, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("firmar el registro: %w", err)
 	}
@@ -247,6 +273,9 @@ func (s *Service) Sign(ctx context.Context, actorID, id int64) (Record, error) {
 	signed.SignedBy = actorID
 	signed.SignedAt = now
 	signed.UpdatedAt = now
+	signed.EntryHash = entryHash
+	signed.ChainSeq = chainSeq
+	signed.PrevHash = parentHash
 	if err := s.audit(ctx, tx, actorID, "clinical.record.sign", id, signed); err != nil {
 		return Record{}, err
 	}
@@ -254,6 +283,39 @@ func (s *Service) Sign(ctx context.Context, actorID, id int64) (Record, error) {
 		return Record{}, fmt.Errorf("confirmar la firma: %w", err)
 	}
 	return signed, nil
+}
+
+// canonicalEntry arma la representación canónica del contenido firmado de un
+// registro. Solo incluye los datos que definen "qué" se firmó; excluye SignedAt y
+// UpdatedAt para que re-firmar el mismo contenido no vuelva a cambiar la huella,
+// y usa un orden fijo explícito para que sea determinista e independiente de
+// cualquier cambio en Record.
+func canonicalEntry(r Record) string {
+	return fmt.Sprintf(
+		"kind=%s|professional_id=%d|corrects_record_id=%d|previous_text=%s|corrected_text=%s|reason=%s|content=%s",
+		r.Kind, r.ProfessionalID, r.CorrectsRecordID, r.PreviousText, r.CorrectedText, r.Reason, r.Content)
+}
+
+// entryHash calcula la huella canónica (hex SHA-256) del contenido firmado. Se
+// llama una sola vez, al finalizar la firma, para sellar lo que quedó escrito.
+func (s *Service) entryHash(r Record) string {
+	sum := sha256.Sum256([]byte(canonicalEntry(r)))
+	return hex.EncodeToString(sum[:])
+}
+
+// parentEntryHash devuelve la huella del registro que este corrige (PrevHash), o
+// "" cuando no corrige a nadie. Se lee dentro de tx para mantener el cambio y la
+// lectura atómicos; como un original firmado es inmutable, su huella nunca cambia
+// entre ahora y el commit.
+func parentEntryHash(ctx context.Context, tx *sql.Tx, correctsID int64) (string, error) {
+	if correctsID == 0 {
+		return "", nil
+	}
+	var h sql.NullString
+	if err := tx.QueryRowContext(ctx, "SELECT entry_hash FROM clinical_records WHERE id = ?", correctsID).Scan(&h); err != nil {
+		return "", fmt.Errorf("leer la huella del registro a corregir: %w", err)
+	}
+	return h.String, nil
 }
 
 // CorrectionInput reúne los datos de una nota aclaratoria. El paciente no se
@@ -354,6 +416,36 @@ func (s *Service) CreateCorrection(ctx context.Context, actorID, correctsID int6
 func (s *Service) CorrectionsFor(ctx context.Context, recordID int64) ([]Record, error) {
 	return s.query(ctx,
 		"SELECT "+recordColumns+" FROM clinical_records WHERE corrects_record_id = ? ORDER BY id", recordID)
+}
+
+// VerifyIntegrity comprueba que un registro firmado no ha sido alterado por fuera
+// de la aplicación. Re-calcula la huella del contenido actual y la compara con la
+// que se firmó; si difieren, o el enlace a la cadena (PrevHash) apunta a una
+// huella distinta de la de su original, devuelve ErrRecordTampered. Un registro
+// sin encadenamiento solo comprueba su propia huella.
+func (s *Service) VerifyIntegrity(ctx context.Context, id int64) error {
+	r, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	want := canonicalEntry(r)
+	sum := sha256.Sum256([]byte(want))
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), r.EntryHash) {
+		return fmt.Errorf("%w: la huella del contenido no coincide", ErrRecordTampered)
+	}
+
+	if r.PrevHash != "" {
+		parent, err := s.Get(ctx, r.CorrectsRecordID)
+		if err != nil {
+			return fmt.Errorf("%w: el original ya no existe", ErrRecordTampered)
+		}
+		sum := sha256.Sum256([]byte(canonicalEntry(parent)))
+		if !strings.EqualFold(hex.EncodeToString(sum[:]), r.PrevHash) {
+			return fmt.Errorf("%w: el enlace de la cadena no coincide", ErrRecordTampered)
+		}
+	}
+	return nil
 }
 
 // Get devuelve un registro por su identificador.
