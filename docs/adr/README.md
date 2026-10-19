@@ -36,3 +36,5 @@ un ADR nuevo que la sucede.
 | [0021](0021-sin-cifrado-de-la-base-viva.md) | La base viva no se cifra en la v1 |
 | [0022](0022-correccion-administrativa.md) | La corrección administrativa no toca el acto clínico |
 | [0023](0023-agenda-de-citas.md) | La agenda conserva la cita y su historia como eventos |
+| [0024](0024-rescate-del-administrador.md) | El rescate del administrador es por presencia física |
+| [0025](0025-auditoria-en-transaccion.md) | La bitácora se escribe en transacción para no bifurcar la cadena |

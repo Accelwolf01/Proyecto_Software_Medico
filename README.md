@@ -31,3 +31,26 @@ La decisión y sus consecuencias están documentadas en
 [ADR 0021](docs/adr/0021-sin-cifrado-de-la-base-viva.md). El cifrado de la base
 viva queda diferido, no descartado: el acceso a datos se mantiene preparado para
 añadirlo más adelante sin reescribir la aplicación.
+
+## Si se pierde la contraseña del administrador
+
+El rescate es por **presencia física**, no por una llave: quien tenga acceso al
+equipo del servidor puede fijar una contraseña nueva para el único
+superadministrador activo. Por eso el servidor debe estar detenido y el rescate
+queda registrado para siempre en la bitácora, con la marca de tiempo del
+servidor y la máquina donde se ejecutó.
+
+1. Detené el servidor.
+2. En esa misma máquina, desde la carpeta del ejecutable:
+
+   ```text
+   consultorios.exe rescate-admin -data "C:\ruta\a\los\datos"
+   ```
+
+   Si hay más de un superadministrador activo, agregá `-usuario <nombre>`.
+3. Escribí el nombre de usuario para confirmar y la contraseña nueva dos veces.
+4. Arrancá el servidor e iniciá sesión con la contraseña nueva.
+
+El rescate cierra las sesiones abiertas de esa cuenta y borra su PIN. La
+decisión y sus límites están en
+[ADR 0024](docs/adr/0024-rescate-del-administrador.md).
