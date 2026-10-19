@@ -215,6 +215,15 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("POST /api/patients/{id}/data-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsDataAuth, s.handleRevokeDataAuthorization))
 	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRecordThirdPartyAuthorization))
 	mux.HandleFunc("POST /api/patients/{id}/third-party-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsThirdParty, s.handleRevokeThirdPartyAuthorization))
+
+	// Alergias y antecedentes: contenido clínico del paciente. Leer exige el
+	// permiso clínico de lectura; registrar y resolver, el de escritura.
+	mux.HandleFunc("GET /api/patients/{id}/allergies", s.authGuard(accessPermission, permClinicalRead, s.handleListAllergies))
+	mux.HandleFunc("POST /api/patients/{id}/allergies", s.authGuard(accessPermission, permClinicalWrite, s.handleRecordAllergy))
+	mux.HandleFunc("POST /api/patients/{id}/allergies/{allergyID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveAllergy))
+	mux.HandleFunc("GET /api/patients/{id}/history", s.authGuard(accessPermission, permClinicalRead, s.handleListHistory))
+	mux.HandleFunc("POST /api/patients/{id}/history", s.authGuard(accessPermission, permClinicalWrite, s.handleRecordHistory))
+	mux.HandleFunc("POST /api/patients/{id}/history/{historyID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveHistory))
 }
 
 // registerCatalog registra las rutas de parametrización: campos y
@@ -437,6 +446,18 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "la autorización ya estaba revocada")
 	case errors.Is(err, patients.ErrInvalidAuthorization):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrAllergyNotFound):
+		writeError(w, http.StatusNotFound, "la alergia no existe")
+	case errors.Is(err, patients.ErrInvalidAllergy):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrAlreadyResolved):
+		writeError(w, http.StatusConflict, "la alergia ya estaba resuelta")
+	case errors.Is(err, patients.ErrHistoryNotFound):
+		writeError(w, http.StatusNotFound, "el antecedente no existe")
+	case errors.Is(err, patients.ErrInvalidHistory):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrHistoryAlreadyResolved):
+		writeError(w, http.StatusConflict, "el antecedente ya estaba resuelto")
 	case errors.Is(err, fields.ErrFieldNotFound):
 		writeError(w, http.StatusNotFound, "el campo no existe")
 	case errors.Is(err, fields.ErrFieldKeyTaken):
