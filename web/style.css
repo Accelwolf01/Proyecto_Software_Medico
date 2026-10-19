@@ -608,3 +608,82 @@ body {
   max-width: none;
 }
 
+
+/* --- Agenda --- */
+.boton--activo {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.agenda-dia {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.agenda-dia__titulo {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+  text-transform: capitalize;
+}
+.cita {
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid var(--color-accent);
+  border-radius: 0 0.4rem 0.4rem 0;
+}
+.cita + .cita {
+  margin-top: 0.5rem;
+}
+.cita__cabecera {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.cita__hora {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.cita__paciente {
+  flex: 1;
+}
+.cita .acciones {
+  margin-top: 0.4rem;
+}
+.cita--arrived {
+  border-left-color: var(--color-ok);
+}
+.cita--cancelled,.cita--no_show {
+  border-left-color: var(--color-fail);
+}
+.cita--cancelled {
+  opacity: 0.65;
+}
+.cita--completed {
+  border-left-color: var(--color-border);
+}
+.cita__estado--scheduled {
+  color: var(--color-accent);
+}
+.cita__estado--arrived {
+  color: var(--color-ok);
+}
+.cita__estado--cancelled,.cita__estado--no_show {
+  color: var(--color-fail);
+}
+.cita-evento {
+  padding: 0.45rem 0;
+  border-bottom: 1px dashed var(--color-border);
+}
+.cita-evento:last-child {
+  border-bottom: none;
+}
+.cita-evento p {
+  margin: 0.2rem 0;
+}
+

@@ -203,6 +203,7 @@
     if (clave === "patients") { pintarPacientes(); return; }
     if (clave === "catalog") { pintarParametrizacion(); return; }
     if (clave === "audit") { pintarAuditoria(); return; }
+    if (clave === "appointments") { pintarAgenda(); return; }
     pintarPendiente(clave);
   }
 
@@ -1988,6 +1989,423 @@
     pedir("PUT", "/api/catalog/specialties/" + encodeURIComponent(code) + "/encounter-template", { fields: fields }).then(function (r) {
       if (r.ok) { cargarPlantillaEspecialidad(code, contenedor); }
       else { window.alert(r.datos.error || "No se pudo guardar la plantilla."); }
+    });
+  }
+
+  // --- Sección de agenda -------------------------------------------------
+  //
+  // La agenda se lee por ventana: la interfaz calcula los límites del día local y
+  // los envía como instantes absolutos. El servidor no adivina qué es "hoy" para
+  // el consultorio. Las citas nunca se borran: cancelar o reprogramar agrega un
+  // evento y la cita sigue visible, marcada.
+
+  var agenda = { fecha: "", modo: "dia", profesional: 0 };
+
+  var ESTADOS_CITA = {
+    scheduled: "Agendada",
+    arrived: "Llegó",
+    cancelled: "Cancelada",
+    no_show: "No asistió",
+    completed: "Atendida"
+  };
+
+  var EVENTOS_CITA = {
+    created: "Cita agendada",
+    rescheduled: "Reprogramada",
+    cancelled: "Cancelada",
+    no_show: "Inasistencia",
+    arrived: "Llegada registrada",
+    completed: "Cerrada con la atención"
+  };
+
+  function dosDigitos(valor) { return valor < 10 ? "0" + valor : String(valor); }
+
+  function isoDia(fecha) {
+    return fecha.getFullYear() + "-" + dosDigitos(fecha.getMonth() + 1) + "-" + dosDigitos(fecha.getDate());
+  }
+
+  function fechaDeISO(valor) {
+    var partes = String(valor).split("-");
+    return new Date(Number(partes[0]), Number(partes[1]) - 1, Number(partes[2]));
+  }
+
+  function fechaHoraLocal(dia, hora) {
+    var d = String(dia).split("-");
+    var h = String(hora || "00:00").split(":");
+    return new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2]), Number(h[0]), Number(h[1]));
+  }
+
+  function sumarDias(fecha, dias) {
+    return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + dias);
+  }
+
+  function inicioDeSemana(fecha) {
+    var desdeLunes = (fecha.getDay() + 6) % 7;
+    return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() - desdeLunes);
+  }
+
+  function horaCorta(valor) {
+    var d = new Date(valor);
+    return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function diaLargo(fecha) {
+    return fecha.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
+  }
+
+  // rangoAgenda devuelve los límites locales y los días a pintar.
+  function rangoAgenda() {
+    var base = fechaDeISO(agenda.fecha);
+    if (agenda.modo === "semana") {
+      var inicio = inicioDeSemana(base);
+      var dias = [];
+      for (var i = 0; i < 7; i++) { dias.push(sumarDias(inicio, i)); }
+      return { desde: inicio, hasta: sumarDias(inicio, 7), dias: dias };
+    }
+    return { desde: base, hasta: sumarDias(base, 1), dias: [base] };
+  }
+
+  function profesionalesDeAgenda() {
+    return pedir("GET", "/api/appointments/professionals").then(function (r) {
+      return r.ok ? (r.datos.professionals || []) : [];
+    });
+  }
+
+  function pintarAgenda() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Agenda", "seccion-titulo"));
+    if (!agenda.fecha) { agenda.fecha = isoDia(new Date()); }
+
+    profesionalesDeAgenda().then(function (profesionales) {
+      cont.appendChild(barraAgenda(profesionales));
+      var destino = texto("div", undefined, "agenda");
+      cont.appendChild(destino);
+      cargarCitas(destino);
+    });
+  }
+
+  function barraAgenda(profesionales) {
+    var barra = texto("div", undefined, "barra-filtros");
+
+    var selectorFecha = texto("input");
+    selectorFecha.type = "date";
+    selectorFecha.value = agenda.fecha;
+    selectorFecha.setAttribute("aria-label", "Fecha de la agenda");
+    selectorFecha.addEventListener("change", function () {
+      if (selectorFecha.value) { agenda.fecha = selectorFecha.value; pintarAgenda(); }
+    });
+    barra.appendChild(selectorFecha);
+
+    var dia = boton("Día", "boton boton--secundario" + (agenda.modo === "dia" ? " boton--activo" : ""), function () {
+      agenda.modo = "dia"; pintarAgenda();
+    });
+    var semana = boton("Semana", "boton boton--secundario" + (agenda.modo === "semana" ? " boton--activo" : ""), function () {
+      agenda.modo = "semana"; pintarAgenda();
+    });
+    barra.appendChild(dia);
+    barra.appendChild(semana);
+
+    var selectorProfesional = texto("select");
+    selectorProfesional.setAttribute("aria-label", "Profesional");
+    selectorProfesional.appendChild(new Option("Todos los profesionales", "0"));
+    profesionales.forEach(function (profesional) {
+      selectorProfesional.appendChild(new Option(profesional.full_name, String(profesional.id)));
+    });
+    selectorProfesional.value = String(agenda.profesional);
+    selectorProfesional.addEventListener("change", function () {
+      agenda.profesional = Number(selectorProfesional.value) || 0;
+      pintarAgenda();
+    });
+    barra.appendChild(selectorProfesional);
+
+    if (puede("appointments.manage")) {
+      barra.appendChild(boton("Nueva cita", "boton", function () { panelNuevaCita(profesionales); }));
+    }
+    return barra;
+  }
+
+  function cargarCitas(destino) {
+    var rango = rangoAgenda();
+    var ruta = "/api/appointments?from=" + encodeURIComponent(rango.desde.toISOString()) +
+      "&to=" + encodeURIComponent(rango.hasta.toISOString());
+    if (agenda.profesional) { ruta += "&professional_id=" + agenda.profesional; }
+
+    pedir("GET", ruta).then(function (r) {
+      if (!r.ok) {
+        destino.appendChild(texto("p", r.datos.error || "No se pudo leer la agenda.", "aviso aviso--error"));
+        return;
+      }
+      var citas = r.datos.appointments || [];
+      rango.dias.forEach(function (dia) {
+        var grupo = texto("section", undefined, "agenda-dia");
+        grupo.appendChild(texto("h3", diaLargo(dia), "agenda-dia__titulo"));
+        var delDia = citas.filter(function (cita) { return isoDia(new Date(cita.starts_at)) === isoDia(dia); });
+        if (delDia.length === 0) {
+          grupo.appendChild(texto("p", "Sin citas.", "subtitulo"));
+        } else {
+          delDia.forEach(function (cita) { grupo.appendChild(tarjetaCita(cita)); });
+        }
+        destino.appendChild(grupo);
+      });
+    });
+  }
+
+  function tarjetaCita(cita) {
+    var tarjeta = texto("article", undefined, "cita cita--" + cita.status);
+
+    var cabecera = texto("div", undefined, "cita__cabecera");
+    cabecera.appendChild(texto("span", horaCorta(cita.starts_at) + "–" + horaCorta(cita.ends_at), "cita__hora"));
+    cabecera.appendChild(texto("strong", cita.patient_name, "cita__paciente"));
+    cabecera.appendChild(texto("span", ESTADOS_CITA[cita.status] || cita.status, "insignia cita__estado--" + cita.status));
+    tarjeta.appendChild(cabecera);
+
+    tarjeta.appendChild(texto("p", cita.professional_name + (cita.specialty_code ? " · " + cita.specialty_code : ""), "subtitulo"));
+    if (cita.notes) { tarjeta.appendChild(texto("p", cita.notes)); }
+
+    var acciones = texto("div", undefined, "acciones");
+    if (puede("appointments.manage") && cita.status === "scheduled") {
+      acciones.appendChild(boton("Llegó", "boton boton--secundario", function () {
+        accionCita(cita.id, "arrive", undefined);
+      }));
+      acciones.appendChild(boton("Reprogramar", "boton boton--secundario", function () {
+        panelReprogramar(cita);
+      }));
+      acciones.appendChild(boton("No asistió", "boton boton--secundario", function () {
+        panelMotivo("no_show", cita);
+      }));
+      acciones.appendChild(boton("Cancelar", "boton boton--secundario", function () {
+        panelMotivo("cancel", cita);
+      }));
+    }
+    if (puede("appointments.manage") && cita.status === "arrived") {
+      acciones.appendChild(boton("Enlazar atención", "boton", function () { panelEnlazar(cita); }));
+    }
+    acciones.appendChild(boton("Historia", "boton boton--secundario", function () { panelHistoriaCita(cita); }));
+    tarjeta.appendChild(acciones);
+    return tarjeta;
+  }
+
+  function accionCita(id, accion, cuerpo) {
+    pedir("POST", "/api/appointments/" + id + "/" + accion, cuerpo).then(function (r) {
+      if (r.ok) { pintarAgenda(); }
+      else { window.alert(r.datos.error || "No se pudo completar la acción."); }
+    });
+  }
+
+  function panelDeAgenda(titulo, subtitulo) {
+    limpiarPaneles("panel-agenda");
+    var panel = texto("section", undefined, "panel panel-agenda");
+    panel.appendChild(texto("h3", titulo));
+    if (subtitulo) { panel.appendChild(texto("p", subtitulo, "subtitulo")); }
+    $("contenido").appendChild(panel);
+    return panel;
+  }
+
+  function panelNuevaCita(profesionales) {
+    if (!puede("patients.read")) {
+      window.alert("Para agendar hace falta ver el padrón de pacientes.");
+      return;
+    }
+    var panel = panelDeAgenda("Nueva cita", "El horario lo fija quien agenda.");
+    var form = texto("form", undefined, "formulario formulario--en-linea");
+    form.innerHTML =
+      '<label>Paciente <select name="patient_id" required></select></label>' +
+      '<label>Profesional <select name="professional_id" required></select></label>' +
+      '<label>Fecha <input name="fecha" type="date" required></label>' +
+      '<label>Hora <input name="hora" type="time" required></label>' +
+      '<label>Duración <select name="duracion">' +
+      '<option value="15">15 min</option><option value="30">30 min</option>' +
+      '<option value="45">45 min</option><option value="60">60 min</option></select></label>' +
+      '<label>Notas <input name="notes"></label>' +
+      '<button type="submit">Agendar</button>' +
+      '<p class="aviso aviso--error" data-error="nueva-cita" role="alert"></p>';
+    panel.appendChild(form);
+    form.elements.fecha.value = agenda.fecha;
+    form.elements.hora.value = "09:00";
+    form.elements.duracion.value = "30";
+
+    var selector = form.elements.professional_id;
+    profesionales.forEach(function (profesional) {
+      selector.appendChild(new Option(profesional.full_name, String(profesional.id)));
+    });
+    if (agenda.profesional) { selector.value = String(agenda.profesional); }
+
+    pedir("GET", "/api/patients").then(function (r) {
+      var pacientes = r.ok ? (r.datos.patients || []) : [];
+      var destino = form.elements.patient_id;
+      if (pacientes.length === 0) {
+        destino.appendChild(new Option("No hay pacientes registrados", ""));
+        return;
+      }
+      destino.appendChild(new Option("Elegir paciente", ""));
+      pacientes.forEach(function (paciente) {
+        destino.appendChild(new Option(paciente.full_name, String(paciente.id)));
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      aviso("nueva-cita", "");
+      var datos = leer(form);
+      if (!datos.patient_id) { aviso("nueva-cita", "Elegí un paciente."); return; }
+      var inicio = fechaHoraLocal(datos.fecha, datos.hora);
+      var fin = new Date(inicio.getTime() + (parseInt(datos.duracion, 10) || 30) * 60000);
+      pedir("POST", "/api/appointments", {
+        patient_id: Number(datos.patient_id),
+        professional_id: Number(datos.professional_id),
+        starts_at: inicio.toISOString(),
+        ends_at: fin.toISOString(),
+        notes: datos.notes
+      }).then(function (r) {
+        if (r.ok) { pintarAgenda(); }
+        else { aviso("nueva-cita", r.datos.error || "No se pudo agendar la cita."); }
+      });
+    });
+  }
+
+  function panelReprogramar(cita) {
+    var inicio = new Date(cita.starts_at);
+    var panel = panelDeAgenda("Reprogramar la cita", cita.patient_name + " · " + fecha(cita.starts_at));
+    var form = texto("form", undefined, "formulario formulario--en-linea");
+    form.innerHTML =
+      '<label>Fecha <input name="fecha" type="date" required></label>' +
+      '<label>Hora <input name="hora" type="time" required></label>' +
+      '<label>Duración <select name="duracion">' +
+      '<option value="15">15 min</option><option value="30">30 min</option>' +
+      '<option value="45">45 min</option><option value="60">60 min</option></select></label>' +
+      '<label>Motivo <select name="reason_code" required></select></label>' +
+      '<label>Explicación (opcional) <input name="reason_text"></label>' +
+      '<button type="submit">Mover la cita</button>' +
+      '<p class="aviso aviso--error" data-error="reprogramar" role="alert"></p>';
+    panel.appendChild(form);
+    form.elements.fecha.value = isoDia(inicio);
+    form.elements.hora.value = dosDigitos(inicio.getHours()) + ":" + dosDigitos(inicio.getMinutes());
+    form.elements.duracion.value = String(cita.duration_minutes);
+
+    var selector = form.elements.reason_code;
+    pedir("GET", "/api/appointments/reasons?kind=reschedule").then(function (r) {
+      (r.ok ? (r.datos.reasons || []) : []).forEach(function (motivo) {
+        selector.appendChild(new Option(motivo.label, motivo.code));
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      aviso("reprogramar", "");
+      var datos = leer(form);
+      var nuevoInicio = fechaHoraLocal(datos.fecha, datos.hora);
+      var nuevoFin = new Date(nuevoInicio.getTime() + (parseInt(datos.duracion, 10) || 30) * 60000);
+      pedir("POST", "/api/appointments/" + cita.id + "/reschedule", {
+        starts_at: nuevoInicio.toISOString(),
+        ends_at: nuevoFin.toISOString(),
+        reason_code: datos.reason_code,
+        reason_text: datos.reason_text
+      }).then(function (r) {
+        if (r.ok) { pintarAgenda(); }
+        else { aviso("reprogramar", r.datos.error || "No se pudo reprogramar la cita."); }
+      });
+    });
+  }
+
+  function panelMotivo(tipo, cita) {
+    var esCancelacion = tipo === "cancel";
+    var panel = panelDeAgenda(
+      esCancelacion ? "Cancelar la cita" : "Registrar la inasistencia",
+      cita.patient_name + " · " + fecha(cita.starts_at)
+    );
+    var form = texto("form", undefined, "formulario formulario--en-linea");
+    form.innerHTML =
+      '<label>Motivo <select name="reason_code" required></select></label>' +
+      '<label>Explicación <input name="reason_text"></label>' +
+      '<button type="submit">' + (esCancelacion ? "Cancelar la cita" : "Registrar la inasistencia") + '</button>' +
+      '<p class="aviso aviso--error" data-error="motivo-cita" role="alert"></p>';
+    panel.appendChild(form);
+
+    var selector = form.elements.reason_code;
+    pedir("GET", "/api/appointments/reasons?kind=" + tipo).then(function (r) {
+      (r.ok ? (r.datos.reasons || []) : []).forEach(function (motivo) {
+        selector.appendChild(new Option(motivo.label, motivo.code));
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      aviso("motivo-cita", "");
+      var datos = leer(form);
+      pedir("POST", "/api/appointments/" + cita.id + "/" + (esCancelacion ? "cancel" : "no-show"), {
+        reason_code: datos.reason_code,
+        reason_text: datos.reason_text
+      }).then(function (r) {
+        if (r.ok) { pintarAgenda(); }
+        else { aviso("motivo-cita", r.datos.error || "No se pudo registrar el motivo."); }
+      });
+    });
+  }
+
+  function panelEnlazar(cita) {
+    var panel = panelDeAgenda("Enlazar con la atención", cita.patient_name + " · " + fecha(cita.starts_at));
+    var lista = texto("div");
+    panel.appendChild(lista);
+
+    pedir("GET", "/api/patients/" + cita.patient_id + "/clinical/records").then(function (r) {
+      if (!r.ok) {
+        lista.appendChild(texto("p", r.datos.error || "No se pudo leer la historia clínica.", "aviso aviso--error"));
+        return;
+      }
+      var registros = (r.datos.records || []).filter(function (registro) { return registro.kind === "encounter"; });
+      if (registros.length === 0) {
+        lista.appendChild(texto("p", "El paciente todavía no tiene atenciones para enlazar.", "subtitulo"));
+        return;
+      }
+      registros.forEach(function (registro) {
+        var fila = texto("div", undefined, "cita-evento");
+        fila.appendChild(texto("strong", fecha(registro.created_at)));
+        fila.appendChild(texto("p", recortar(registro.content, 120)));
+        fila.appendChild(boton("Enlazar esta atención", "boton", function () {
+          pedir("POST", "/api/appointments/" + cita.id + "/link-encounter", { record_id: registro.id }).then(function (enlace) {
+            if (enlace.ok) { pintarAgenda(); }
+            else { window.alert(enlace.datos.error || "No se pudo enlazar la atención."); }
+          });
+        }));
+        lista.appendChild(fila);
+      });
+    });
+  }
+
+  function panelHistoriaCita(cita) {
+    var panel = panelDeAgenda("Historia de la cita", cita.patient_name + " · " + fecha(cita.starts_at));
+    var lista = texto("div");
+    panel.appendChild(lista);
+
+    Promise.all([
+      pedir("GET", "/api/appointments/" + cita.id),
+      pedir("GET", "/api/appointments/reasons?kind=cancel"),
+      pedir("GET", "/api/appointments/reasons?kind=no_show"),
+      pedir("GET", "/api/appointments/reasons?kind=reschedule")
+    ]).then(function (resultados) {
+      if (!resultados[0].ok) {
+        lista.appendChild(texto("p", resultados[0].datos.error || "No se pudo leer la historia de la cita.", "aviso aviso--error"));
+        return;
+      }
+      var etiquetas = {};
+      [resultados[1], resultados[2], resultados[3]].forEach(function (r) {
+        (r.ok ? (r.datos.reasons || []) : []).forEach(function (motivo) { etiquetas[motivo.code] = motivo.label; });
+      });
+      (resultados[0].datos.events || []).forEach(function (evento) {
+        var linea = texto("div", undefined, "cita-evento");
+        linea.appendChild(texto("strong", EVENTOS_CITA[evento.kind] || evento.kind));
+        linea.appendChild(texto("span", " · " + fecha(evento.occurred_at)));
+        linea.appendChild(texto("span", " · " + (evento.actor_name || "usuario " + evento.actor_id)));
+        if (evento.reason_code) {
+          linea.appendChild(texto("p", (etiquetas[evento.reason_code] || evento.reason_code) +
+            (evento.reason_text ? ": " + evento.reason_text : "")));
+        }
+        if (evento.kind === "rescheduled") {
+          linea.appendChild(texto("p", "De " + fecha(evento.previous_starts_at) + " a " + fecha(evento.new_starts_at)));
+        }
+        lista.appendChild(linea);
+      });
     });
   }
 
