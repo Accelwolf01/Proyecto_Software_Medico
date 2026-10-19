@@ -1997,31 +1997,305 @@
   //
   // El tipo de documento es un dato del consultorio y la plantilla se publica
   // por versiones. Publicar nunca edita la versión anterior: el documento
-  // emitido queda atado a la versión con la que se emitió.
+  // emitido queda atado a la versión con la que se emitió y guarda su texto ya
+  // resuelto, su número y su huella.
+
+  // MARCADORES_DOCUMENTO son los que resuelve el servidor; la interfaz no pide
+  // valores para ellos. Debe coincidir con internal/documents/issue.go.
+  var MARCADORES_DOCUMENTO = {
+    paciente: true,
+    paciente_documento: true,
+    fecha: true,
+    numero: true,
+    profesional: true,
+    tipo: true
+  };
+
+  // marcadoresPropios devuelve, sin repetir, las claves que la plantilla pide
+  // al usuario. El patrón espeja el del servidor: {{clave}}.
+  function marcadoresPropios(cuerpo) {
+    var claves = [];
+    var vistos = {};
+    var patron = /\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g;
+    var encontrado;
+    while ((encontrado = patron.exec(String(cuerpo || ""))) !== null) {
+      var clave = encontrado[1].toLowerCase();
+      if (MARCADORES_DOCUMENTO[clave] || vistos[clave]) { continue; }
+      vistos[clave] = true;
+      claves.push(clave);
+    }
+    return claves;
+  }
+
+  function nombreMarcador(clave) {
+    var limpio = clave.replace(/_/g, " ");
+    return limpio.charAt(0).toUpperCase() + limpio.slice(1);
+  }
 
   function pintarDocumentos() {
     var cont = $("contenido");
     limpiarNodo(cont);
     cont.appendChild(texto("h2", "Documentos", "seccion-titulo"));
 
-    var panelTipos = texto("section", undefined, "panel");
-    panelTipos.appendChild(texto("h3", "Tipos de documento"));
-    panelTipos.appendChild(texto("p", "El tipo define el nombre, el prefijo del número correlativo y si exige paciente. Desactivar un tipo no borra sus documentos.", "subtitulo"));
-    var listaTipos = texto("div");
-    listaTipos.id = "lista-tipos-documento";
-    panelTipos.appendChild(listaTipos);
-    cont.appendChild(panelTipos);
+    if (puede("documents.issue")) {
+      panelEmisionDocumento(cont);
+    }
+    if (puede("documents.read")) {
+      panelDocumentosEmitidos(cont);
 
-    var panelPlantillas = texto("section", undefined, "panel");
-    panelPlantillas.appendChild(texto("h3", "Plantillas versionadas"));
-    panelPlantillas.appendChild(texto("p", "Cada publicación agrega una versión. La anterior queda intacta y sigue respaldando los documentos ya emitidos.", "subtitulo"));
-    var editor = texto("div");
-    editor.id = "editor-plantilla-documento";
-    panelPlantillas.appendChild(editor);
-    cont.appendChild(panelPlantillas);
+      var panelTipos = texto("section", undefined, "panel");
+      panelTipos.appendChild(texto("h3", "Tipos de documento"));
+      panelTipos.appendChild(texto("p", "El tipo define el nombre, el prefijo del número correlativo y si exige paciente. Desactivar un tipo no borra sus documentos.", "subtitulo"));
+      var listaTipos = texto("div");
+      listaTipos.id = "lista-tipos-documento";
+      panelTipos.appendChild(listaTipos);
+      cont.appendChild(panelTipos);
 
-    cargarTiposDocumento();
-    cargarEditorPlantillaDocumento();
+      var panelPlantillas = texto("section", undefined, "panel");
+      panelPlantillas.appendChild(texto("h3", "Plantillas versionadas"));
+      panelPlantillas.appendChild(texto("p", "Cada publicación agrega una versión. La anterior queda intacta y sigue respaldando los documentos ya emitidos.", "subtitulo"));
+      var editor = texto("div");
+      editor.id = "editor-plantilla-documento";
+      panelPlantillas.appendChild(editor);
+      cont.appendChild(panelPlantillas);
+
+      cargarTiposDocumento();
+      cargarEditorPlantillaDocumento();
+    }
+  }
+
+  // panelEmisionDocumento arma el formulario de emisión. El tipo se elige entre
+  // los que tienen plantilla publicada; los campos salen de los marcadores que
+  // la plantilla vigente deja al usuario.
+  function panelEmisionDocumento(cont) {
+    var panel = texto("section", undefined, "panel");
+    panel.appendChild(texto("h3", "Emitir documento"));
+    panel.appendChild(texto("p", "Al emitir, el texto se resuelve y se guarda congelado con su número, su versión de plantilla y su huella. Cambiar la plantilla después no altera lo emitido.", "subtitulo"));
+
+    var form = texto("form", undefined, "formulario formulario--documento");
+    form.innerHTML =
+      '<label>Tipo de documento <select name="type_code" required></select></label>' +
+      '<div class="emision-paciente oculto" id="emision-paciente-documento">' +
+      '  <label>Paciente <input type="search" id="busqueda-paciente-documento" placeholder="Nombre o documento"></label>' +
+      '  <div class="acciones"><button type="button" class="boton boton--secundario" id="buscar-paciente-documento">Buscar paciente</button></div>' +
+      '  <div id="resultados-paciente-documento" class="resultados-paciente"></div>' +
+      '  <p id="paciente-elegido-documento" class="subtitulo">Ningún paciente elegido.</p>' +
+      '</div>' +
+      '<div id="campos-emision-documento" class="campos-emision"></div>' +
+      '<div class="acciones"><button type="submit" class="boton">Emitir documento</button></div>';
+    panel.appendChild(form);
+
+    var resultado = texto("div");
+    resultado.id = "resultado-emision-documento";
+    panel.appendChild(resultado);
+    cont.appendChild(panel);
+
+    var select = form.querySelector('[name="type_code"]');
+    var campos = $("campos-emision-documento");
+    var bloquePaciente = $("emision-paciente-documento");
+    var resultadosPaciente = $("resultados-paciente-documento");
+    var elegido = null;
+    var tiposPorCodigo = {};
+
+    pedir("GET", "/api/document-templates").then(function (r) {
+      if (!r.ok) {
+        select.appendChild(new Option("No se pudieron leer los tipos", ""));
+        return;
+      }
+      var listos = (r.datos.templates || []).filter(function (item) {
+        return item.has_template && item.type && item.type.enabled;
+      });
+      if (listos.length === 0) {
+        select.appendChild(new Option("No hay tipos con plantilla publicada", ""));
+        return;
+      }
+      select.appendChild(new Option("Elija un tipo de documento", ""));
+      listos.forEach(function (item) {
+        tiposPorCodigo[item.type.code] = item.type;
+        select.appendChild(new Option(item.type.name + " (" + item.type.number_prefix + ")", item.type.code));
+      });
+    });
+
+    function elegirPaciente(paciente) {
+      elegido = paciente;
+      $("paciente-elegido-documento").textContent = "Paciente: " + paciente.full_name +
+        (paciente.document_number ? " · " + paciente.document_number : "");
+      limpiarNodo(resultadosPaciente);
+    }
+
+    function buscarPaciente() {
+      var consulta = $("busqueda-paciente-documento").value;
+      limpiarNodo(resultadosPaciente);
+      pedir("GET", "/api/patients?q=" + encodeURIComponent(consulta || "")).then(function (r) {
+        var pacientes = (r.datos && r.datos.patients) || [];
+        if (pacientes.length === 0) {
+          resultadosPaciente.appendChild(texto("p", "No hay pacientes que coincidan.", "subtitulo"));
+          return;
+        }
+        pacientes.slice(0, 8).forEach(function (paciente) {
+          var fila = texto("div", undefined, "resultado-paciente");
+          fila.appendChild(texto("span", paciente.full_name + (paciente.document_number ? " · " + paciente.document_number : "")));
+          fila.appendChild(boton("Elegir", "boton boton--secundario", function () { elegirPaciente(paciente); }));
+          resultadosPaciente.appendChild(fila);
+        });
+      });
+    }
+
+    $("buscar-paciente-documento").addEventListener("click", buscarPaciente);
+    $("busqueda-paciente-documento").addEventListener("keydown", function (evento) {
+      if (evento.key === "Enter") { evento.preventDefault(); buscarPaciente(); }
+    });
+
+    select.addEventListener("change", function () {
+      var tipo = tiposPorCodigo[select.value];
+      limpiarNodo(campos);
+      limpiarNodo(resultado);
+      elegido = null;
+      $("paciente-elegido-documento").textContent = "Ningún paciente elegido.";
+      limpiarNodo(resultadosPaciente);
+      bloquePaciente.classList.toggle("oculto", !tipo || !tipo.requires_patient);
+      if (!tipo) { return; }
+
+      pedir("GET", "/api/document-templates/" + encodeURIComponent(tipo.code)).then(function (r) {
+        if (!r.ok) {
+          campos.appendChild(texto("p", r.datos.error || "No se pudo leer la plantilla.", "aviso aviso--error"));
+          return;
+        }
+        var vigente = (r.datos.versions || [])[0];
+        if (!vigente) {
+          campos.appendChild(texto("p", "Este tipo no tiene una plantilla publicada.", "aviso aviso--error"));
+          return;
+        }
+        var claves = marcadoresPropios(vigente.body);
+        if (claves.length === 0) {
+          campos.appendChild(texto("p", "La plantilla no pide datos adicionales.", "subtitulo"));
+          return;
+        }
+        claves.forEach(function (clave) {
+          var etiqueta = texto("label", nombreMarcador(clave));
+          var area = texto("textarea");
+          area.rows = 2;
+          area.placeholder = "Se reemplaza en {{" + clave + "}}";
+          area.setAttribute("data-clave", clave);
+          etiqueta.appendChild(area);
+          campos.appendChild(etiqueta);
+        });
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      var tipo = tiposPorCodigo[select.value];
+      if (!tipo) { window.alert("Elija un tipo de documento."); return; }
+      if (tipo.requires_patient && !elegido) { window.alert("Elija un paciente."); return; }
+
+      var values = {};
+      Array.prototype.forEach.call(campos.querySelectorAll("[data-clave]"), function (campo) {
+        values[campo.getAttribute("data-clave")] = campo.value;
+      });
+
+      pedir("POST", "/api/documents", {
+        type_code: tipo.code,
+        patient_id: tipo.requires_patient && elegido ? elegido.id : 0,
+        values: values
+      }).then(function (r) {
+        if (!r.ok) {
+          window.alert(r.datos.error || "No se pudo emitir el documento.");
+          return;
+        }
+        mostrarDocumentoEmitido(resultado, r.datos.document);
+        Array.prototype.forEach.call(campos.querySelectorAll("textarea"), function (area) { area.value = ""; });
+        cargarDocumentosEmitidos();
+      });
+    });
+  }
+
+  // panelDocumentosEmitidos lista los documentos ya emitidos con acceso a su
+  // contenido y a su PDF.
+  function panelDocumentosEmitidos(cont) {
+    var panel = texto("section", undefined, "panel");
+    panel.appendChild(texto("h3", "Documentos emitidos"));
+    panel.appendChild(texto("p", "Los últimos documentos, del más nuevo al más viejo. Cada uno conserva el texto con el que se emitió.", "subtitulo"));
+    var lista = texto("div");
+    lista.id = "lista-documentos-emitidos";
+    panel.appendChild(lista);
+    cont.appendChild(panel);
+    cargarDocumentosEmitidos();
+  }
+
+  function cargarDocumentosEmitidos() {
+    var lista = $("lista-documentos-emitidos");
+    if (!lista) { return; }
+    limpiarNodo(lista);
+    pedir("GET", "/api/documents").then(function (r) {
+      if (!r.ok) {
+        lista.appendChild(texto("p", r.datos.error || "No se pudieron leer los documentos emitidos.", "aviso aviso--error"));
+        return;
+      }
+      var documentos = r.datos.documents || [];
+      if (documentos.length === 0) {
+        lista.appendChild(texto("p", "Todavía no se emitió ningún documento.", "subtitulo"));
+        return;
+      }
+
+      var detalle = texto("div", undefined, "detalle-documento");
+      var tabla = texto("table", undefined, "tabla");
+      var cabeza = texto("thead");
+      var fila = texto("tr");
+      ["Número", "Tipo", "Paciente", "Emitido", "Plantilla", "Acciones"].forEach(function (titulo) {
+        fila.appendChild(texto("th", titulo));
+      });
+      cabeza.appendChild(fila);
+      tabla.appendChild(cabeza);
+
+      var cuerpo = texto("tbody");
+      documentos.forEach(function (doc) {
+        var tr = texto("tr");
+        tr.appendChild(texto("td", doc.number));
+        tr.appendChild(texto("td", doc.type_name));
+        tr.appendChild(texto("td", doc.patient_name || "—"));
+        tr.appendChild(texto("td", fecha(doc.issued_at)));
+        tr.appendChild(texto("td", "v" + doc.template_version));
+        var acciones = texto("td", undefined, "acciones");
+        acciones.appendChild(boton("Ver", "boton boton--secundario", function () {
+          pedir("GET", "/api/documents/" + encodeURIComponent(doc.id)).then(function (leido) {
+            if (!leido.ok) {
+              window.alert(leido.datos.error || "No se pudo leer el documento.");
+              return;
+            }
+            mostrarDocumentoEmitido(detalle, leido.datos.document);
+            detalle.scrollIntoView({ block: "nearest" });
+          });
+        }));
+        acciones.appendChild(enlaceDescargaPDF(doc));
+        tr.appendChild(acciones);
+        cuerpo.appendChild(tr);
+      });
+      tabla.appendChild(cuerpo);
+      lista.appendChild(tabla);
+      lista.appendChild(detalle);
+    });
+  }
+
+  function enlaceDescargaPDF(doc) {
+    var enlace = document.createElement("a");
+    enlace.className = "boton boton--secundario";
+    enlace.href = "/api/documents/" + encodeURIComponent(doc.id) + "/pdf";
+    enlace.textContent = "PDF";
+    return enlace;
+  }
+
+  function mostrarDocumentoEmitido(contenedor, doc) {
+    limpiarNodo(contenedor);
+    var tarjeta = texto("div", undefined, "resultado-documento");
+    tarjeta.appendChild(texto("strong", doc.type_name + " · " + doc.number));
+    tarjeta.appendChild(texto("p", (doc.patient_name || "Sin paciente") +
+      (doc.patient_document ? " · " + doc.patient_document : "") + " · " + fecha(doc.issued_at), "subtitulo"));
+    tarjeta.appendChild(texto("pre", doc.body, "version-cuerpo"));
+    tarjeta.appendChild(texto("p", "Huella " + doc.content_hash + " · plantilla v" + doc.template_version +
+      " · PDF " + formatoBytes(doc.pdf_size), "version-hash"));
+    tarjeta.appendChild(enlaceDescargaPDF(doc));
+    contenedor.appendChild(tarjeta);
   }
 
   function cargarTiposDocumento() {
@@ -2085,8 +2359,8 @@
                   window.alert(resultado.datos.error || "No se pudo cambiar el estado del tipo.");
                   return;
                 }
-                cargarTiposDocumento();
-                cargarEditorPlantillaDocumento();
+                // Activar o desactivar cambia lo que la emisión ofrece.
+                pintarDocumentos();
               });
           }));
         }
@@ -2202,7 +2476,9 @@
           window.alert(r.datos.error || "No se pudo publicar la versión.");
           return;
         }
-        cargarPlantillaDocumento(code, contenedor);
+        // Republicar cambia lo que la emisión ofrece: se vuelve a pintar la
+        // sección para que el formulario de emisión vea la versión vigente.
+        pintarDocumentos();
       });
     });
     return form;
