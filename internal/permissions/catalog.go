@@ -37,6 +37,10 @@ const (
 	// PermPatientsThirdParty permite registrar y revocar la autorización de
 	// acceso de terceros que otorga el titular.
 	PermPatientsThirdParty = "patients.third_party"
+	// PermPatientsAdministrativeCorrection permite corregir los datos
+	// administrativos de un paciente a solicitud del titular (Ley 1581,
+	// art. 24.3). Corrige la ficha, nunca el acto clínico.
+	PermPatientsAdministrativeCorrection = "patients.administrative_correction"
 
 	// PermCatalogRead permite ver la parametrización: campos y especialidades.
 	PermCatalogRead = "catalog.read"
@@ -88,6 +92,7 @@ func ProductCapabilities() []Definition {
 		{Key: PermPatientsImport, Module: ModulePatients, Description: "Importar pacientes desde una planilla"},
 		{Key: PermPatientsDataAuthorization, Module: ModulePatients, Description: "Registrar y revocar la autorización de tratamiento de datos"},
 		{Key: PermPatientsThirdParty, Module: ModulePatients, Description: "Registrar y revocar la autorización de acceso de terceros"},
+		{Key: PermPatientsAdministrativeCorrection, Module: ModulePatients, Description: "Corregir los datos administrativos de un paciente a solicitud del titular"},
 
 		{Key: PermCatalogRead, Module: ModuleCatalog, Description: "Ver la parametrización del consultorio"},
 		{Key: PermCatalogManage, Module: ModuleCatalog, Description: "Administrar campos y especialidades"},
