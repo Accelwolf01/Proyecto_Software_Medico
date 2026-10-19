@@ -77,6 +77,8 @@ type Options struct {
 	Catalog *catalog.Service
 	// Clinical administra la historia clínica y sus correcciones.
 	Clinical *clinical.Service
+	// Templates administra las plantillas de atención por especialidad.
+	Templates *clinical.TemplateService
 }
 
 // New construye el enrutador del servidor.
@@ -243,6 +245,12 @@ func (s *server) registerCatalog() {
 		mux.HandleFunc("GET /api/catalog/specialties", s.authGuard(accessPermission, permCatalogRead, s.handleListSpecialties))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/enable", s.authGuard(accessPermission, permCatalogManage, s.handleEnableSpecialty))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/disable", s.authGuard(accessPermission, permCatalogManage, s.handleDisableSpecialty))
+	}
+	if s.opts.Templates != nil {
+		mux := s.mux
+		mux.HandleFunc("GET /api/catalog/encounter-templates", s.authGuard(accessPermission, permCatalogRead, s.handleListEncounterTemplates))
+		mux.HandleFunc("GET /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogRead, s.handleGetEncounterTemplate))
+		mux.HandleFunc("PUT /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogManage, s.handleSetEncounterTemplate))
 	}
 }
 
@@ -471,6 +479,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, clinical.ErrRecordNotFound):
 		writeError(w, http.StatusNotFound, "el registro clínico no existe")
 	case errors.Is(err, clinical.ErrInvalidRecord):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, clinical.ErrTemplateNotFound):
+		writeError(w, http.StatusNotFound, "la plantilla de la especialidad no existe")
+	case errors.Is(err, clinical.ErrInvalidTemplate):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, clinical.ErrNotDraft), errors.Is(err, clinical.ErrAlreadySigned), errors.Is(err, clinical.ErrOriginalNotSigned):
 		writeError(w, http.StatusConflict, err.Error())

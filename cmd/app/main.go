@@ -99,6 +99,7 @@ func run(ctx context.Context) error {
 	catalogSvc := catalog.NewService(db, writer)
 	patientSvc := patients.NewService(db, fieldSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
+	templateSvc := clinical.NewTemplateService(db, writer)
 
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
@@ -124,6 +125,7 @@ func run(ctx context.Context) error {
 			Fields:      fieldSvc,
 			Catalog:     catalogSvc,
 			Clinical:    clinicalSvc,
+			Templates:   templateSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
