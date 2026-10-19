@@ -1,0 +1,869 @@
+// Package appointments administra la agenda de citas.
+//
+// La agenda es aditiva: una cita nunca se elimina. Cancelar, reprogramar,
+// registrar la llegada, la inasistencia o el cierre son eventos que se agregan
+// al historial de la cita con su actor, su motivo y la marca de tiempo del
+// servidor. La cita cancelada sigue existiendo y se sigue viendo en la agenda,
+// marcada: si el paciente reclama, el consultorio puede responderle por qué.
+//
+// La columna status es una caché del último evento, actualizada en la misma
+// transacción que lo agrega. Sirve para responder la agenda sin recorrer todo el
+// historial; la fuente de verdad es la tabla de eventos.
+//
+// El servidor es ajeno a la zona horaria del consultorio. Los instantes se
+// guardan en UTC y las consultas de agenda reciben un desde y un hasta
+// explícitos: la interfaz calcula los límites del día local y los envía. Este
+// paquete nunca adivina qué es "hoy" para el consultorio.
+//
+// Las horas de una cita las provee quien agenda (una persona fija "martes a las
+// 10:00"), así que starts_at y ends_at se aceptan del llamador y se validan. En
+// cambio, el momento de cada evento y las marcas de creación y edición los sella
+// el servidor: nunca se acepta un "ahora" provisto por el cliente.
+package appointments
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+)
+
+// Errores de la agenda.
+var (
+	// ErrAppointmentNotFound indica que no existe la cita indicada.
+	ErrAppointmentNotFound = errors.New("la cita no existe")
+	// ErrInvalidAppointment indica datos de cita inválidos.
+	ErrInvalidAppointment = errors.New("datos de cita inválidos")
+	// ErrAppointmentConflict indica que el horario pedido se cruza con otra cita
+	// viva. El mensaje aclara si el choque es del profesional o del paciente.
+	ErrAppointmentConflict = errors.New("el horario se cruza con otra cita")
+	// ErrInvalidReason indica que el motivo no pertenece a la lista cerrada del
+	// tipo de evento, que está inactivo, o que "otro" llegó sin texto libre.
+	ErrInvalidReason = errors.New("motivo de la cita inválido")
+	// ErrNotScheduled indica que la cita ya no está agendada. Solo una cita en
+	// estado agendado admite reprogramación, cancelación, llegada o inasistencia.
+	ErrNotScheduled = errors.New("la cita no está agendada: solo una cita agendada admite este cambio")
+	// ErrAlreadyLinked indica que la cita ya está enlazada con una atención.
+	ErrAlreadyLinked = errors.New("la cita ya está enlazada con una atención")
+)
+
+// Status es el estado de una cita. Es la caché del último evento de su
+// historial, no la fuente de verdad.
+type Status string
+
+const (
+	// StatusScheduled es una cita agendada, todavía no atendida.
+	StatusScheduled Status = "scheduled"
+	// StatusArrived es una cita cuyo paciente ya llegó y espera atención.
+	StatusArrived Status = "arrived"
+	// StatusCancelled es una cita cancelada con su evento y su motivo.
+	StatusCancelled Status = "cancelled"
+	// StatusNoShow es una cita en la que el paciente no asistió.
+	StatusNoShow Status = "no_show"
+	// StatusCompleted es una cita cerrada contra la atención que produjo.
+	StatusCompleted Status = "completed"
+)
+
+// EventKind distingue los eventos que componen la historia de una cita.
+type EventKind string
+
+const (
+	// EventCreated es el alta de la cita.
+	EventCreated EventKind = "created"
+	// EventRescheduled es un cambio de horario, con el antes y el después.
+	EventRescheduled EventKind = "rescheduled"
+	// EventCancelled es la cancelación de la cita.
+	EventCancelled EventKind = "cancelled"
+	// EventNoShow es la inasistencia del paciente.
+	EventNoShow EventKind = "no_show"
+	// EventArrived es la llegada del paciente.
+	EventArrived EventKind = "arrived"
+	// EventCompleted es el cierre de la cita contra su atención.
+	EventCompleted EventKind = "completed"
+)
+
+// Appointment es una cita de la agenda.
+type Appointment struct {
+	ID              int64
+	PatientID       int64
+	ProfessionalID  int64
+	StartsAt        time.Time
+	EndsAt          time.Time
+	DurationMinutes int
+	// Status es la caché del último evento. La historia vive en appointment_events.
+	Status Status
+	Notes  string
+	// SpecialtyCode es un código libre, sin clave foránea: desactivar una
+	// especialidad no rompe la historia de la agenda.
+	SpecialtyCode string
+	// LinkedRecordID es la atención que produjo la llegada; cero hasta el cierre.
+	LinkedRecordID int64
+	CreatedBy      int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// Event es un evento de la historia de una cita.
+type Event struct {
+	ID            int64
+	AppointmentID int64
+	Kind          EventKind
+	ActorID       int64
+	OccurredAt    time.Time
+	ReasonCode    string
+	ReasonText    string
+	// PreviousStartsAt y PreviousEndsAt solo tienen valor en una reprogramación.
+	PreviousStartsAt time.Time
+	NewStartsAt      time.Time
+	PreviousEndsAt   time.Time
+	NewEndsAt        time.Time
+	LinkedRecordID   int64
+}
+
+// Reason es un motivo de la lista cerrada, guardado en datos para que el dueño
+// del consultorio pueda contarlo y reportarlo.
+type Reason struct {
+	Code     string
+	Label    string
+	Kind     string
+	Position int
+}
+
+// CreateInput reúne los datos de alta de una cita. Las horas las provee quien
+// agenda; las marcas de tiempo del evento las pone el servidor.
+type CreateInput struct {
+	PatientID      int64
+	ProfessionalID int64
+	StartsAt       time.Time
+	EndsAt         time.Time
+	Notes          string
+	SpecialtyCode  string
+}
+
+// RescheduleInput reúne el horario nuevo y su motivo.
+type RescheduleInput struct {
+	StartsAt   time.Time
+	EndsAt     time.Time
+	ReasonCode string
+	ReasonText string
+}
+
+// Service administra la agenda.
+type Service struct {
+	db      *sql.DB
+	auditor permissions.Auditor
+	now     func() time.Time
+}
+
+// NewService construye el servicio sobre la base dada. El auditor puede ser nil
+// en pruebas de esquema, en cuyo caso no se registran eventos de auditoría.
+func NewService(db *sql.DB, auditor permissions.Auditor) *Service {
+	return &Service{db: db, auditor: auditor, now: func() time.Time { return time.Now().UTC() }}
+}
+
+const appointmentColumns = `id, patient_id, professional_id, starts_at, ends_at, duration_minutes, status,
+	notes, specialty_code, linked_record_id, created_by, created_at, updated_at`
+
+const eventColumns = `id, appointment_id, kind, actor_id, occurred_at, reason_code, reason_text,
+	previous_starts_at, new_starts_at, previous_ends_at, new_ends_at, linked_record_id`
+
+// Create registra una cita, su evento de alta y la auditoría en una sola
+// transacción. Rechaza un intervalo vacío o invertido y un horario ocupado.
+// No rechaza agendar en el pasado: reconstruir la agenda es un caso legítimo.
+func (s *Service) Create(ctx context.Context, actorID int64, in CreateInput) (Appointment, error) {
+	starts, ends, minutes, err := normalizeInterval(in.StartsAt, in.EndsAt)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if err := s.requirePatient(ctx, in.PatientID); err != nil {
+		return Appointment{}, err
+	}
+	if err := s.requireProfessional(ctx, in.ProfessionalID); err != nil {
+		return Appointment{}, err
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("iniciar la transacción del alta de la cita: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// El chequeo de conflicto va dentro de la transacción: si se hiciera antes de
+	// abrirla, otra alta podría ocupar ese horario entre el SELECT y el INSERT.
+	// Con una sola conexión, abrir la transacción serializa ambos pasos.
+	if err := s.checkConflict(ctx, tx, in.PatientID, in.ProfessionalID, starts, ends, 0); err != nil {
+		return Appointment{}, err
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO appointments (patient_id, professional_id, starts_at, ends_at, duration_minutes, status,
+			notes, specialty_code, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)`,
+		in.PatientID, in.ProfessionalID, instant(starts), instant(ends), minutes,
+		strings.TrimSpace(in.Notes), strings.TrimSpace(in.SpecialtyCode), actorID, stamp(now), stamp(now))
+	if err != nil {
+		return Appointment{}, fmt.Errorf("registrar la cita: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Appointment{}, fmt.Errorf("obtener el id de la cita: %w", err)
+	}
+
+	appt := Appointment{
+		ID: id, PatientID: in.PatientID, ProfessionalID: in.ProfessionalID,
+		StartsAt: starts, EndsAt: ends, DurationMinutes: minutes, Status: StatusScheduled,
+		Notes: strings.TrimSpace(in.Notes), SpecialtyCode: strings.TrimSpace(in.SpecialtyCode),
+		CreatedBy: actorID, CreatedAt: now, UpdatedAt: now,
+	}
+	event, err := s.appendEvent(ctx, tx, appt, Event{
+		Kind: EventCreated, NewStartsAt: starts, NewEndsAt: ends,
+	}, actorID, now)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if err := s.audit(ctx, tx, actorID, "appointment.create", id, "", appointmentEventState(appt, event)); err != nil {
+		return Appointment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Appointment{}, fmt.Errorf("confirmar el alta de la cita: %w", err)
+	}
+	return appt, nil
+}
+
+// Get devuelve una cita por su identificador.
+func (s *Service) Get(ctx context.Context, id int64) (Appointment, error) {
+	var (
+		appt      Appointment
+		status    string
+		starts    string
+		ends      string
+		linked    sql.NullInt64
+		createdAt string
+		updatedAt string
+	)
+	err := s.db.QueryRowContext(ctx,
+		"SELECT "+appointmentColumns+" FROM appointments WHERE id = ?", id).
+		Scan(&appt.ID, &appt.PatientID, &appt.ProfessionalID, &starts, &ends, &appt.DurationMinutes, &status,
+			&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Appointment{}, ErrAppointmentNotFound
+		}
+		return Appointment{}, fmt.Errorf("consultar la cita: %w", err)
+	}
+	appt.Status = Status(status)
+	appt.StartsAt = parseTime(starts)
+	appt.EndsAt = parseTime(ends)
+	if linked.Valid {
+		appt.LinkedRecordID = linked.Int64
+	}
+	appt.CreatedAt = parseTime(createdAt)
+	appt.UpdatedAt = parseTime(updatedAt)
+	return appt, nil
+}
+
+// Events devuelve la historia de la cita, del evento más antiguo al más nuevo.
+func (s *Service) Events(ctx context.Context, id int64) ([]Event, error) {
+	if _, err := s.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+eventColumns+" FROM appointment_events WHERE appointment_id = ? ORDER BY occurred_at, id", id)
+	if err != nil {
+		return nil, fmt.Errorf("consultar los eventos de la cita: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Event
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, event)
+	}
+	return out, rows.Err()
+}
+
+// Agenda devuelve las citas que solapan la ventana [from, to), ordenadas por
+// inicio. professionalID igual a cero incluye a todos los profesionales. Las
+// citas canceladas se devuelven igual: la interfaz las muestra atenuadas,
+// porque una cita cancelada nunca desaparece de la agenda.
+func (s *Service) Agenda(ctx context.Context, from, to time.Time, professionalID int64) ([]Appointment, error) {
+	if from.IsZero() || to.IsZero() {
+		return nil, fmt.Errorf("%w: la ventana de la agenda necesita un desde y un hasta", ErrInvalidAppointment)
+	}
+	if !to.After(from) {
+		return nil, fmt.Errorf("%w: el hasta de la agenda debe ser posterior al desde", ErrInvalidAppointment)
+	}
+
+	query := "SELECT " + appointmentColumns + ` FROM appointments
+		WHERE starts_at < ? AND ends_at > ?`
+	args := []any{instant(to), instant(from)}
+	if professionalID > 0 {
+		query += " AND professional_id = ?"
+		args = append(args, professionalID)
+	}
+	query += " ORDER BY starts_at, id"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("consultar la agenda: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Appointment
+	for rows.Next() {
+		appt, err := scanAppointment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, appt)
+	}
+	return out, rows.Err()
+}
+
+// Reschedule mueve una cita agendada a un horario nuevo, con su motivo. Guarda
+// el intervalo anterior y el nuevo en el evento, y verifica los conflictos del
+// horario nuevo excluyendo a la propia cita.
+func (s *Service) Reschedule(ctx context.Context, actorID, id int64, in RescheduleInput) (Appointment, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if current.Status != StatusScheduled {
+		return Appointment{}, ErrNotScheduled
+	}
+	starts, ends, minutes, err := normalizeInterval(in.StartsAt, in.EndsAt)
+	if err != nil {
+		return Appointment{}, err
+	}
+	reasonCode, reasonText, err := s.requireReason(ctx, "reschedule", in.ReasonCode, in.ReasonText)
+	if err != nil {
+		return Appointment{}, err
+	}
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("iniciar la transacción de la reprogramación: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// El chequeo de conflicto va dentro de la transacción, igual que en el alta:
+	// el horario nuevo no puede quedar ocupado entre la verificación y el UPDATE.
+	if err := s.checkConflict(ctx, tx, current.PatientID, current.ProfessionalID, starts, ends, id); err != nil {
+		return Appointment{}, err
+	}
+
+	// El WHERE repite la condición de estado: si la cita cambió entre la lectura
+	// y la escritura, la fila no se toca y se informa el mismo error de dominio.
+	res, err := tx.ExecContext(ctx,
+		`UPDATE appointments SET starts_at = ?, ends_at = ?, duration_minutes = ?, updated_at = ?
+		 WHERE id = ? AND status = 'scheduled'`,
+		instant(starts), instant(ends), minutes, stamp(now), id)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("reprogramar la cita: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Appointment{}, fmt.Errorf("verificar la reprogramación: %w", err)
+	}
+	if affected == 0 {
+		return Appointment{}, ErrNotScheduled
+	}
+
+	moved := current
+	moved.StartsAt = starts
+	moved.EndsAt = ends
+	moved.DurationMinutes = minutes
+	moved.UpdatedAt = now
+
+	event, err := s.appendEvent(ctx, tx, moved, Event{
+		Kind: EventRescheduled, ReasonCode: reasonCode, ReasonText: reasonText,
+		PreviousStartsAt: current.StartsAt, PreviousEndsAt: current.EndsAt,
+		NewStartsAt: starts, NewEndsAt: ends,
+	}, actorID, now)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if err := s.audit(ctx, tx, actorID, "appointment.reschedule", id,
+		audit.HashState(appointmentState(current)), appointmentEventState(moved, event)); err != nil {
+		return Appointment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Appointment{}, fmt.Errorf("confirmar la reprogramación: %w", err)
+	}
+	return moved, nil
+}
+
+// Cancel cancela una cita agendada. La cita no se borra: queda marcada y su
+// evento conserva quién la canceló, cuándo y por qué.
+//
+// Una cita en la que el paciente ya llegó no se cancela: la llegada es un hecho
+// consumado y lo que corresponde es cerrarla contra la atención. Por eso solo se
+// admite desde el estado agendado.
+func (s *Service) Cancel(ctx context.Context, actorID, id int64, reasonCode, reasonText string) (Appointment, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if current.Status != StatusScheduled {
+		return Appointment{}, ErrNotScheduled
+	}
+	code, text, err := s.requireReason(ctx, "cancel", reasonCode, reasonText)
+	if err != nil {
+		return Appointment{}, err
+	}
+	return s.setStatus(ctx, actorID, current, StatusCancelled, EventCancelled,
+		code, text, 0, "appointment.cancel")
+}
+
+// MarkNoShow registra que el paciente no asistió. Solo parte de una cita
+// agendada y exige un motivo de la lista de inasistencias.
+func (s *Service) MarkNoShow(ctx context.Context, actorID, id int64, reasonCode, reasonText string) (Appointment, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if current.Status != StatusScheduled {
+		return Appointment{}, ErrNotScheduled
+	}
+	code, text, err := s.requireReason(ctx, "no_show", reasonCode, reasonText)
+	if err != nil {
+		return Appointment{}, err
+	}
+	return s.setStatus(ctx, actorID, current, StatusNoShow, EventNoShow,
+		code, text, 0, "appointment.no_show")
+}
+
+// MarkArrived registra la llegada del paciente. Solo parte de una cita agendada.
+func (s *Service) MarkArrived(ctx context.Context, actorID, id int64) (Appointment, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if current.Status != StatusScheduled {
+		return Appointment{}, ErrNotScheduled
+	}
+	return s.setStatus(ctx, actorID, current, StatusArrived, EventArrived,
+		"", "", 0, "appointment.arrive")
+}
+
+// LinkEncounter enlaza la llegada del paciente con la atención que produjo y
+// cierra la cita. Exige que la cita esté en estado "llegó" y que la atención
+// pertenezca al mismo paciente: una cita no puede cerrarse contra la atención de
+// otra persona. Una cita ya enlazada devuelve ErrAlreadyLinked.
+func (s *Service) LinkEncounter(ctx context.Context, actorID, appointmentID, recordID int64) (Appointment, error) {
+	current, err := s.Get(ctx, appointmentID)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if current.LinkedRecordID != 0 {
+		return Appointment{}, ErrAlreadyLinked
+	}
+	if current.Status != StatusArrived {
+		return Appointment{}, ErrNotScheduled
+	}
+	if err := s.requireOwnRecord(ctx, current.PatientID, recordID); err != nil {
+		return Appointment{}, err
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("iniciar la transacción del cierre de la cita: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx,
+		`UPDATE appointments SET linked_record_id = ?, status = 'completed', updated_at = ?
+		 WHERE id = ? AND status = 'arrived' AND linked_record_id IS NULL`,
+		recordID, stamp(now), appointmentID)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("cerrar la cita: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Appointment{}, fmt.Errorf("verificar el cierre de la cita: %w", err)
+	}
+	if affected == 0 {
+		return Appointment{}, ErrAlreadyLinked
+	}
+
+	completed := current
+	completed.LinkedRecordID = recordID
+	completed.Status = StatusCompleted
+	completed.UpdatedAt = now
+
+	event, err := s.appendEvent(ctx, tx, completed, Event{
+		Kind: EventCompleted, LinkedRecordID: recordID,
+	}, actorID, now)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if err := s.audit(ctx, tx, actorID, "appointment.complete", appointmentID,
+		audit.HashState(appointmentState(current)), appointmentEventState(completed, event)); err != nil {
+		return Appointment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Appointment{}, fmt.Errorf("confirmar el cierre de la cita: %w", err)
+	}
+	return completed, nil
+}
+
+// Reasons devuelve los motivos activos de un tipo, en el orden de la lista
+// cerrada. El tipo es "cancel", "no_show" o "reschedule".
+func (s *Service) Reasons(ctx context.Context, kind string) ([]Reason, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT code, label, kind, position FROM appointment_reasons
+		 WHERE kind = ? AND active = 1 ORDER BY position, code`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("consultar los motivos de la agenda: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Reason
+	for rows.Next() {
+		var reason Reason
+		if err := rows.Scan(&reason.Code, &reason.Label, &reason.Kind, &reason.Position); err != nil {
+			return nil, fmt.Errorf("leer un motivo de la agenda: %w", err)
+		}
+		out = append(out, reason)
+	}
+	return out, rows.Err()
+}
+
+// setStatus aplica un cambio de estado simple —cancelación, inasistencia,
+// llegada— en una transacción, con su evento y su auditoría.
+func (s *Service) setStatus(ctx context.Context, actorID int64, current Appointment, status Status, kind EventKind,
+	reasonCode, reasonText string, linkedRecordID int64, action string) (Appointment, error) {
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("iniciar la transacción del cambio de estado de la cita: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx,
+		"UPDATE appointments SET status = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'",
+		string(status), stamp(now), current.ID)
+	if err != nil {
+		return Appointment{}, fmt.Errorf("cambiar el estado de la cita: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Appointment{}, fmt.Errorf("verificar el cambio de estado de la cita: %w", err)
+	}
+	if affected == 0 {
+		return Appointment{}, ErrNotScheduled
+	}
+
+	updated := current
+	updated.Status = status
+	updated.UpdatedAt = now
+
+	event, err := s.appendEvent(ctx, tx, updated, Event{
+		Kind: kind, ReasonCode: reasonCode, ReasonText: reasonText, LinkedRecordID: linkedRecordID,
+	}, actorID, now)
+	if err != nil {
+		return Appointment{}, err
+	}
+	if err := s.audit(ctx, tx, actorID, action, current.ID,
+		audit.HashState(appointmentState(current)), appointmentEventState(updated, event)); err != nil {
+		return Appointment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Appointment{}, fmt.Errorf("confirmar el cambio de estado de la cita: %w", err)
+	}
+	return updated, nil
+}
+
+// appendEvent agrega un evento a la historia de la cita con el sello del
+// servidor. occurred_at nunca viene del llamador.
+func (s *Service) appendEvent(ctx context.Context, tx *sql.Tx, appt Appointment, event Event, actorID int64, now time.Time) (Event, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO appointment_events (appointment_id, kind, actor_id, occurred_at, reason_code, reason_text,
+			previous_starts_at, new_starts_at, previous_ends_at, new_ends_at, linked_record_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		appt.ID, string(event.Kind), actorID, stamp(now), event.ReasonCode, event.ReasonText,
+		instantOrEmpty(event.PreviousStartsAt), instantOrEmpty(event.NewStartsAt),
+		instantOrEmpty(event.PreviousEndsAt), instantOrEmpty(event.NewEndsAt),
+		nullableID(event.LinkedRecordID))
+	if err != nil {
+		return Event{}, fmt.Errorf("registrar el evento de la cita: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Event{}, fmt.Errorf("obtener el id del evento de la cita: %w", err)
+	}
+	event.ID = id
+	event.AppointmentID = appt.ID
+	event.ActorID = actorID
+	event.OccurredAt = now
+	return event, nil
+}
+
+// queryer es lo que comparten *sql.DB y *sql.Tx para consultar. Permite hacer la
+// verificación de conflictos dentro de la transacción que escribe la cita.
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// checkConflict detecta citas vivas superpuestas. Hay dos choques distintos: el
+// profesional ya tiene una cita en ese horario, o el paciente ya está agendado
+// con otro profesional. Ambos usan ErrAppointmentConflict, pero el mensaje los
+// distingue para que la interfaz pueda explicar cuál de los dos es.
+//
+// La condición de solapamiento es starts_at < otro.ends_at AND ends_at >
+// otro.starts_at: dos citas contiguas (10:00-10:30 y 10:30-11:00) no chocan.
+// Solo las citas vivas (agendadas o con llegada) bloquean; una cancelada, una
+// inasistencia o una cita cerrada liberan el horario.
+//
+// q debe ser la transacción que va a escribir la cita: verificar fuera de ella
+// dejaría una ventana en la que dos altas simultáneas ven el horario libre.
+func (s *Service) checkConflict(ctx context.Context, q queryer, patientID, professionalID int64, starts, ends time.Time, excludeID int64) error {
+	const liveStatuses = `status IN ('scheduled', 'arrived')`
+	const overlap = `starts_at < ? AND ends_at > ?`
+
+	var exists int
+	err := q.QueryRowContext(ctx,
+		"SELECT 1 FROM appointments WHERE professional_id = ? AND id <> ? AND "+liveStatuses+
+			" AND "+overlap+" LIMIT 1",
+		professionalID, excludeID, instant(ends), instant(starts)).Scan(&exists)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("verificar el horario del profesional: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("%w: el profesional ya tiene una cita en ese horario", ErrAppointmentConflict)
+	}
+
+	err = q.QueryRowContext(ctx,
+		"SELECT 1 FROM appointments WHERE patient_id = ? AND id <> ? AND "+liveStatuses+
+			" AND "+overlap+" LIMIT 1",
+		patientID, excludeID, instant(ends), instant(starts)).Scan(&exists)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("verificar el horario del paciente: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("%w: el paciente ya tiene una cita en ese horario", ErrAppointmentConflict)
+	}
+	return nil
+}
+
+// requireReason valida que el código pertenezca a la lista cerrada activa del
+// tipo indicado. "otro" exige texto libre: un motivo que no se puede contar no
+// sirve para reportar, pero un "otro" sin explicación tampoco sirve para
+// responderle al paciente.
+func (s *Service) requireReason(ctx context.Context, kind, code, text string) (string, string, error) {
+	code = strings.TrimSpace(code)
+	text = strings.TrimSpace(text)
+	if code == "" {
+		return "", "", fmt.Errorf("%w: el motivo es obligatorio", ErrInvalidReason)
+	}
+
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM appointment_reasons WHERE kind = ? AND code = ? AND active = 1", kind, code).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", fmt.Errorf("%w: %q no es un motivo de %s", ErrInvalidReason, code, kind)
+		}
+		return "", "", fmt.Errorf("verificar el motivo de la cita: %w", err)
+	}
+	if code == "otro" && text == "" {
+		return "", "", fmt.Errorf("%w: el motivo \"otro\" exige explicar cuál", ErrInvalidReason)
+	}
+	return code, text, nil
+}
+
+// requirePatient verifica que exista el paciente antes de agendar.
+func (s *Service) requirePatient(ctx context.Context, patientID int64) error {
+	var exists int
+	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM patients WHERE id = ?", patientID).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: el paciente indicado no existe", ErrInvalidAppointment)
+		}
+		return fmt.Errorf("comprobar el paciente de la cita: %w", err)
+	}
+	return nil
+}
+
+// requireProfessional verifica que exista el profesional antes de agendar.
+func (s *Service) requireProfessional(ctx context.Context, professionalID int64) error {
+	var exists int
+	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id = ?", professionalID).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: el profesional indicado no existe", ErrInvalidAppointment)
+		}
+		return fmt.Errorf("comprobar el profesional de la cita: %w", err)
+	}
+	return nil
+}
+
+// requireOwnRecord verifica que la atención exista y pertenezca al paciente de
+// la cita. Enlazar la atención de otra persona mezclaría dos historias.
+func (s *Service) requireOwnRecord(ctx context.Context, patientID, recordID int64) error {
+	var recordPatient int64
+	err := s.db.QueryRowContext(ctx,
+		"SELECT patient_id FROM clinical_records WHERE id = ?", recordID).Scan(&recordPatient)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: la atención indicada no existe", ErrInvalidAppointment)
+		}
+		return fmt.Errorf("comprobar la atención de la cita: %w", err)
+	}
+	if recordPatient != patientID {
+		return fmt.Errorf("%w: la atención pertenece a otro paciente", ErrInvalidAppointment)
+	}
+	return nil
+}
+
+func (s *Service) audit(ctx context.Context, tx *sql.Tx, actorID int64, action string, id int64, beforeHash, afterState string) error {
+	if s.auditor == nil {
+		return nil
+	}
+	entry := audit.Entry{
+		ActorID:    actorID,
+		Action:     action,
+		EntityType: "appointment",
+		EntityID:   strconv.FormatInt(id, 10),
+		BeforeHash: beforeHash,
+		AfterHash:  audit.HashState(afterState),
+		Details:    afterState,
+	}
+	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
+		return fmt.Errorf("registrar la auditoría de la cita: %w", err)
+	}
+	return nil
+}
+
+func scanAppointment(row interface{ Scan(dest ...any) error }) (Appointment, error) {
+	var (
+		appt      Appointment
+		status    string
+		starts    string
+		ends      string
+		linked    sql.NullInt64
+		createdAt string
+		updatedAt string
+	)
+	if err := row.Scan(&appt.ID, &appt.PatientID, &appt.ProfessionalID, &starts, &ends, &appt.DurationMinutes, &status,
+		&appt.Notes, &appt.SpecialtyCode, &linked, &appt.CreatedBy, &createdAt, &updatedAt); err != nil {
+		return Appointment{}, fmt.Errorf("leer una cita: %w", err)
+	}
+	appt.Status = Status(status)
+	appt.StartsAt = parseTime(starts)
+	appt.EndsAt = parseTime(ends)
+	if linked.Valid {
+		appt.LinkedRecordID = linked.Int64
+	}
+	appt.CreatedAt = parseTime(createdAt)
+	appt.UpdatedAt = parseTime(updatedAt)
+	return appt, nil
+}
+
+func scanEvent(row interface{ Scan(dest ...any) error }) (Event, error) {
+	var (
+		event      Event
+		kind       string
+		occurredAt string
+		prevStart  string
+		newStart   string
+		prevEnd    string
+		newEnd     string
+		linked     sql.NullInt64
+	)
+	if err := row.Scan(&event.ID, &event.AppointmentID, &kind, &event.ActorID, &occurredAt,
+		&event.ReasonCode, &event.ReasonText, &prevStart, &newStart, &prevEnd, &newEnd, &linked); err != nil {
+		return Event{}, fmt.Errorf("leer un evento de la cita: %w", err)
+	}
+	event.Kind = EventKind(kind)
+	event.OccurredAt = parseTime(occurredAt)
+	event.PreviousStartsAt = parseTime(prevStart)
+	event.NewStartsAt = parseTime(newStart)
+	event.PreviousEndsAt = parseTime(prevEnd)
+	event.NewEndsAt = parseTime(newEnd)
+	if linked.Valid {
+		event.LinkedRecordID = linked.Int64
+	}
+	return event, nil
+}
+
+// normalizeInterval normaliza el intervalo a UTC y al segundo, y lo valida. Se
+// normaliza antes de validar para que lo validado sea exactamente lo guardado:
+// con la fracción de segundo recortada, dos instantes distintos podrían quedar
+// iguales. Un intervalo que no dura al menos un minuto no es una cita.
+func normalizeInterval(startsAt, endsAt time.Time) (time.Time, time.Time, int, error) {
+	if startsAt.IsZero() || endsAt.IsZero() {
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("%w: la cita necesita un inicio y un fin", ErrInvalidAppointment)
+	}
+	starts := startsAt.UTC().Truncate(time.Second)
+	ends := endsAt.UTC().Truncate(time.Second)
+	if !ends.After(starts) {
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("%w: el fin de la cita debe ser posterior al inicio", ErrInvalidAppointment)
+	}
+	minutes := int(ends.Sub(starts) / time.Minute)
+	if minutes <= 0 {
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("%w: la cita debe durar al menos un minuto", ErrInvalidAppointment)
+	}
+	return starts, ends, minutes, nil
+}
+
+// appointmentState es la vista auditable de una cita.
+func appointmentState(a Appointment) string {
+	return fmt.Sprintf(`{"id":%d,"patient_id":%d,"professional_id":%d,"starts_at":%q,"ends_at":%q,"status":%q,"linked_record_id":%d}`,
+		a.ID, a.PatientID, a.ProfessionalID, instant(a.StartsAt), instant(a.EndsAt), a.Status, a.LinkedRecordID)
+}
+
+// appointmentEventState agrega al estado de la cita el evento recién escrito, de
+// modo que la auditoría conserve el motivo y, si hubo, el intervalo anterior.
+func appointmentEventState(a Appointment, e Event) string {
+	return fmt.Sprintf(`%s,"event":{"kind":%q,"reason_code":%q,"reason_text":%q,"previous_starts_at":%q,"new_starts_at":%q,"linked_record_id":%d}`,
+		strings.TrimSuffix(appointmentState(a), "}"), e.Kind, e.ReasonCode, e.ReasonText,
+		instantOrEmpty(e.PreviousStartsAt), instantOrEmpty(e.NewStartsAt), e.LinkedRecordID)
+}
+
+// stamp formatea una marca de tiempo del servidor en UTC, con la precisión de
+// RFC3339Nano, igual que el resto de la aplicación. Nunca viene del cliente.
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+// instant formatea un instante agendado en UTC, al segundo y con ancho fijo.
+// Las consultas de solapamiento y el CHECK comparan estas columnas como texto,
+// así que el ancho fijo es lo que hace que el orden lexicográfico coincida con
+// el orden temporal. La fracción variable de RFC3339Nano rompería esa igualdad.
+func instant(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }
+
+// instantOrEmpty formatea un instante agendado opcional; el cero se guarda como
+// cadena vacía, igual que el valor por defecto de las columnas.
+func instantOrEmpty(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return instant(t)
+}
+
+func parseTime(value string) time.Time {
+	if value == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
+func nullableID(id int64) any {
+	if id == 0 {
+		return nil
+	}
+	return id
+}
