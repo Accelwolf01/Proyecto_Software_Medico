@@ -177,6 +177,104 @@ func TestIssueDocumentRequiresPermission(t *testing.T) {
 	}
 }
 
+// TestCorrectionWarnsAboutIssuedDocuments: una aclaración sobre una atención
+// con documentos emitidos los informa en la respuesta, al releer el registro y
+// en la línea de tiempo. El aviso no aparece cuando la atención no tiene
+// documentos.
+func TestCorrectionWarnsAboutIssuedDocuments(t *testing.T) {
+	h := newAPI(t)
+	cookie, _ := h.setupSuperadmin(t)
+	patientID := issueFixtures(t, h, cookie)
+
+	publish := h.request(t, http.MethodPost, "/api/document-templates/informed_consent/versions",
+		`{"title":"Consentimiento informado","body":"Yo, {{paciente}}, autorizo el procedimiento."}`, cookie)
+	if publish.Code != http.StatusCreated {
+		t.Fatalf("publicar consentimiento: código = %d (%s)", publish.Code, publish.Body.String())
+	}
+
+	created := h.request(t, http.MethodPost, "/api/patients/"+itoa(patientID)+"/clinical/records",
+		`{"content":"consulta de control"}`, cookie)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("crear atención: código = %d (%s)", created.Code, created.Body.String())
+	}
+	record, _ := decodeMap(t, created)["record"].(map[string]any)
+	recordID, _ := record["id"].(float64)
+
+	if signed := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(int64(recordID))+"/sign", "", cookie); signed.Code != http.StatusOK {
+		t.Fatalf("firmar atención: código = %d (%s)", signed.Code, signed.Body.String())
+	}
+	issuedRec := h.request(t, http.MethodPost, "/api/documents",
+		`{"type_code":"informed_consent","record_id":`+itoa(int64(recordID))+`}`, cookie)
+	if issuedRec.Code != http.StatusCreated {
+		t.Fatalf("emitir consentimiento: código = %d (%s)", issuedRec.Code, issuedRec.Body.String())
+	}
+
+	correctionBody := `{"previous_text":"consulta de control","corrected_text":"consulta de control y seguimiento","reason":"se omitió el seguimiento"}`
+	created2 := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(int64(recordID))+"/corrections", correctionBody, cookie)
+	if created2.Code != http.StatusCreated {
+		t.Fatalf("crear aclaración: código = %d (%s)", created2.Code, created2.Body.String())
+	}
+	correction, _ := decodeMap(t, created2)["record"].(map[string]any)
+	refs, _ := correction["affected_documents"].([]any)
+	if len(refs) != 1 {
+		t.Fatalf("la aclaración informa %d documentos, se esperaba 1 (%s)", len(refs), created2.Body.String())
+	}
+	ref, _ := refs[0].(map[string]any)
+	if ref["number"] != "CON-000001" || ref["type_name"] != "Consentimiento informado" {
+		t.Errorf("documento informado inesperado: %+v", ref)
+	}
+
+	one := h.request(t, http.MethodGet, "/api/clinical/records/"+itoa(int64(recordID)), "", cookie)
+	if one.Code != http.StatusOK {
+		t.Fatalf("releer registro: código = %d (%s)", one.Code, one.Body.String())
+	}
+	corrections, _ := decodeMap(t, one)["corrections"].([]any)
+	if len(corrections) != 1 {
+		t.Fatalf("el registro tiene %d aclaraciones, se esperaba 1", len(corrections))
+	}
+	first, _ := corrections[0].(map[string]any)
+	if got, _ := first["affected_documents"].([]any); len(got) != 1 {
+		t.Errorf("al releer, la aclaración informa %d documentos, se esperaba 1", len(got))
+	}
+
+	timeline := h.request(t, http.MethodGet, "/api/patients/"+itoa(patientID)+"/clinical/records", "", cookie)
+	if timeline.Code != http.StatusOK {
+		t.Fatalf("línea de tiempo: código = %d (%s)", timeline.Code, timeline.Body.String())
+	}
+	records, _ := decodeMap(t, timeline)["records"].([]any)
+	found := false
+	for _, item := range records {
+		entry, _ := item.(map[string]any)
+		if entry["kind"] != "correction" {
+			continue
+		}
+		found = true
+		if got, _ := entry["affected_documents"].([]any); len(got) != 1 {
+			t.Errorf("en la línea de tiempo la aclaración informa %d documentos, se esperaba 1", len(got))
+		}
+	}
+	if !found {
+		t.Fatalf("la línea de tiempo no trae la aclaración: %s", timeline.Body.String())
+	}
+
+	// Sin documentos adjuntos no hay aviso: el arreglo queda vacío.
+	other := h.request(t, http.MethodPost, "/api/patients/"+itoa(patientID)+"/clinical/records",
+		`{"content":"consulta sin documentos"}`, cookie)
+	otherRecord, _ := decodeMap(t, other)["record"].(map[string]any)
+	otherID, _ := otherRecord["id"].(float64)
+	if signed := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(int64(otherID))+"/sign", "", cookie); signed.Code != http.StatusOK {
+		t.Fatalf("firmar segunda atención: código = %d (%s)", signed.Code, signed.Body.String())
+	}
+	otherCorrection := h.request(t, http.MethodPost, "/api/clinical/records/"+itoa(int64(otherID))+"/corrections", correctionBody, cookie)
+	if otherCorrection.Code != http.StatusCreated {
+		t.Fatalf("crear segunda aclaración: código = %d (%s)", otherCorrection.Code, otherCorrection.Body.String())
+	}
+	second, _ := decodeMap(t, otherCorrection)["record"].(map[string]any)
+	if got, _ := second["affected_documents"].([]any); len(got) != 0 {
+		t.Errorf("sin documentos la aclaración informa %d, se esperaba 0", len(got))
+	}
+}
+
 // TestIssueConsentAttachesToEncounter emite un consentimiento para una atención
 // y comprueba que el PDF aparece como adjunto de esa atención.
 func TestIssueConsentAttachesToEncounter(t *testing.T) {

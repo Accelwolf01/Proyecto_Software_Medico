@@ -426,6 +426,52 @@ func (s *IssuingService) List(ctx context.Context, patientID int64) ([]Issued, e
 	return out, rows.Err()
 }
 
+// ForRecords devuelve, por atención, los documentos emitidos que tiene
+// adjuntos. Es la consulta que alimenta el aviso de una aclaración: los
+// documentos se congelaron antes y no cambian con la corrección.
+func (s *IssuingService) ForRecords(ctx context.Context, recordIDs []int64) (map[int64][]Issued, error) {
+	out := make(map[int64][]Issued)
+	seen := make(map[int64]bool, len(recordIDs))
+	ids := make([]int64, 0, len(recordIDs))
+	for _, id := range recordIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	query := `SELECT ` + issuedColumns + `
+		   FROM issued_documents d
+		   LEFT JOIN document_types t ON t.code = d.type_code
+		   LEFT JOIN users u ON u.id = d.issued_by
+		   JOIN record_attachments a ON a.issued_document_id = d.id
+		  WHERE a.record_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + `)
+		  ORDER BY a.record_id, d.issued_at, d.id`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("consultar los documentos de las atenciones: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		issued, err := scanIssued(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[issued.RecordID] = append(out[issued.RecordID], issued)
+	}
+	return out, rows.Err()
+}
+
 // PDF devuelve el documento y el contenido del PDF, después de comprobar que el
 // archivo coincide con la huella guardada. Una edición por fuera de la
 // aplicación se detecta aquí.

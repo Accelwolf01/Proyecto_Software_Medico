@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
 
@@ -94,9 +95,27 @@ func (s *server) handlePatientTimeline(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditEvent(r, currentRequest(r).user.ID, "patient.read", "patient", strconv.FormatInt(patientID, 10), "")
 
+	// Una aclaración sobre una atención con documentos emitidos muestra cuáles
+	// se congelaron antes. La consulta es una sola para toda la línea de tiempo.
+	var corrected []int64
+	for _, record := range records {
+		if record.Kind == clinical.KindCorrection && record.CorrectsRecordID > 0 {
+			corrected = append(corrected, record.CorrectsRecordID)
+		}
+	}
+	affected, err := s.documentsForRecords(r, corrected)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
 	payload := make([]map[string]any, 0, len(records))
 	for _, record := range records {
-		payload = append(payload, clinicalJSON(record))
+		item := clinicalJSON(record)
+		if record.Kind == clinical.KindCorrection {
+			item["affected_documents"] = issuedRefs(affected[record.CorrectsRecordID])
+		}
+		payload = append(payload, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"patient_id": patientID, "records": payload, "count": len(payload)})
 }
@@ -123,9 +142,16 @@ func (s *server) handleGetClinicalRecord(w http.ResponseWriter, r *http.Request)
 	}
 	s.auditEvent(r, currentRequest(r).user.ID, "patient.read", "patient", strconv.FormatInt(record.PatientID, 10), "")
 
+	affected, err := s.documentsForRecords(r, []int64{record.ID})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
 	items := make([]map[string]any, 0, len(corrections))
 	for _, correction := range corrections {
-		items = append(items, clinicalJSON(correction))
+		item := clinicalJSON(correction)
+		item["affected_documents"] = issuedRefs(affected[correction.CorrectsRecordID])
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"record": clinicalJSON(record), "corrections": items})
 }
@@ -191,7 +217,49 @@ func (s *server) handleCreateCorrection(w http.ResponseWriter, r *http.Request) 
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"record": clinicalJSON(correction)})
+	item := clinicalJSON(correction)
+	affected, err := s.documentsForRecords(r, []int64{originalID})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	item["affected_documents"] = issuedRefs(affected[originalID])
+	writeJSON(w, http.StatusCreated, map[string]any{"record": item})
+}
+
+// documentsForRecords devuelve los documentos emitidos adjuntos a las
+// atenciones indicadas. El aviso no amplía permisos: sin documents.read la
+// respuesta no incluye documentos.
+func (s *server) documentsForRecords(r *http.Request, recordIDs []int64) (map[int64][]documents.Issued, error) {
+	if s.opts.Issuing == nil || len(recordIDs) == 0 {
+		return nil, nil
+	}
+	if s.opts.Perms != nil {
+		ok, err := s.opts.Perms.Has(r.Context(), currentRequest(r).principal, permDocumentsRead)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, nil
+		}
+	}
+	return s.opts.Issuing.ForRecords(r.Context(), recordIDs)
+}
+
+// issuedRefs reduce un documento emitido a lo que necesita el aviso: número,
+// tipo y título. El PDF se consulta en su propia pantalla.
+func issuedRefs(list []documents.Issued) []map[string]any {
+	refs := make([]map[string]any, 0, len(list))
+	for _, issued := range list {
+		refs = append(refs, map[string]any{
+			"id":        issued.ID,
+			"type_code": issued.TypeCode,
+			"type_name": issued.TypeName,
+			"number":    issued.Number,
+			"title":     issued.Title,
+		})
+	}
+	return refs
 }
 
 // --- Traducción a JSON ---

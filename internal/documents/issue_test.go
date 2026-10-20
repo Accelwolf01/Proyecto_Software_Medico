@@ -406,6 +406,70 @@ func TestIssueAttachesConsentToRecord(t *testing.T) {
 	}
 }
 
+// TestForRecordsGroupsAttachedDocuments agrupa por atención los documentos
+// emitidos y adjuntos, sin repetir ids ni inventar entradas vacías.
+func TestForRecordsGroupsAttachedDocuments(t *testing.T) {
+	ctx, db, catalog, issuing := newIssuing(t)
+	writer := audit.NewWriter(db)
+	actor := seedUser(t, ctx, db, "Dra. Ana Gómez")
+	patient := seedPatient(t, ctx, db, "Juana Pérez", "CC", "123456")
+
+	attachments := clinical.NewAttachmentService(db, t.TempDir(), writer)
+	issuing.records = attachments
+	records := clinical.NewService(db, writer)
+	record, err := records.CreateEncounter(ctx, actor, clinical.EncounterInput{
+		PatientID: patient, Content: "consulta con consentimiento",
+	})
+	if err != nil {
+		t.Fatalf("crear la atención: %v", err)
+	}
+	other, err := records.CreateEncounter(ctx, actor, clinical.EncounterInput{
+		PatientID: patient, Content: "consulta sin documentos",
+	})
+	if err != nil {
+		t.Fatalf("crear la segunda atención: %v", err)
+	}
+	if _, err := catalog.PublishVersion(ctx, actor, "informed_consent", VersionInput{
+		Title:      "Consentimiento informado",
+		Body:       "Yo, {{paciente}}, autorizo el procedimiento.",
+		ChangeNote: "prueba",
+	}); err != nil {
+		t.Fatalf("publicar el consentimiento: %v", err)
+	}
+	issued, err := issuing.Issue(ctx, actor, IssueInput{
+		TypeCode: "informed_consent", PatientID: patient, RecordID: record.ID,
+	})
+	if err != nil {
+		t.Fatalf("emitir el consentimiento: %v", err)
+	}
+
+	grouped, err := issuing.ForRecords(ctx, []int64{record.ID, other.ID, 0, record.ID})
+	if err != nil {
+		t.Fatalf("consultar los documentos por atención: %v", err)
+	}
+	list := grouped[record.ID]
+	if len(list) != 1 {
+		t.Fatalf("la atención tiene %d documentos, se esperaba 1", len(list))
+	}
+	if list[0].Number != issued.Number || list[0].RecordID != record.ID {
+		t.Errorf("documento inesperado: %+v", list[0])
+	}
+	if _, ok := grouped[other.ID]; ok {
+		t.Errorf("la atención sin documentos no debería tener entrada: %+v", grouped[other.ID])
+	}
+	if _, ok := grouped[0]; ok {
+		t.Errorf("el id cero no debería tener entrada")
+	}
+
+	empty, err := issuing.ForRecords(ctx, nil)
+	if err != nil {
+		t.Fatalf("consultar sin atenciones: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Errorf("sin atenciones se esperaba un mapa vacío: %+v", empty)
+	}
+}
+
 // TestIssueRejectsInconsistentRecord: la atención manda sobre el paciente y no
 // se emite nada cuando no existe o pertenece a otro paciente.
 func TestIssueRejectsInconsistentRecord(t *testing.T) {
