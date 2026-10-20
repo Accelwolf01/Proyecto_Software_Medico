@@ -41,3 +41,4 @@ un ADR nuevo que la sucede.
 | [0026](0026-documentos-versionados.md) | Los documentos se emiten contra una versión de plantilla inmutable |
 | [0027](0027-emision-de-documentos.md) | El documento emitido se congela y el PDF se genera con una biblioteca Go pura |
 | [0028](0028-consentimiento-en-la-historia.md) | El consentimiento emitido se adjunta a la atención |
+| [0029](0029-aviso-de-documentos-en-la-aclaracion.md) | El aviso de documentos emitidos se calcula al leer la aclaración |
