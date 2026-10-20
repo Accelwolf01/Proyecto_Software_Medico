@@ -66,16 +66,35 @@
     </section>
 
     <section id="vista-app" class="oculto">
-      <header class="cabecera">
-        <span class="marca">Sistema de Consultorios</span>
-        <span class="sesion"><span id="usuario-nombre"></span>
-          <button id="boton-pin" class="boton boton--secundario" type="button">Mi PIN</button>
-          <button id="boton-bloquear" class="boton boton--secundario" type="button">Bloquear</button>
-          <button id="boton-salir" class="boton boton--secundario" type="button">Cerrar sesión</button>
-        </span>
-      </header>
-      <nav id="pestanas" class="pestanas" aria-label="Secciones"></nav>
-      <div id="contenido" class="contenido"></div>
+      <div class="app-shell">
+        <aside class="barra-lateral">
+          <div class="marca-bloque">
+            <span class="marca-icono" aria-hidden="true"></span>
+            <span class="marca-texto">
+              <span class="marca">Consultorio</span>
+              <span class="marca-sub">Sistema clínico</span>
+            </span>
+          </div>
+          <nav id="pestanas" class="pestanas" aria-label="Secciones"></nav>
+          <div class="usuario-bloque">
+            <div class="usuario">
+              <span class="avatar" aria-hidden="true"></span>
+              <span class="usuario-datos">
+                <span class="usuario-etiqueta">Sesión activa</span>
+                <span id="usuario-nombre"></span>
+              </span>
+            </div>
+            <div class="usuario-acciones">
+              <button id="boton-pin" class="boton boton--fantasma" type="button">Mi PIN</button>
+              <button id="boton-bloquear" class="boton boton--fantasma" type="button">Bloquear</button>
+              <button id="boton-salir" class="boton boton--fantasma" type="button">Salir</button>
+            </div>
+          </div>
+        </aside>
+        <div class="app-contenido">
+          <div id="contenido" class="contenido"></div>
+        </div>
+      </div>
     </section>
   </main>
   <script src="/app.js"></script>
