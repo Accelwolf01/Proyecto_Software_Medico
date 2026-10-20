@@ -40,3 +40,4 @@ un ADR nuevo que la sucede.
 | [0025](0025-auditoria-en-transaccion.md) | La bitácora se escribe en transacción para no bifurcar la cadena |
 | [0026](0026-documentos-versionados.md) | Los documentos se emiten contra una versión de plantilla inmutable |
 | [0027](0027-emision-de-documentos.md) | El documento emitido se congela y el PDF se genera con una biblioteca Go pura |
+| [0028](0028-consentimiento-en-la-historia.md) | El consentimiento emitido se adjunta a la atención |
