@@ -2080,6 +2080,10 @@
       '  <div class="acciones"><button type="button" class="boton boton--secundario" id="buscar-paciente-documento">Buscar paciente</button></div>' +
       '  <div id="resultados-paciente-documento" class="resultados-paciente"></div>' +
       '  <p id="paciente-elegido-documento" class="subtitulo">Ningún paciente elegido.</p>' +
+      '  <div id="atencion-documento-bloque" class="oculto">' +
+      '    <label>Atención (opcional) <select id="atencion-documento"></select></label>' +
+      '    <p class="subtitulo">Si elegís una atención, el PDF queda adjunto en la historia clínica.</p>' +
+      '  </div>' +
       '</div>' +
       '<div id="campos-emision-documento" class="campos-emision"></div>' +
       '<div class="acciones"><button type="submit" class="boton">Emitir documento</button></div>';
@@ -2121,6 +2125,29 @@
       $("paciente-elegido-documento").textContent = "Paciente: " + paciente.full_name +
         (paciente.document_number ? " · " + paciente.document_number : "");
       limpiarNodo(resultadosPaciente);
+      cargarAtencionesDocumento(paciente.id);
+    }
+
+    // cargarAtencionesDocumento ofrece las atenciones del paciente como destino
+    // del adjunto. Sin atención, el documento se emite igual, pero no entra en la
+    // historia clínica.
+    function cargarAtencionesDocumento(pacienteID) {
+      var bloque = $("atencion-documento-bloque");
+      var atencion = $("atencion-documento");
+      limpiarNodo(atencion);
+      atencion.appendChild(new Option("Sin atención", ""));
+      bloque.classList.add("oculto");
+      pedir("GET", "/api/patients/" + pacienteID + "/clinical/records").then(function (r) {
+        if (!r.ok) { return; }
+        var registros = (r.datos && r.datos.records) || [];
+        if (registros.length === 0) { return; }
+        registros.forEach(function (registro) {
+          var etiqueta = "#" + registro.id + " · " + fecha(registro.created_at) +
+            " · " + (registro.signed ? "firmada" : "borrador");
+          atencion.appendChild(new Option(etiqueta, registro.id));
+        });
+        bloque.classList.remove("oculto");
+      });
     }
 
     function buscarPaciente() {
@@ -2153,6 +2180,9 @@
       elegido = null;
       $("paciente-elegido-documento").textContent = "Ningún paciente elegido.";
       limpiarNodo(resultadosPaciente);
+      limpiarNodo($("atencion-documento"));
+      $("atencion-documento").appendChild(new Option("Sin atención", ""));
+      $("atencion-documento-bloque").classList.add("oculto");
       bloquePaciente.classList.toggle("oculto", !tipo || !tipo.requires_patient);
       if (!tipo) { return; }
 
@@ -2197,6 +2227,7 @@
       pedir("POST", "/api/documents", {
         type_code: tipo.code,
         patient_id: tipo.requires_patient && elegido ? elegido.id : 0,
+        record_id: tipo.requires_patient && elegido ? (Number($("atencion-documento").value) || 0) : 0,
         values: values
       }).then(function (r) {
         if (!r.ok) {
@@ -2294,6 +2325,9 @@
     tarjeta.appendChild(texto("pre", doc.body, "version-cuerpo"));
     tarjeta.appendChild(texto("p", "Huella " + doc.content_hash + " · plantilla v" + doc.template_version +
       " · PDF " + formatoBytes(doc.pdf_size), "version-hash"));
+    if (doc.record_id) {
+      tarjeta.appendChild(texto("p", "Adjunto a la atención #" + doc.record_id + ".", "subtitulo"));
+    }
     tarjeta.appendChild(enlaceDescargaPDF(doc));
     contenedor.appendChild(tarjeta);
   }
