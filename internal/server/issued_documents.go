@@ -13,6 +13,7 @@ import (
 type issueDocumentRequest struct {
 	TypeCode  string            `json:"type_code"`
 	PatientID int64             `json:"patient_id"`
+	RecordID  int64             `json:"record_id"`
 	Values    map[string]string `json:"values"`
 }
 
@@ -30,6 +31,7 @@ func (s *server) handleIssueDocument(w http.ResponseWriter, r *http.Request) {
 	issued, err := s.opts.Issuing.Issue(r.Context(), currentRequest(r).user.ID, documents.IssueInput{
 		TypeCode:  in.TypeCode,
 		PatientID: in.PatientID,
+		RecordID:  in.RecordID,
 		Values:    in.Values,
 	})
 	if err != nil {
@@ -127,6 +129,7 @@ func issuedDocumentJSON(d documents.Issued) map[string]any {
 		"type_code":          d.TypeCode,
 		"type_name":          d.TypeName,
 		"patient_id":         d.PatientID,
+		"record_id":          d.RecordID,
 		"patient_name":       d.PatientName,
 		"patient_document":   d.PatientDocument,
 		"sequence":           d.Sequence,

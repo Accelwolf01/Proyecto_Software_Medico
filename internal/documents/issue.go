@@ -32,6 +32,9 @@ var (
 	ErrInvalidDocument = errors.New("datos del documento inválidos")
 	// ErrDocumentNotFound indica que no existe un documento emitido con ese id.
 	ErrDocumentNotFound = errors.New("el documento emitido no existe")
+	// ErrRecordNotFound indica que no existe la atención a la que se quiere
+	// adjuntar el documento.
+	ErrRecordNotFound = errors.New("la atención no existe")
 	// ErrDocumentFile indica que el PDF guardado no coincide con su huella o no
 	// está disponible.
 	ErrDocumentFile = errors.New("el archivo del documento no coincide con su huella")
@@ -82,12 +85,19 @@ type Issued struct {
 	IssuedBy          int64
 	IssuerName        string
 	IssuedAt          time.Time
+	// RecordID es la atención a la que quedó adjunto el PDF; cero cuando se
+	// emitió sin atención.
+	RecordID int64
 }
 
 // IssueInput reúne los datos para emitir un documento.
 type IssueInput struct {
 	TypeCode  string
 	PatientID int64
+	// RecordID, si es mayor que cero, adjunta el PDF a esa atención de la
+	// historia clínica. La atención manda sobre el paciente: si se indican los
+	// dos, deben coincidir.
+	RecordID int64
 	// Values resuelve los marcadores propios de la plantilla, por ejemplo
 	// "medicamentos" o "indicaciones". Las claves del sistema no se aceptan.
 	Values map[string]string
@@ -115,6 +125,13 @@ type Renderer interface {
 	Render(RenderInput) ([]byte, error)
 }
 
+// RecordAttacher adjunta un documento emitido a una atención dentro de la
+// transacción del emisor. Lo implementa la historia clínica; el dominio de
+// documentos no conoce su almacenamiento.
+type RecordAttacher interface {
+	AttachDocumentTx(ctx context.Context, tx *sql.Tx, actorID, recordID, documentID int64, filename string, content []byte) error
+}
+
 // IssuingService emite documentos, numera, congela el contenido y guarda el PDF.
 // Es un servicio aparte del catálogo para que una emisión no cargue con la
 // administración de plantillas.
@@ -123,18 +140,20 @@ type IssuingService struct {
 	dir      string
 	renderer Renderer
 	auditor  permissions.Auditor
+	records  RecordAttacher
 	now      func() time.Time
 }
 
 // NewIssuingService construye el servicio de emisión. Los PDF se guardan bajo
-// dir/documents. El renderizador no puede ser nil; el auditor sí (pruebas de
-// esquema).
-func NewIssuingService(db *sql.DB, dir string, renderer Renderer, auditor permissions.Auditor) *IssuingService {
+// dir/documents. El renderizador no puede ser nil; el auditor y el adjuntador
+// de la historia pueden ser nil (pruebas de esquema y emisiones sin atención).
+func NewIssuingService(db *sql.DB, dir string, renderer Renderer, auditor permissions.Auditor, records RecordAttacher) *IssuingService {
 	return &IssuingService{
 		db:       db,
 		dir:      dir,
 		renderer: renderer,
 		auditor:  auditor,
+		records:  records,
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -142,7 +161,8 @@ func NewIssuingService(db *sql.DB, dir string, renderer Renderer, auditor permis
 const issuedColumns = `d.id, d.type_code, COALESCE(t.name, ''), COALESCE(d.patient_id, 0),
 	d.patient_name, d.patient_document, d.sequence, d.number, d.title, d.body,
 	d.content_hash, d.template_version_id, d.template_version, d.template_body_hash,
-	d.pdf_sha256, d.pdf_size, d.issued_by, COALESCE(u.full_name, ''), d.issued_at`
+	d.pdf_sha256, d.pdf_size, d.issued_by, COALESCE(u.full_name, ''), d.issued_at,
+	COALESCE(a.record_id, 0)`
 
 // Issue emite un documento: resuelve los marcadores contra la versión vigente,
 // calcula el número correlativo, congela el contenido, genera el PDF y registra
@@ -155,6 +175,9 @@ func (s *IssuingService) Issue(ctx context.Context, actorID int64, in IssueInput
 	}
 	if in.PatientID < 0 {
 		return Issued{}, fmt.Errorf("%w: paciente inválido", ErrInvalidDocument)
+	}
+	if in.RecordID < 0 {
+		return Issued{}, fmt.Errorf("%w: atención inválida", ErrInvalidDocument)
 	}
 	values, err := cleanValues(in.Values)
 	if err != nil {
@@ -209,6 +232,27 @@ func (s *IssuingService) Issue(ctx context.Context, actorID int64, in IssueInput
 	}
 	if enabled != 1 {
 		return Issued{}, fmt.Errorf("%w: %q", ErrDocumentTypeDisabled, typeCode)
+	}
+
+	// La atención manda sobre el paciente: si se indica, se hereda su paciente y
+	// se rechaza cualquier discordancia.
+	if in.RecordID > 0 {
+		if s.records == nil {
+			return Issued{}, errors.New("la historia clínica no está disponible para adjuntar el documento")
+		}
+		var recordPatient int64
+		err := tx.QueryRowContext(ctx,
+			"SELECT patient_id FROM clinical_records WHERE id = ?", in.RecordID).Scan(&recordPatient)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Issued{}, ErrRecordNotFound
+		}
+		if err != nil {
+			return Issued{}, fmt.Errorf("consultar la atención del documento: %w", err)
+		}
+		if in.PatientID > 0 && in.PatientID != recordPatient {
+			return Issued{}, fmt.Errorf("%w: la atención pertenece a otro paciente", ErrInvalidDocument)
+		}
+		in.PatientID = recordPatient
 	}
 
 	var (
@@ -311,9 +355,18 @@ func (s *IssuingService) Issue(ctx context.Context, actorID int64, in IssueInput
 	if err != nil {
 		return Issued{}, fmt.Errorf("obtener el id del documento emitido: %w", err)
 	}
+	issued.RecordID = in.RecordID
 
 	if err := s.auditIssue(ctx, tx, issued); err != nil {
 		return Issued{}, err
+	}
+	if issued.RecordID > 0 {
+		// El adjunto entra en la misma transacción: si falla, no queda documento
+		// emitido sin su copia en la historia.
+		if err := s.records.AttachDocumentTx(ctx, tx, actorID, issued.RecordID, issued.ID,
+			issued.Number+".pdf", pdf); err != nil {
+			return Issued{}, fmt.Errorf("adjuntar el documento a la atención: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Issued{}, fmt.Errorf("confirmar el documento emitido: %w", err)
@@ -328,6 +381,7 @@ func (s *IssuingService) Get(ctx context.Context, id int64) (Issued, error) {
 		   FROM issued_documents d
 		   LEFT JOIN document_types t ON t.code = d.type_code
 		   LEFT JOIN users u ON u.id = d.issued_by
+		   LEFT JOIN record_attachments a ON a.issued_document_id = d.id
 		  WHERE d.id = ?`, id)
 	issued, err := scanIssued(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -346,7 +400,8 @@ func (s *IssuingService) List(ctx context.Context, patientID int64) ([]Issued, e
 	query := `SELECT ` + issuedColumns + `
 		   FROM issued_documents d
 		   LEFT JOIN document_types t ON t.code = d.type_code
-		   LEFT JOIN users u ON u.id = d.issued_by`
+		   LEFT JOIN users u ON u.id = d.issued_by
+		   LEFT JOIN record_attachments a ON a.issued_document_id = d.id`
 	args := []any{}
 	if patientID > 0 {
 		query += " WHERE d.patient_id = ?"
@@ -534,6 +589,7 @@ func (s *IssuingService) auditIssue(ctx context.Context, tx *sql.Tx, d Issued) e
 		"template_body_hash": d.TemplateBodyHash,
 		"content_hash":       d.ContentHash,
 		"pdf_sha256":         d.PDFSHA256,
+		"record_id":          d.RecordID,
 	}
 	entry := audit.Entry{
 		ActorID:    d.IssuedBy,
@@ -558,7 +614,7 @@ func scanIssued(row interface{ Scan(dest ...any) error }) (Issued, error) {
 	if err := row.Scan(&d.ID, &d.TypeCode, &d.TypeName, &patient, &d.PatientName,
 		&d.PatientDocument, &d.Sequence, &d.Number, &d.Title, &d.Body,
 		&d.ContentHash, &d.TemplateVersionID, &d.TemplateVersion, &d.TemplateBodyHash,
-		&d.PDFSHA256, &d.PDFSize, &d.IssuedBy, &d.IssuerName, &issuedAt); err != nil {
+		&d.PDFSHA256, &d.PDFSize, &d.IssuedBy, &d.IssuerName, &issuedAt, &d.RecordID); err != nil {
 		return Issued{}, err
 	}
 	if patient.Valid {

@@ -173,6 +173,74 @@ func TestIssueDocumentRequiresPermission(t *testing.T) {
 		t.Errorf("listar sin permiso: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
 	}
 	if rec := h.request(t, http.MethodGet, "/api/documents/1/pdf", "", userCookie); rec.Code != http.StatusForbidden {
-		t.Errorf("descargar sin permiso: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+		t.Errorf("descargar sin permiso: c��digo = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+// TestIssueConsentAttachesToEncounter emite un consentimiento para una atención
+// y comprueba que el PDF aparece como adjunto de esa atención.
+func TestIssueConsentAttachesToEncounter(t *testing.T) {
+	h := newAPI(t)
+	cookie, _ := h.setupSuperadmin(t)
+	patientID := issueFixtures(t, h, cookie)
+
+	publish := h.request(t, http.MethodPost, "/api/document-templates/informed_consent/versions",
+		`{"title":"Consentimiento informado","body":"Yo, {{paciente}}, autorizo el procedimiento con el profesional {{profesional}}."}`, cookie)
+	if publish.Code != http.StatusCreated {
+		t.Fatalf("publicar consentimiento: código = %d (%s)", publish.Code, publish.Body.String())
+	}
+
+	created := h.request(t, http.MethodPost, "/api/patients/"+itoa(patientID)+"/clinical/records",
+		`{"content":"consulta de control"}`, cookie)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("crear atención: código = %d (%s)", created.Code, created.Body.String())
+	}
+	record, _ := decodeMap(t, created)["record"].(map[string]any)
+	recordID, _ := record["id"].(float64)
+	if recordID <= 0 {
+		t.Fatalf("la atención creada no trae identificador: %s", created.Body.String())
+	}
+
+	// Sin patient_id: la atención manda y el paciente se hereda de ella.
+	issuedRec := h.request(t, http.MethodPost, "/api/documents",
+		`{"type_code":"informed_consent","record_id":`+itoa(int64(recordID))+`}`, cookie)
+	if issuedRec.Code != http.StatusCreated {
+		t.Fatalf("emitir consentimiento: código = %d (%s)", issuedRec.Code, issuedRec.Body.String())
+	}
+	issued, _ := decodeMap(t, issuedRec)["document"].(map[string]any)
+	if issued["number"] != "CON-000001" {
+		t.Errorf("número = %v, se esperaba CON-000001", issued["number"])
+	}
+	if issued["record_id"] != recordID {
+		t.Errorf("record_id = %v, se esperaba %v", issued["record_id"], recordID)
+	}
+	if issued["patient_name"] != "Juana Pérez" {
+		t.Errorf("no se heredó el paciente de la atención: %+v", issued)
+	}
+	documentID, _ := issued["id"].(float64)
+
+	list := h.request(t, http.MethodGet, "/api/clinical/records/"+itoa(int64(recordID))+"/attachments", "", cookie)
+	if list.Code != http.StatusOK {
+		t.Fatalf("listar adjuntos: código = %d (%s)", list.Code, list.Body.String())
+	}
+	items, _ := decodeMap(t, list)["attachments"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("la atención tiene %d adjuntos, se esperaba 1 (%s)", len(items), list.Body.String())
+	}
+	attachment, _ := items[0].(map[string]any)
+	if attachment["filename"] != "CON-000001.pdf" {
+		t.Errorf("filename = %v, se esperaba CON-000001.pdf", attachment["filename"])
+	}
+	if attachment["document_id"] != documentID {
+		t.Errorf("document_id = %v, se esperaba %v", attachment["document_id"], documentID)
+	}
+
+	attachmentID, _ := attachment["id"].(float64)
+	download := h.request(t, http.MethodGet, "/api/clinical/attachments/"+itoa(int64(attachmentID)), "", cookie)
+	if download.Code != http.StatusOK {
+		t.Fatalf("descargar adjunto: código = %d (%s)", download.Code, download.Body.String())
+	}
+	if !strings.HasPrefix(download.Body.String(), "%PDF-") {
+		t.Errorf("el adjunto no es un PDF: %q", download.Body.String()[:min(12, download.Body.Len())])
 	}
 }

@@ -141,10 +141,11 @@ func newAPI(t *testing.T) *harness {
 	patientsSvc := patients.NewService(db, fieldsSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
 	templateSvc := clinical.NewTemplateService(db, writer)
-	attachmentSvc := clinical.NewAttachmentService(db, t.TempDir(), writer)
+	dataDir := t.TempDir()
+	attachmentSvc := clinical.NewAttachmentService(db, dataDir, writer)
 	appointmentSvc := appointments.NewService(db, writer)
 	documentSvc := documents.NewService(db, writer)
-	issuingSvc := documents.NewIssuingService(db, t.TempDir(), documents.NewFPDFRenderer(), writer)
+	issuingSvc := documents.NewIssuingService(db, dataDir, documents.NewFPDFRenderer(), writer, attachmentSvc)
 
 	h := server.New(server.Options{
 		DB:           server.DBPinger{DB: db},

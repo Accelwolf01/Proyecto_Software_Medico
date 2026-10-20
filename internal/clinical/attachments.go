@@ -54,6 +54,9 @@ type Attachment struct {
 	SHA256     string
 	UploadedBy int64
 	CreatedAt  time.Time
+	// IssuedDocumentID vincula el adjunto con un documento emitido; cero cuando
+	// el archivo se subió a mano.
+	IssuedDocumentID int64
 }
 
 // AttachmentService administra los adjuntos de la historia clínica. Es un
@@ -72,7 +75,7 @@ func NewAttachmentService(db *sql.DB, dir string, auditor permissions.Auditor) *
 	return &AttachmentService{db: db, dir: dir, auditor: auditor, now: func() time.Time { return time.Now().UTC() }}
 }
 
-const attachmentColumns = `id, record_id, patient_id, filename, media_type, size_bytes, sha256, uploaded_by, created_at`
+const attachmentColumns = `id, record_id, patient_id, filename, media_type, size_bytes, sha256, uploaded_by, created_at, issued_document_id`
 
 // Attach registra un adjunto de la atención. Valida que la atención exista, lee
 // el contenido una sola vez, lo guarda en disco direccionado por su SHA-256 y
@@ -161,6 +164,74 @@ func (s *AttachmentService) Attach(ctx context.Context, actorID, recordID int64,
 	return attachment, nil
 }
 
+// AttachDocumentTx registra un documento emitido como adjunto de una atención.
+// La transacción la abre el emisor: el documento y su adjunto nacen juntos o no
+// nacen. El PDF se copia al almacén de la historia clínica para que la historia
+// siga completa por sí sola; el vínculo con el documento queda explícito.
+func (s *AttachmentService) AttachDocumentTx(ctx context.Context, tx *sql.Tx, actorID, recordID, documentID int64, filename string, content []byte) error {
+	filename = strings.TrimSpace(filename)
+	if tx == nil {
+		return fmt.Errorf("%w: falta la transacción", ErrInvalidAttachment)
+	}
+	if recordID <= 0 {
+		return fmt.Errorf("%w: falta la atención", ErrInvalidAttachment)
+	}
+	if documentID <= 0 {
+		return fmt.Errorf("%w: falta el documento emitido", ErrInvalidAttachment)
+	}
+	if filename == "" {
+		return fmt.Errorf("%w: el nombre del archivo es obligatorio", ErrInvalidAttachment)
+	}
+	if len(content) == 0 {
+		return ErrEmptyAttachment
+	}
+	if int64(len(content)) > maxAttachmentBytes {
+		return ErrAttachmentTooLarge
+	}
+
+	var patientID int64
+	err := tx.QueryRowContext(ctx, "SELECT patient_id FROM clinical_records WHERE id = ?", recordID).Scan(&patientID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnknownRecord
+	}
+	if err != nil {
+		return fmt.Errorf("consultar la atención del documento: %w", err)
+	}
+
+	sum := sha256.Sum256(content)
+	sha := hex.EncodeToString(sum[:])
+	if err := s.writeContent(sha, content); err != nil {
+		return err
+	}
+
+	now := s.now()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO record_attachments
+			(record_id, patient_id, filename, media_type, size_bytes, sha256, uploaded_by, created_at, issued_document_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		recordID, patientID, filename, "application/pdf", int64(len(content)), sha, actorID, stamp(now), documentID)
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return ErrUnknownRecord
+		}
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return fmt.Errorf("%w: el documento ya está adjunto a una atención", ErrInvalidAttachment)
+		}
+		return fmt.Errorf("registrar el documento adjunto: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("obtener el id del documento adjunto: %w", err)
+	}
+
+	attachment := Attachment{
+		ID: id, RecordID: recordID, PatientID: patientID, Filename: filename,
+		MediaType: "application/pdf", SizeBytes: int64(len(content)), SHA256: sha,
+		UploadedBy: actorID, CreatedAt: now, IssuedDocumentID: documentID,
+	}
+	return s.audit(ctx, tx, actorID, "record.attachment.add", id, attachment)
+}
+
 // AttachmentsForRecord devuelve los adjuntos de una atención en orden de alta.
 func (s *AttachmentService) AttachmentsForRecord(ctx context.Context, recordID int64) ([]Attachment, error) {
 	rows, err := s.db.QueryContext(ctx,
@@ -220,19 +291,23 @@ func scanAttachment(row interface{ Scan(dest ...any) error }) (Attachment, error
 	var (
 		attachment Attachment
 		createdAt  string
+		documentID sql.NullInt64
 	)
 	if err := row.Scan(&attachment.ID, &attachment.RecordID, &attachment.PatientID,
 		&attachment.Filename, &attachment.MediaType, &attachment.SizeBytes,
-		&attachment.SHA256, &attachment.UploadedBy, &createdAt); err != nil {
+		&attachment.SHA256, &attachment.UploadedBy, &createdAt, &documentID); err != nil {
 		return Attachment{}, fmt.Errorf("leer un adjunto: %w", err)
 	}
 	attachment.CreatedAt = parseTime(createdAt)
+	if documentID.Valid {
+		attachment.IssuedDocumentID = documentID.Int64
+	}
 	return attachment, nil
 }
 
 func attachmentState(a Attachment) string {
-	return fmt.Sprintf(`{"id":%d,"record_id":%d,"patient_id":%d,"filename":%q,"media_type":%q,"size_bytes":%d,"sha256":%q,"uploaded_by":%d}`,
-		a.ID, a.RecordID, a.PatientID, a.Filename, a.MediaType, a.SizeBytes, a.SHA256, a.UploadedBy)
+	return fmt.Sprintf(`{"id":%d,"record_id":%d,"patient_id":%d,"filename":%q,"media_type":%q,"size_bytes":%d,"sha256":%q,"uploaded_by":%d,"issued_document_id":%d}`,
+		a.ID, a.RecordID, a.PatientID, a.Filename, a.MediaType, a.SizeBytes, a.SHA256, a.UploadedBy, a.IssuedDocumentID)
 }
 
 // storagePath arma la ruta del contenido: los dos primeros caracteres del hash

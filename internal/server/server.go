@@ -583,6 +583,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, documents.ErrDocumentNotFound):
 		writeError(w, http.StatusNotFound, "el documento emitido no existe")
+	case errors.Is(err, documents.ErrRecordNotFound):
+		writeError(w, http.StatusNotFound, "la atención no existe")
 	case errors.Is(err, documents.ErrDocumentFile):
 		writeError(w, http.StatusInternalServerError, "el archivo del documento no coincide con su huella")
 	case errors.Is(err, appointments.ErrAppointmentNotFound):

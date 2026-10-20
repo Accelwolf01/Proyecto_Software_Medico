@@ -130,6 +130,7 @@ func attachmentValue(attachment clinical.Attachment) map[string]any {
 		"media_type":  attachment.MediaType,
 		"size_bytes":  attachment.SizeBytes,
 		"sha256":      attachment.SHA256,
+		"document_id": attachment.IssuedDocumentID,
 		"uploaded_by": attachment.UploadedBy,
 		"created_at":  formatTime(attachment.CreatedAt),
 	}
