@@ -55,6 +55,9 @@
     ["vista-carga", "vista-arranque", "vista-login", "vista-bloqueo", "vista-app"].forEach(function (id) {
       $(id).classList.toggle("oculto", id !== idVista);
     });
+    // La aplicación usa más ancho que las pantallas de acceso; el cuerpo se
+    // alinea arriba para no dejar la barra de secciones flotando en el centro.
+    document.body.classList.toggle("app-abierta", idVista === "vista-app");
   }
 
   function aviso(formulario, mensaje) {
@@ -1158,9 +1161,8 @@
       var detalle = afectados.map(function (documento) {
         return documento.number + " (" + (documento.type_name || documento.type_code) + ")";
       }).join(", ");
-      var aviso = texto("p", "Esta aclaración afecta a " +
-        (afectados.length === 1 ? "un documento ya emitido" : afectados.length + " documentos ya emitidos") +
-        ": " + detalle + ". Los documentos no cambian; si la corrección modifica datos que contienen, emití uno nuevo.",
+      var aviso = texto("p", "Documentos ya emitidos: " + detalle +
+        ". No cambian con esta aclaración; si la corrección toca sus datos, emití uno nuevo.",
         "aviso aviso--advertencia");
       aviso.setAttribute("role", "status");
       nota.appendChild(aviso);
