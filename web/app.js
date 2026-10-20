@@ -1150,6 +1150,22 @@
     nota.appendChild(texto("p", "Decía: " + aclaracion.previous_text));
     nota.appendChild(texto("p", "Debía decir: " + aclaracion.corrected_text));
     nota.appendChild(texto("p", "Motivo: " + aclaracion.reason, "subtitulo"));
+
+    // Una aclaración no reescribe los documentos ya emitidos: el aviso evita
+    // que alguien dé por corregido un consentimiento o una receta congelados.
+    var afectados = aclaracion.affected_documents || [];
+    if (afectados.length > 0) {
+      var detalle = afectados.map(function (documento) {
+        return documento.number + " (" + (documento.type_name || documento.type_code) + ")";
+      }).join(", ");
+      var aviso = texto("p", "Esta aclaración afecta a " +
+        (afectados.length === 1 ? "un documento ya emitido" : afectados.length + " documentos ya emitidos") +
+        ": " + detalle + ". Los documentos no cambian; si la corrección modifica datos que contienen, emití uno nuevo.",
+        "aviso aviso--advertencia");
+      aviso.setAttribute("role", "status");
+      nota.appendChild(aviso);
+    }
+
     if (!aclaracion.signed && puede("clinical.records.sign")) {
       var acciones = texto("div", undefined, "acciones");
       acciones.appendChild(boton("Firmar aclaración", "boton", function () {

@@ -158,6 +158,13 @@ body {
   color: var(--color-fail);
 }
 
+.aviso--advertencia {
+  padding: 0.5rem 0.65rem;
+  border-left: 3px solid #b26a00;
+  border-radius: 4px;
+  background: rgba(178, 106, 0, 0.08);
+}
+
 /* --- Aplicación --- */
 
 .cabecera {
