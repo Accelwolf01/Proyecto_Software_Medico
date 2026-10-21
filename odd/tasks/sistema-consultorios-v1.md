@@ -444,7 +444,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T7.1` Selección de modo servidor/cliente en el primer arranque
 - [x] `T7.2` Clave del servidor a nivel de **máquina**: emparejamiento, almacenamiento en el cliente y revocación por equipo
 - [x] `T7.3` Descubrimiento en la red local o ingreso asistido de la dirección
-- [ ] `T7.4` Manejo de reconexión y estados sin conexión claros
+- [x] `T7.4` Manejo de reconexión y estados sin conexión claros
 - [ ] `T7.5` Cifrado en tránsito (TLS)
 - [ ] `T7.6` Cascarón del cliente (WebView) y compilación empaquetada del cliente
 
