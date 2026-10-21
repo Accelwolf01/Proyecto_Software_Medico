@@ -191,6 +191,183 @@ func (s *server) handleMarkPatientDeceased(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"patient": patientJSON(patient)})
 }
 
+// --- Odontograma (FDI) ---
+
+// toothRequest es el cuerpo para registrar un diente.
+type toothRequest struct {
+	Code string `json:"code"`
+}
+
+// surfaceFindingRequest es el cuerpo para registrar un hallazgo de superficie.
+type surfaceFindingRequest struct {
+	ToothID    int64  `json:"tooth_id"`
+	Surface    string `json:"surface"`
+	Description string `json:"description"`
+	Detail     string `json:"detail"`
+}
+
+// resolveRequest es el cuerpo para resolver un diente o hallazgo.
+type resolveRequest struct {
+	Reason string `json:"reason"`
+}
+
+// handleListTeeth devuelve los dientes vigentes del paciente (para el odontograma).
+func (s *server) handleListTeeth(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	id, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	teeth, err := s.opts.Patients.CurrentTeeth(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	payload := make([]map[string]any, 0, len(teeth))
+	for _, t := range teeth {
+		payload = append(payload, toothJSON(t))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teeth": payload, "count": len(payload)})
+}
+
+// handleRecordTooth registra un diente en el odontograma del paciente.
+func (s *server) handleRecordTooth(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	id, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	var in toothRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	tooth, err := s.opts.Patients.RecordTooth(r.Context(), currentRequest(r).user.ID, patients.ToothInput{
+		PatientID: id,
+		Code:      in.Code,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"tooth": toothJSON(tooth)})
+}
+
+// handleResolveTooth resuelve (oculta) un diente sin borrarlo.
+func (s *server) handleResolveTooth(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	_, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	toothID, ok := pathInt(w, r, "toothID")
+	if !ok {
+		return
+	}
+	var in resolveRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	res, err := s.opts.Patients.ResolveTooth(r.Context(), currentRequest(r).user.ID, toothID, in.Reason)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"resolution": toothResolutionJSON(res)})
+}
+
+// handleListToothFindings devuelve los hallazgos de un diente (vigentes y resueltos).
+func (s *server) handleListToothFindings(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	_, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	toothID, ok := pathInt(w, r, "toothID")
+	if !ok {
+		return
+	}
+	findings, err := s.opts.Patients.FindingsForTooth(r.Context(), toothID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	payload := make([]map[string]any, 0, len(findings))
+	for _, f := range findings {
+		payload = append(payload, surfaceFindingJSON(f))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"findings": payload, "count": len(payload)})
+}
+
+// handleAddSurfaceFinding registra un hallazgo en una superficie del diente.
+func (s *server) handleAddSurfaceFinding(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	_, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	toothID, ok := pathInt(w, r, "toothID")
+	if !ok {
+		return
+	}
+	var in surfaceFindingRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	finding, err := s.opts.Patients.AddSurfaceFinding(r.Context(), currentRequest(r).user.ID, patients.SurfaceFindingInput{
+		ToothID:     toothID,
+		Surface:     in.Surface,
+		Description: in.Description,
+		Detail:      in.Detail,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"finding": surfaceFindingJSON(finding)})
+}
+
+// handleResolveSurfaceFinding resuelve (oculta) un hallazgo sin borrarlo.
+func (s *server) handleResolveSurfaceFinding(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	id, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	_ = id // paciente se valida en el servicio vía finding.PatientID
+	findingID, ok := pathInt(w, r, "findingID")
+	if !ok {
+		return
+	}
+	var in resolveRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	res, err := s.opts.Patients.ResolveSurfaceFinding(r.Context(), currentRequest(r).user.ID, findingID, in.Reason)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"resolution": surfaceFindingResolutionJSON(res)})
+}
+
 // --- Manejadores de importación ---
 
 type importPreviewRequest struct {
@@ -660,6 +837,56 @@ func thirdPartyJSON(items []patients.ThirdPartyAuthorization) []map[string]any {
 		})
 	}
 	return out
+}
+
+func toothJSON(t patients.Tooth) map[string]any {
+	return map[string]any{
+		"id":            t.ID,
+		"patient_id":    t.PatientID,
+		"code":          t.Code,
+		"recorded_by":   t.RecordedBy,
+		"created_at":    formatTime(t.CreatedAt),
+		"resolved":      t.Resolved(),
+		"resolved_at":   formatTime(t.ResolvedAt),
+	}
+}
+
+func toothResolutionJSON(r patients.ToothResolution) map[string]any {
+	return map[string]any{
+		"id":            r.ID,
+		"tooth_id":      r.ToothID,
+		"patient_id":    r.PatientID,
+		"reason":        r.Reason,
+		"resolved_by":   r.ResolvedBy,
+		"resolved_at":   formatTime(r.ResolvedAt),
+	}
+}
+
+func surfaceFindingJSON(f patients.SurfaceFinding) map[string]any {
+	return map[string]any{
+		"id":            f.ID,
+		"patient_id":    f.PatientID,
+		"tooth_id":      f.ToothID,
+		"surface":       f.Surface,
+		"description":   f.Description,
+		"detail":        f.Detail,
+		"recorded_by":   f.RecordedBy,
+		"created_at":    formatTime(f.CreatedAt),
+		"resolved":      f.Resolved(),
+		"resolved_at":   formatTime(f.ResolvedAt),
+		"resolve_reason": f.ResolveReason,
+	}
+}
+
+func surfaceFindingResolutionJSON(r patients.SurfaceFindingResolution) map[string]any {
+	return map[string]any{
+		"id":            r.ID,
+		"finding_id":    r.FindingID,
+		"patient_id":    r.PatientID,
+		"reason":        r.Reason,
+		"resolved_by":   r.ResolvedBy,
+		"resolved_at":   formatTime(r.ResolvedAt),
+	}
 }
 
 func formatTime(t time.Time) string {

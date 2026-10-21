@@ -283,6 +283,14 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("POST /api/patients/{id}/history", s.authGuard(accessPermission, permClinicalWrite, s.handleRecordHistory))
 	mux.HandleFunc("POST /api/patients/{id}/history/{historyID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveHistory))
 
+	// Odontograma (FDI). Leer exige clinical.read; registrar y resolver, clinical.write.
+	mux.HandleFunc("GET /api/patients/{id}/teeth", s.authGuard(accessPermission, permClinicalRead, s.handleListTeeth))
+	mux.HandleFunc("POST /api/patients/{id}/teeth", s.authGuard(accessPermission, permClinicalWrite, s.handleRecordTooth))
+	mux.HandleFunc("POST /api/patients/{id}/teeth/{toothID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveTooth))
+	mux.HandleFunc("GET /api/patients/{id}/teeth/{toothID}/findings", s.authGuard(accessPermission, permClinicalRead, s.handleListToothFindings))
+	mux.HandleFunc("POST /api/patients/{id}/teeth/{toothID}/findings", s.authGuard(accessPermission, permClinicalWrite, s.handleAddSurfaceFinding))
+	mux.HandleFunc("POST /api/patients/{id}/teeth/findings/{findingID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveSurfaceFinding))
+
 	// Copia de la historia clínica (Ley 1581, art. 24.1). Entregarla exige la
 	// capacidad de exportación; listar las constancias, la lectura clínica.
 	if s.opts.HistoryDeliveries != nil {

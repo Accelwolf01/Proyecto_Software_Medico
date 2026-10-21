@@ -131,6 +131,16 @@
     '<option value="heredero">Heredero(a)</option>' +
     '<option value="familiar">Familiar</option>';
 
+  // SUPERFICIES_ODONTOGRAMA son las cinco superficies canónicas del catálogo
+  // tooth_surface. El servidor valida contra esa tabla; la UI solo las expone.
+  var SUPERFICIES_ODONTOGRAMA = [
+    { key: "occlusal", label: "Oclusal" },
+    { key: "mesial", label: "Mesial" },
+    { key: "distal", label: "Distal" },
+    { key: "facial", label: "Facial" },
+    { key: "lingual", label: "Lingual" }
+  ];
+
   // fechaDia muestra una fecha YYYY-MM-DD como DD/MM/YYYY sin reparsearla en UTC.
   function fechaDia(valor) {
     if (!valor) { return ""; }
@@ -898,6 +908,9 @@
           if (puede("patients.data_authorization") || puede("patients.third_party")) {
             acciones.appendChild(boton("Autorizaciones", "boton boton--secundario", function () { panelAutorizaciones(paciente); }));
           }
+          if (puede("clinical.records.read")) {
+            acciones.appendChild(boton("Odontograma", "boton boton--secundario", function () { panelOdontograma(paciente); }));
+          }
           panel.appendChild(acciones);
 
           if (puede("patients.read")) {
@@ -1664,6 +1677,241 @@
     panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
     cont.appendChild(panel);
     recargar();
+  }
+
+  // panelOdontograma muestra el odontograma interactivo (notación FDI).
+  // Permite registrar dientes, agregar hallazgos por superficie y resolverlos.
+  function panelOdontograma(paciente) {
+    var cont = $("contenido");
+    limpiarPaneles("panel-odontograma");
+    var panel = texto("section", undefined, "panel panel-odontograma");
+    panel.appendChild(texto("h3", "Odontograma de " + paciente.full_name));
+    panel.appendChild(texto("p", "Notación FDI universal. Clic en un diente para ver/agregar hallazgos por superficie.", "subtitulo"));
+
+    var aviso = texto("p", undefined, "aviso");
+    aviso.setAttribute("role", "alert");
+    panel.appendChild(aviso);
+
+    // Leyenda de cuadrantes
+    var leyenda = texto("div", undefined, "odonto-leyenda");
+    leyenda.appendChild(texto("span", "Cuadrante 1: Sup. Derecho (permanente)", "odonto-leyenda__item"));
+    leyenda.appendChild(texto("span", "Cuadrante 2: Sup. Izquierdo (permanente)", "odonto-leyenda__item"));
+    leyenda.appendChild(texto("span", "Cuadrante 3: Inf. Izquierdo (primario)", "odonto-leyenda__item"));
+    leyenda.appendChild(texto("span", "Cuadrante 4: Inf. Derecho (primario)", "odonto-leyenda__item"));
+    panel.appendChild(leyenda);
+
+    var chart = texto("div", undefined, "odonto-chart");
+    panel.appendChild(chart);
+
+    var detalle = texto("div", undefined, "odonto-detalle");
+    panel.appendChild(detalle);
+
+    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    cont.appendChild(panel);
+
+    cargarOdontograma();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    function cargarOdontograma() {
+      aviso.textContent = "Cargando odontograma…";
+      pedir("GET", "/api/patients/" + paciente.id + "/teeth").then(function (r) {
+        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo cargar el odontograma."; return; }
+        var dientes = r.datos.teeth || [];
+        aviso.textContent = "";
+        pintarChart(dientes);
+      });
+    }
+
+    function pintarChart(dientes) {
+      limpiarNodo(chart);
+      var porCode = {};
+      dientes.forEach(function (d) { porCode[d.code] = d; });
+
+      // Orden FDI estándar: cuadrante 1 (11-18), 2 (21-28), 3 (35-39), 4 (45-49)
+      // Backend valida: q1,q2 -> 1-8; q3,q4 -> 5-9
+      var cuadrantes = [
+        { q: 1, start: 1, end: 8, label: "Cuadrante 1 (Sup. Der.)" },
+        { q: 2, start: 1, end: 8, label: "Cuadrante 2 (Sup. Izq.)" },
+        { q: 3, start: 5, end: 9, label: "Cuadrante 3 (Inf. Izq.)" },
+        { q: 4, start: 5, end: 9, label: "Cuadrante 4 (Inf. Der.)" }
+      ];
+
+      cuadrantes.forEach(function (c) {
+        var bloque = texto("div", undefined, "odonto-cuadrante");
+        bloque.appendChild(texto("h4", c.label, "odonto-cuadrante__titulo"));
+        var fila = texto("div", undefined, "odonto-fila");
+        for (var t = c.start; t <= c.end; t++) {
+          var code = String(c.q) + String(t);
+          var diente = porCode[code];
+          var el = texto("button", code, "odonto-diente");
+          el.type = "button";
+          el.dataset.code = code;
+          if (diente) {
+            el.classList.add("odonto-diente--presente");
+            if (diente.resolved) { el.classList.add("odonto-diente--resuelto"); }
+            el.title = "Presente" + (diente.resolved ? " (resuelto)" : "");
+          } else {
+            el.title = "Ausente";
+          }
+          el.addEventListener("click", function () { abrirDetalleDiente(code, diente); });
+          fila.appendChild(el);
+        }
+        bloque.appendChild(fila);
+        chart.appendChild(bloque);
+      });
+    }
+
+    function abrirDetalleDiente(code, diente) {
+      limpiarNodo(detalle);
+      var sec = texto("div", undefined, "odonto-detalle__sec");
+      sec.appendChild(texto("h4", "Diente " + code + (diente ? " (presente)" : " (ausente)")));
+
+      if (!diente) {
+        if (puede("clinical.records.write")) {
+          sec.appendChild(texto("p", "El diente no está en el odontograma.", "subtitulo"));
+          var btn = boton("Registrar diente " + code, "boton", function () {
+            registrarDiente(code, sec);
+          });
+          sec.appendChild(btn);
+        } else {
+          sec.appendChild(texto("p", "El diente no está en el odontograma.", "subtitulo"));
+        }
+        detalle.appendChild(sec);
+        return;
+      }
+
+      if (diente.resolved) {
+        sec.appendChild(texto("p", "Este diente está resuelto (oculto del odontograma vigente).", "subtitulo"));
+        if (puede("clinical.records.write")) {
+          var btn = boton("Ver hallazgos históricos", "boton boton--secundario", function () { cargarHallazgos(code, diente.id, sec); });
+          sec.appendChild(btn);
+        }
+        detalle.appendChild(sec);
+        return;
+      }
+
+      // Diente vigente: mostrar hallazgos y permitir agregar
+      var avisoDet = texto("p", undefined, "aviso");
+      sec.appendChild(avisoDet);
+
+      if (puede("clinical.records.write")) {
+        var btnAgregar = boton("Agregar hallazgo", "boton boton--secundario", function () { formularioHallazgo(code, diente.id, avisoDet, sec); });
+        sec.appendChild(btnAgregar);
+        var btnResolver = boton("Resolver diente", "boton boton--secundario", function () {
+          var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
+          if (motivo === null) { return; }
+          resolverDiente(diente.id, motivo, sec);
+        });
+        sec.appendChild(btnResolver);
+      }
+
+      cargarHallazgos(code, diente.id, sec);
+      detalle.appendChild(sec);
+    }
+
+    function registrarDiente(code, contenedor) {
+      var aviso = contenedor.querySelector(".aviso") || texto("p", undefined, "aviso");
+      pedir("POST", "/api/patients/" + paciente.id + "/teeth", { code: code }).then(function (r) {
+        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo registrar el diente."; return; }
+        aviso.textContent = "";
+        cargarOdontograma();
+      });
+    }
+
+    function resolverDiente(toothID, motivo, contenedor) {
+      var aviso = contenedor.querySelector(".aviso") || texto("p", undefined, "aviso");
+      pedir("POST", "/api/patients/" + paciente.id + "/teeth/" + toothID + "/resolve", { reason: motivo }).then(function (r) {
+        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo resolver el diente."; return; }
+        aviso.textContent = "";
+        cargarOdontograma();
+        limpiarNodo(detalle);
+      });
+    }
+
+    function cargarHallazgos(code, toothID, contenedor) {
+      pedir("GET", "/api/patients/" + paciente.id + "/teeth/" + toothID + "/findings").then(function (r) {
+        if (!r.ok) { return; }
+        var hallazgos = r.datos.findings || [];
+        if (hallazgos.length === 0) {
+          contenedor.appendChild(texto("p", "Sin hallazgos registrados.", "subtitulo"));
+          return;
+        }
+        var lista = texto("ul", undefined, "odonto-hallazgos");
+        hallazgos.forEach(function (h) {
+          var item = texto("li");
+          var estado = h.resolved ? " (resuelto)" : " (vigente)";
+          item.appendChild(texto("p", "Superficie: " + etiquetaSuperficie(h.surface) + " · " + h.description + estado, "odonto-hallazgo__cab"));
+          if (h.detail) { item.appendChild(texto("p", "Detalle: " + h.detail, "subtitulo")); }
+          item.appendChild(texto("p", "Registrado: " + fecha(h.created_at) + (h.resolved ? " · Resuelto: " + fecha(h.resolved_at) + " (" + (h.resolve_reason || "—") + ")" : ""), "subtitulo"));
+          if (!h.resolved && puede("clinical.records.write")) {
+            var btn = boton("Resolver", "boton boton--secundario", function () {
+              var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
+              if (motivo === null) { return; }
+              resolverHallazgo(h.id, motivo, contenedor);
+            });
+            item.appendChild(btn);
+          }
+          lista.appendChild(item);
+        });
+        contenedor.appendChild(lista);
+      });
+    }
+
+    function formularioHallazgo(code, toothID, aviso, contenedor) {
+      var form = texto("form", undefined, "formulario");
+      form.innerHTML =
+        '<label>Superficie <select name="surface" required></select></label>' +
+        '<label>Descripción <textarea name="description" rows="2" required></textarea></label>' +
+        '<label>Detalle <textarea name="detail" rows="2"></textarea></label>';
+      var sel = form.querySelector('select[name="surface"]');
+      sel.appendChild(new Option("—", ""));
+      SUPERFICIES_ODONTOGRAMA.forEach(function (s) {
+        sel.appendChild(new Option(s.label, s.key));
+      });
+      form.appendChild(aviso);
+      form.appendChild(botonEnviar("Registrar hallazgo", "boton"));
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        aviso.textContent = "";
+        var datos = leer(form);
+        if (!datos.surface) { aviso.textContent = "Elija una superficie."; return; }
+        pedir("POST", "/api/patients/" + paciente.id + "/teeth/" + toothID + "/findings", {
+          tooth_id: toothID,
+          surface: datos.surface,
+          description: datos.description,
+          detail: datos.detail
+        }).then(function (r) {
+          if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo registrar el hallazgo."; return; }
+          aviso.textContent = "";
+          form.remove();
+          cargarHallazgos(code, toothID, contenedor);
+        });
+      });
+      contenedor.appendChild(form);
+      form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function resolverHallazgo(findingID, motivo, contenedor) {
+      var aviso = contenedor.querySelector(".aviso") || texto("p", undefined, "aviso");
+      pedir("POST", "/api/patients/" + paciente.id + "/teeth/findings/" + findingID + "/resolve", { reason: motivo }).then(function (r) {
+        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo resolver el hallazgo."; return; }
+        aviso.textContent = "";
+        // Recargar el detalle del diente actual
+        var btn = contenedor.querySelector('[data-code]');
+        if (btn) {
+          var code = btn.dataset.code;
+          var diente = null; // se recarga al abrir
+          abrirDetalleDiente(code, diente);
+        }
+      });
+    }
+  }
+
+  function etiquetaSuperficie(key) {
+    for (var i = 0; i < SUPERFICIES_ODONTOGRAMA.length; i++) {
+      if (SUPERFICIES_ODONTOGRAMA[i].key === key) { return SUPERFICIES_ODONTOGRAMA[i].label; }
+    }
+    return key;
   }
 
   function pintarListaAutorizaciones(panel, titulo, items, paciente) {
