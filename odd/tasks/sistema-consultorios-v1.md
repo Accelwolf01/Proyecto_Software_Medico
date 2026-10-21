@@ -430,7 +430,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T5.6` Aviso cuando una corrección afecta un documento ya emitido
 - [x] `T5.7` **Aviso de privacidad** como documento versionado, entregado al titular con constancia (Ley 1581, art. 12)
 - [x] `T5.8` **Entrega de copia total o parcial de la historia clínica** al titular o su representante, gratuita en formato electrónico, con constancia de a quién, cuándo y por quién se entregó (art. 24.1)
-- [ ] `T5.9` Acceso de familiares y causahabientes en caso de fallecimiento del titular (art. 24, parágrafo)
+- [x] `T5.9` **Acceso a familiares y causahabientes en caso de fallecimiento del titular** (art. 24, parágrafo) — permiso para registrar el fallecimiento (profesional/dueno) y constancia de calidad del causahabiente en la copia
 
 **Demostrable:** emitir una receta, cambiar la plantilla; la anterior queda igual.
 
