@@ -113,7 +113,7 @@ func TestAddSurfaceFinding(t *testing.T) {
 	finding, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
 		ToothID:     1,
 		Surface:     patients.SurfaceOcclusal,
-		Description: "Caries en faceta oclusal",
+		Description: "filling",
 		Detail:      "OD",
 	})
 	if err != nil {
@@ -127,7 +127,7 @@ func TestAddSurfaceFinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("leer los hallazgos vigentes del diente: %v", err)
 	}
-	if len(current) != 1 || current[0].Surface != patients.SurfaceOcclusal || current[0].Description != "Caries en faceta oclusal" {
+	if len(current) != 1 || current[0].Surface != patients.SurfaceOcclusal || current[0].Description != "filling" {
 		t.Errorf("el hallazgo no quedó vigente con sus datos: %+v", current)
 	}
 }
@@ -144,24 +144,24 @@ func TestAddSurfaceFindingRejectsBadInputAndDuplicates(t *testing.T) {
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
 		ToothID:     1, Surface: patients.SurfaceMesial, Description: "",
 	}); !errors.Is(err, patients.ErrInvalidTooth) {
-		t.Errorf("una descripción vacía no debería aceptarse: %v", err)
+		t.Errorf("un código de procedimiento vacío no debería aceptarse: %v", err)
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: "posterior", Description: "hallazgo inventado",
+		ToothID:     1, Surface: "posterior", Description: "filling",
 	}); !errors.Is(err, patients.ErrSurfaceUnknown) {
 		t.Errorf("una superficie fuera del catálogo dental no debería aceptarse: %v", err)
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "caries oclusal",
+		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "filling",
 	}); err != nil {
 		t.Fatalf("registrar el hallazgo oclusal: %v", err)
 	}
 
 	// Una cara de un diente no puede tener dos hallazgos.
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "otra caries",
+		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "crown",
 	}); !errors.Is(err, patients.ErrSurfaceFindingAlreadyExists) {
 		t.Errorf("esperaba rechazo por hallazgo duplicado en esa cara, obtuvo %v", err)
 	}
@@ -171,7 +171,7 @@ func TestAddSurfaceFindingRejectsBadInputAndDuplicates(t *testing.T) {
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     2, Surface: patients.SurfaceOcclusal, Description: "caries en otro diente",
+		ToothID:     2, Surface: patients.SurfaceOcclusal, Description: "filling",
 	}); err != nil {
 		t.Errorf("esa cara pertenece a un diente distinto y sí debería registrarse: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestResolveSurfaceFindingKeepsRecordButHidesFromCurrent(t *testing.T) {
 		t.Fatalf("registrar el diente 36: %v", err)
 	}
 	finding, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceMesial, Description: "restauración composite",
+		ToothID:     1, Surface: patients.SurfaceMesial, Description: "filling",
 	})
 	if err != nil {
 		t.Fatalf("registrar el hallazgo mesial: %v", err)

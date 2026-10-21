@@ -368,6 +368,49 @@ func (s *server) handleResolveSurfaceFinding(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"resolution": surfaceFindingResolutionJSON(res)})
 }
 
+// --- Catálogo de procedimientos odontológicos ---
+
+// handleListDentalProcedures devuelve los procedimientos habilitados del catálogo.
+func (s *server) handleListDentalProcedures(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	procs, err := s.opts.Patients.ListDentalProcedures(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	payload := make([]map[string]any, 0, len(procs))
+	for _, p := range procs {
+		payload = append(payload, dentalProcedureJSON(p))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"procedures": payload, "count": len(payload)})
+}
+
+// handleGetDentalProcedureTemplate devuelve la plantilla de procedimientos de una especialidad.
+func (s *server) handleGetDentalProcedureTemplate(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" {
+		writeError(w, http.StatusBadRequest, "falta el código de la especialidad")
+		return
+	}
+	items, err := s.opts.Patients.GetDentalProcedureTemplate(r.Context(), code)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	payload := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		payload = append(payload, dentalProcedureTemplateItemJSON(it))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": payload, "count": len(payload)})
+}
+
 // --- Manejadores de importación ---
 
 type importPreviewRequest struct {
@@ -886,6 +929,29 @@ func surfaceFindingResolutionJSON(r patients.SurfaceFindingResolution) map[strin
 		"reason":        r.Reason,
 		"resolved_by":   r.ResolvedBy,
 		"resolved_at":   formatTime(r.ResolvedAt),
+	}
+}
+
+func dentalProcedureJSON(p patients.DentalProcedure) map[string]any {
+	return map[string]any{
+		"code":                 p.Code,
+		"label":                p.Label,
+		"description":          p.Description,
+		"applicable_surfaces":  p.ApplicableSurfaces,
+		"enabled":              p.Enabled,
+		"position":             p.Position,
+	}
+}
+
+func dentalProcedureTemplateItemJSON(it patients.DentalProcedureTemplateItem) map[string]any {
+	return map[string]any{
+		"procedure_code":        it.ProcedureCode,
+		"label":                 it.Label,
+		"description":           it.Description,
+		"applicable_surfaces":   it.ApplicableSurfaces,
+		"position":              it.Position,
+		"required":              it.Required,
+		"enabled":               it.Enabled,
 	}
 }
 

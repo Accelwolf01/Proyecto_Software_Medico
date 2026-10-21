@@ -1861,13 +1861,37 @@
       var form = texto("form", undefined, "formulario");
       form.innerHTML =
         '<label>Superficie <select name="surface" required></select></label>' +
-        '<label>Descripción <textarea name="description" rows="2" required></textarea></label>' +
+        '<label>Procedimiento <select name="description" required></select></label>' +
         '<label>Detalle <textarea name="detail" rows="2"></textarea></label>';
-      var sel = form.querySelector('select[name="surface"]');
-      sel.appendChild(new Option("—", ""));
+      var selSurf = form.querySelector('select[name="surface"]');
+      var selProc = form.querySelector('select[name="description"]');
+      selSurf.appendChild(new Option("—", ""));
       SUPERFICIES_ODONTOGRAMA.forEach(function (s) {
-        sel.appendChild(new Option(s.label, s.key));
+        selSurf.appendChild(new Option(s.label, s.key));
       });
+      // Cargar procedimientos de la plantilla de odontología
+      var procedimientos = [];
+      function cargarProcedimientos() {
+        pedir("GET", "/api/catalog/specialties/dentistry/dental-procedure-template").then(function (r) {
+          if (!r.ok) { return; }
+          procedimientos = r.datos.items || [];
+          actualizarProcedimientos();
+        });
+      }
+      function actualizarProcedimientos() {
+        var surface = selSurf.value;
+        selProc.innerHTML = '<option value="">—</option>';
+        if (!surface) { return; }
+        procedimientos.forEach(function (p) {
+          var applies = p.applicable_surfaces || [];
+          if (applies.length === 0 || applies.indexOf(surface) !== -1) {
+            selProc.appendChild(new Option(p.label + " (" + p.procedure_code + ")", p.procedure_code));
+          }
+        });
+      }
+      selSurf.addEventListener("change", actualizarProcedimientos);
+      cargarProcedimientos();
+
       form.appendChild(aviso);
       form.appendChild(botonEnviar("Registrar hallazgo", "boton"));
       form.addEventListener("submit", function (evento) {
@@ -1875,6 +1899,7 @@
         aviso.textContent = "";
         var datos = leer(form);
         if (!datos.surface) { aviso.textContent = "Elija una superficie."; return; }
+        if (!datos.description) { aviso.textContent = "Elija un procedimiento."; return; }
         pedir("POST", "/api/patients/" + paciente.id + "/teeth/" + toothID + "/findings", {
           tooth_id: toothID,
           surface: datos.surface,

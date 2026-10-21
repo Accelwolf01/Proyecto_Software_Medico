@@ -122,6 +122,138 @@ type SurfaceFindingInput struct {
 	Detail       string
 }
 
+// DentalProcedure es un procedimiento del catálogo odontológico.
+type DentalProcedure struct {
+	Code               string   // Clave estable (p.ej. "filling", "crown").
+	Label              string   // Nombre para mostrar.
+	Description        string   // Descripción larga.
+	ApplicableSurfaces []string // Claves de tooth_surface; vacío = todas.
+	Enabled            bool
+	Position           int
+}
+
+// DentalProcedureTemplateItem es un procedimiento dentro de la plantilla de una especialidad.
+type DentalProcedureTemplateItem struct {
+	ProcedureCode string
+	Label         string
+	Description   string
+	ApplicableSurfaces []string
+	Position      int
+	Required      bool
+	Enabled       bool
+}
+
+// procedureValid verifica que el código exista en dental_procedure y que la
+// superficie esté entre las aplicables (si la lista no está vacía).
+func (s *Service) procedureValid(ctx context.Context, code, surface string) (DentalProcedure, error) {
+	var proc DentalProcedure
+	var surfacesJSON string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT code, label, description, applicable_surfaces, enabled, position
+		 FROM dental_procedure WHERE code = ?`, code).
+		Scan(&proc.Code, &proc.Label, &proc.Description, &surfacesJSON, &proc.Enabled, &proc.Position)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return DentalProcedure{}, fmt.Errorf("%w: el procedimiento %q no existe en el catálogo", ErrInvalidTooth, code)
+		}
+		return DentalProcedure{}, fmt.Errorf("consultar procedimiento: %w", err)
+	}
+	if !proc.Enabled {
+		return DentalProcedure{}, fmt.Errorf("%w: el procedimiento %q está desactivado", ErrInvalidTooth, code)
+	}
+	// Parsear applicable_surfaces (JSON array) si no está vacío.
+	if strings.TrimSpace(surfacesJSON) != "" && surfacesJSON != "[]" {
+		// JSON simple: ["a","b"] -> split manual sin dependencia externa.
+		surf := strings.Trim(surfacesJSON, "[]")
+		for _, s := range strings.Split(surf, ",") {
+			k := strings.Trim(s, ` "`)
+			if k != "" {
+				proc.ApplicableSurfaces = append(proc.ApplicableSurfaces, k)
+			}
+		}
+		// Validar que la superficie esté en la lista permitida.
+		ok := false
+		for _, allowed := range proc.ApplicableSurfaces {
+			if allowed == surface {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return DentalProcedure{}, fmt.Errorf("%w: el procedimiento %q no aplica a la superficie %q", ErrInvalidTooth, code, surface)
+		}
+	}
+	return proc, nil
+}
+
+// ListDentalProcedures devuelve los procedimientos habilitados ordenados por posición.
+func (s *Service) ListDentalProcedures(ctx context.Context) ([]DentalProcedure, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT code, label, description, applicable_surfaces, enabled, position
+		 FROM dental_procedure WHERE enabled = 1 ORDER BY position, id`)
+	if err != nil {
+		return nil, fmt.Errorf("listar procedimientos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []DentalProcedure
+	for rows.Next() {
+		var p DentalProcedure
+		var surfacesJSON string
+		if err := rows.Scan(&p.Code, &p.Label, &p.Description, &surfacesJSON, &p.Enabled, &p.Position); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(surfacesJSON) != "" && surfacesJSON != "[]" {
+			surf := strings.Trim(surfacesJSON, "[]")
+			for _, s := range strings.Split(surf, ",") {
+				k := strings.Trim(s, ` "`)
+				if k != "" {
+					p.ApplicableSurfaces = append(p.ApplicableSurfaces, k)
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// GetDentalProcedureTemplate devuelve los ítems de la plantilla de la especialidad.
+func (s *Service) GetDentalProcedureTemplate(ctx context.Context, specialtyCode string) ([]DentalProcedureTemplateItem, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT i.procedure_code, p.label, p.description, p.applicable_surfaces,
+		        i.position, i.required, i.enabled
+		 FROM dental_procedure_template_item i
+		 JOIN dental_procedure_template t ON t.id = i.template_id
+		 JOIN dental_procedure p ON p.code = i.procedure_code
+		 WHERE t.specialty_code = ? AND t.enabled = 1 AND i.enabled = 1
+		 ORDER BY i.position, i.id`, specialtyCode)
+	if err != nil {
+		return nil, fmt.Errorf("obtener plantilla de procedimientos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []DentalProcedureTemplateItem
+	for rows.Next() {
+		var item DentalProcedureTemplateItem
+		var surfacesJSON string
+		if err := rows.Scan(&item.ProcedureCode, &item.Label, &item.Description, &surfacesJSON,
+			&item.Position, &item.Required, &item.Enabled); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(surfacesJSON) != "" && surfacesJSON != "[]" {
+			surf := strings.Trim(surfacesJSON, "[]")
+			for _, s := range strings.Split(surf, ",") {
+				k := strings.Trim(s, ` "`)
+				if k != "" {
+					item.ApplicableSurfaces = append(item.ApplicableSurfaces, k)
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
 const toothColumns = `a.id, a.patient_id, a.tooth_code, a.recorded_by, a.created_at, r.resolved_at`
 
 // RecordTooth registra la existencia de un diente en el odontograma. Queda inmutable:
@@ -215,10 +347,13 @@ func (s *Service) ResolveTooth(ctx context.Context, actorID, toothID int64, reas
 // superficie debe existir en el catálogo tooth_surface y esa cara del diente no
 // puede tener ya un hallazgo (uno por cara). Queda inmutable: para dejarlo sin
 // vigencia se resuelve.
+// La descripción del hallazgo ahora es el código del procedimiento del catálogo
+// dental_procedure; se valida que exista, esté habilitado y que la superficie
+// esté entre sus aplicables (si la lista no está vacía).
 func (s *Service) AddSurfaceFinding(ctx context.Context, actorID int64, in SurfaceFindingInput) (SurfaceFinding, error) {
-	description := strings.TrimSpace(in.Description)
-	if description == "" {
-		return SurfaceFinding{}, fmt.Errorf("%w: la descripción del hallazgo es obligatoria", ErrInvalidTooth)
+	procCode := strings.TrimSpace(in.Description)
+	if procCode == "" {
+		return SurfaceFinding{}, fmt.Errorf("%w: el código de procedimiento es obligatorio", ErrInvalidTooth)
 	}
 	// El paciente del hallazgo se deriva del diente: la superficie pertenece a una
 	// cara de un diente ya registrado, así que su identidad queda fijada por tooth_id.
@@ -232,6 +367,11 @@ func (s *Service) AddSurfaceFinding(ctx context.Context, actorID int64, in Surfa
 		return SurfaceFinding{}, fmt.Errorf("%w: la superficie %q no está en el catálogo dental", ErrSurfaceUnknown, surfaceKey)
 	}
 
+	// Validar procedimiento contra catálogo y que la superficie sea aplicable.
+	if _, err := s.procedureValid(ctx, procCode, surfaceKey); err != nil {
+		return SurfaceFinding{}, err
+	}
+
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -242,7 +382,7 @@ func (s *Service) AddSurfaceFinding(ctx context.Context, actorID int64, in Surfa
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO tooth_surface_finding (patient_id, tooth_id, surface_key, description, detail, recorded_by, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		tooth.PatientID, in.ToothID, surfaceKey, description, strings.TrimSpace(in.Detail), actorID, now.Format(time.RFC3339Nano))
+		tooth.PatientID, in.ToothID, surfaceKey, procCode, strings.TrimSpace(in.Detail), actorID, now.Format(time.RFC3339Nano))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return SurfaceFinding{}, ErrSurfaceFindingAlreadyExists
@@ -254,7 +394,7 @@ func (s *Service) AddSurfaceFinding(ctx context.Context, actorID int64, in Surfa
 		return SurfaceFinding{}, fmt.Errorf("obtener el id del hallazgo: %w", err)
 	}
 
-	finding := SurfaceFinding{ID: id, PatientID: tooth.PatientID, ToothID: in.ToothID, Surface: surfaceKey, Description: description, Detail: strings.TrimSpace(in.Detail), RecordedBy: actorID, CreatedAt: now}
+	finding := SurfaceFinding{ID: id, PatientID: tooth.PatientID, ToothID: in.ToothID, Surface: surfaceKey, Description: procCode, Detail: strings.TrimSpace(in.Detail), RecordedBy: actorID, CreatedAt: now}
 	if err := s.auditAuth(ctx, tx, actorID, "patient.tooth.surface.finding.record", "tooth_surface_finding", id, "", findingState(finding)); err != nil {
 		return SurfaceFinding{}, err
 	}

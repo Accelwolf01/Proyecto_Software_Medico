@@ -291,6 +291,10 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("POST /api/patients/{id}/teeth/{toothID}/findings", s.authGuard(accessPermission, permClinicalWrite, s.handleAddSurfaceFinding))
 	mux.HandleFunc("POST /api/patients/{id}/teeth/findings/{findingID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveSurfaceFinding))
 
+	// Catálogo de procedimientos odontológicos. Leer exige clinical.read.
+	mux.HandleFunc("GET /api/catalog/dental-procedures", s.authGuard(accessPermission, permClinicalRead, s.handleListDentalProcedures))
+	mux.HandleFunc("GET /api/catalog/specialties/{code}/dental-procedure-template", s.authGuard(accessPermission, permClinicalRead, s.handleGetDentalProcedureTemplate))
+
 	// Copia de la historia clínica (Ley 1581, art. 24.1). Entregarla exige la
 	// capacidad de exportación; listar las constancias, la lectura clínica.
 	if s.opts.HistoryDeliveries != nil {
