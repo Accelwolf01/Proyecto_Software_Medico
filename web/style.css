@@ -2006,3 +2006,25 @@ body.app-abierta .lienzo {
     transition-duration: 0.01ms !important;
   }
 }
+
+.fallecimiento {
+  margin-top: var(--radio-lg);
+}
+
+.fallecimiento h3 {
+  color: var(--color-primario, #0b697d);
+  font-size: 1.25rem;
+}
+
+.fallecimiento .subtitulo {
+  color: var(--color-texto-suave, #44586b);
+}
+
+.fallecimiento form {
+  margin-top: var(--radio-md);
+}
+
+.fallecimiento input[type="date"],
+.fallecimiento textarea {
+  font: inherit;
+}

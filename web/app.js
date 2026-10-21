@@ -120,6 +120,22 @@
     return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   }
 
+  // OPCIONES_LEGAL_BASIS son las cuatro bases legales de los causahabientes. El
+  // servidor valida que estén en un conjunto cerrado; la UI solo las expone.
+  var OPCIONES_LEGAL_BASIS =
+    '<option value="">—</option>' +
+    '<option value="conyuge">Cónyuge</option>' +
+    '<option value="companero_permanente">Compañero/a permanente</option>' +
+    '<option value="heredero">Heredero(a)</option>' +
+    '<option value="familiar">Familiar</option>';
+
+  // fechaDia muestra una fecha YYYY-MM-DD como DD/MM/YYYY sin reparsearla en UTC.
+  function fechaDia(valor) {
+    if (!valor) { return ""; }
+    var partes = String(valor).slice(0, 10).split("-");
+    return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : String(valor);
+  }
+
   // --- Estado en memoria -------------------------------------------------
 
   var sesion = { usuario: null, permisos: [], navegacion: [] };
@@ -884,12 +900,58 @@
 
           if (puede("patients.read")) {
             panel.appendChild(bloqueCorreccionAdministrativa(paciente, campos));
+            panel.appendChild(bloqueFallecimiento(paciente));
           }
         }
 
         panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
         panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
+  }
+
+  // bloqueFallecimiento muestra el estado de fallecimiento del titular y, si está
+  // activo, un formulario para registrar la causa. Registrarlo habilita el acceso
+  // a la historia clínica por familiares y causahabientes (Ley 1581, art. 24).
+  function bloqueFallecimiento(paciente) {
+    var seccion = texto("section", undefined, "fallecimiento");
+    seccion.appendChild(texto("h3", "Fallecimiento"));
+
+    if (!paciente.deceased && !puede("patients.deceased")) {
+      return null;
+    }
+
+    if (paciente.deceased) {
+      seccion.appendChild(texto("p", "Falleció el " + fechaDia(paciente.deceased_at) + ".", "subtitulo"));
+      if (paciente.deceased_reason) {
+        seccion.appendChild(texto("p", "Motivo: " + paciente.deceased_reason, "subtitulo"));
+      }
+      seccion.appendChild(texto("p",
+        "La historia clínica puede entregarse a familiares y causahabientes cuando lo necesiten para defender sus derechos (Ley 1581, art. 24).",
+        "subtitulo"));
+      return seccion;
+    }
+
+    var form = texto("form", undefined, "formulario");
+    form.innerHTML =
+      '<label>Fecha de fallecimiento <input type="date" name="date"></label>' +
+      '<label>Motivo <textarea name="reason" rows="3"></textarea></label>';
+
+    if (paciente.deceased_recorded_at) {
+      seccion.appendChild(texto("p", "Registrado por el consultorio el " + fecha(paciente.deceased_recorded_at), "subtitulo"));
+    }
+
+    form.appendChild(botonEnviar("Registrar fallecimiento", "boton boton--secundario"));
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      var datos = leer(form); // el servidor valida que date y reason estén completos.
+      pedir("POST", "/api/patients/" + paciente.id + "/deceased", datos).then(function (r) {
+        if (!r.ok) { form.querySelector(".aviso").textContent = r.datos.error || "No se pudo registrar."; return; }
+        fichaPaciente(paciente.id);
+      });
+    });
+    form.appendChild(texto("p", undefined, "aviso"));
+
+    panel.appendChild(seccion);
   }
 
   // --- Rectificación administrativa a solicitud del titular -------------
@@ -1799,6 +1861,12 @@
       form.querySelector('[name="recipient_name"]').value = paciente.full_name || "";
       form.querySelector('[name="recipient_document"]').value = paciente.document_number || "";
 
+      var baseLegal = texto("label");
+      if (paciente && paciente.deceased) {
+        baseLegal.innerHTML = "Base legal <select name=\"legal_basis\">" + OPCIONES_LEGAL_BASIS + "</select>";
+      }
+      form.appendChild(baseLegal);
+
       var alcance = form.querySelector('[name="scope"]');
       var bloqueFechas = form.querySelectorAll(".solo-parcial");
       function alternarFechas() {
@@ -1811,6 +1879,18 @@
       form.appendChild(botonEnviar("Generar copia", "boton"));
       form.addEventListener("submit", function (evento) {
         evento.preventDefault();
+
+        var calidad = form.querySelector('[name="recipient_relationship"]');
+        if (!calidad || !calidad.value) {
+          window.alert("Seleccione la calidad de quien recibe para continuar."); return;
+        }
+        if (paciente.deceased) {
+          var baseLegal = form.querySelector('[name="legal_basis"]');
+          if (!baseLegal || !baseLegal.value) {
+            window.alert("Seleccione la base legal para constancia del causahabiente."); return;
+          }
+        }
+
         pedir("POST", "/api/patients/" + paciente.id + "/history-deliveries", leer(form)).then(function (r) {
           if (!r.ok) { window.alert(r.datos.error || "No se pudo generar la copia."); return; }
           form.reset();
