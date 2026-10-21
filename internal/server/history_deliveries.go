@@ -26,6 +26,7 @@ type historyDeliveryRequest struct {
 	RecipientRelationship string `json:"recipient_relationship"`
 	Medium                string `json:"medium"`
 	Notes                 string `json:"notes"`
+	LegalBasis            string `json:"legal_basis"`
 }
 
 // handleDeliverClinicalHistory arma la copia, la guarda y registra la constancia.
@@ -52,6 +53,7 @@ func (s *server) handleDeliverClinicalHistory(w http.ResponseWriter, r *http.Req
 		RecipientRelationship: in.RecipientRelationship,
 		Medium:                in.Medium,
 		Notes:                 in.Notes,
+		LegalBasis:            in.LegalBasis,
 	})
 	if err != nil {
 		writeServiceError(w, err)
@@ -135,6 +137,7 @@ func historyDeliveryJSON(d historycopy.Delivery) map[string]any {
 		"recipient_name":         d.RecipientName,
 		"recipient_document":     d.RecipientDocument,
 		"recipient_relationship": d.RecipientRelationship,
+		"legal_basis":            d.LegalBasis,
 		"medium":                 d.Medium,
 		"notes":                  d.Notes,
 		"delivered_by":           d.DeliveredBy,

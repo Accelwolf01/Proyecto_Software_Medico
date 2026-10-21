@@ -42,6 +42,9 @@ const (
 	// administrativos de un paciente a solicitud del titular (Ley 1581,
 	// art. 24.3). Corrige la ficha, nunca el acto clínico.
 	PermPatientsAdministrativeCorrection = "patients.administrative_correction"
+	// PermPatientsDeceased marca el fallecimiento del titular. Habilita el
+	// acceso de familiares y causahabientes a la historia (Ley 1581, art. 24).
+	PermPatientsDeceased = "patients.deceased"
 
 	// PermCatalogRead permite ver la parametrización: campos y especialidades.
 	PermCatalogRead = "catalog.read"
@@ -111,6 +114,7 @@ func ProductCapabilities() []Definition {
 		{Key: PermPatientsDataAuthorization, Module: ModulePatients, Description: "Registrar y revocar la autorización de tratamiento de datos"},
 		{Key: PermPatientsThirdParty, Module: ModulePatients, Description: "Registrar y revocar la autorización de acceso de terceros"},
 		{Key: PermPatientsAdministrativeCorrection, Module: ModulePatients, Description: "Corregir los datos administrativos de un paciente a solicitud del titular"},
+	{Key: PermPatientsDeceased, Module: ModulePatients, Description: "Registrar el fallecimiento del titular"},
 
 		{Key: PermCatalogRead, Module: ModuleCatalog, Description: "Ver la parametrización del consultorio"},
 		{Key: PermCatalogManage, Module: ModuleCatalog, Description: "Administrar campos y especialidades"},

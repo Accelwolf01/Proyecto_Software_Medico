@@ -30,6 +30,8 @@ var (
 	ErrDocumentTaken = errors.New("ya existe un paciente con ese documento")
 	// ErrInvalidPatient indica datos de paciente inválidos.
 	ErrInvalidPatient = errors.New("datos de paciente inválidos")
+	// ErrAlreadyDeceased indica que la ficha ya está marcada como fallecida.
+	ErrAlreadyDeceased = errors.New("el paciente ya está marcado como fallecido")
 )
 
 // Patient es la ficha administrativa de un paciente.
@@ -46,12 +48,21 @@ type Patient struct {
 	EmergencyContactPhone string
 	FieldValues           map[string]string
 	DisabledAt            time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// DeceasedAt guarda la fecha del fallecimiento (YYYY-MM-DD). Vacío mientras
+	// el titular esté vivo. Los otros tres campos son la constancia interna.
+	DeceasedAt         string
+	DeceasedReason     string
+	DeceasedRecordedBy int64
+	DeceasedRecordedAt time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // Disabled informa si el paciente está deshabilitado.
 func (p Patient) Disabled() bool { return !p.DisabledAt.IsZero() }
+
+// Deceased informa si la ficha está marcada como fallecida.
+func (p Patient) Deceased() bool { return strings.TrimSpace(p.DeceasedAt) != "" }
 
 // Input reúne los datos administrativos de alta o edición. FieldValues lleva
 // solo los valores de los campos configurables vigentes.
@@ -90,7 +101,8 @@ func NewService(db *sql.DB, fieldService *fields.Service, auditor permissions.Au
 }
 
 const columns = `id, full_name, document_type, document_number, birth_date, phone, address, email,
-	emergency_contact_name, emergency_contact_phone, field_values, disabled_at, created_at, updated_at`
+	emergency_contact_name, emergency_contact_phone, field_values, disabled_at, created_at, updated_at,
+	deceased_at, deceased_reason, deceased_recorded_by, deceased_recorded_at`
 
 // Get busca un paciente por su identificador.
 func (s *Service) Get(ctx context.Context, id int64) (Patient, error) {
@@ -213,6 +225,10 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in Input) (Pati
 	after.CreatedAt = before.CreatedAt
 	after.UpdatedAt = now
 	after.DisabledAt = before.DisabledAt
+	after.DeceasedAt = before.DeceasedAt
+	after.DeceasedReason = before.DeceasedReason
+	after.DeceasedRecordedBy = before.DeceasedRecordedBy
+	after.DeceasedRecordedAt = before.DeceasedRecordedAt
 	after.FieldValues = decodeValues(values)
 
 	if err := s.audit(ctx, tx, actorID, "patient.update", id, audit.HashState(snapshot(before)), snapshot(after)); err != nil {
@@ -220,6 +236,66 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in Input) (Pati
 	}
 	if err := tx.Commit(); err != nil {
 		return Patient{}, fmt.Errorf("confirmar la edición del paciente: %w", err)
+	}
+	return after, nil
+}
+
+// DeceasedInput registra el fallecimiento del titular. La fecha es la del
+// fallecimiento, no la del registro; el motivo queda en la constancia interna.
+type DeceasedInput struct {
+	Date   string
+	Reason string
+}
+
+// MarkDeceased marca la ficha como fallecida. El fallecimiento habilita el
+// acceso de familiares y causahabientes (Ley 1581, art. 24, parágrafo), así que
+// exige motivo y deja constancia de quién y cuándo lo registró. No se puede
+// marcar dos veces: una corrección exige una decisión explícita.
+func (s *Service) MarkDeceased(ctx context.Context, actorID, id int64, in DeceasedInput) (Patient, error) {
+	before, err := s.Get(ctx, id)
+	if err != nil {
+		return Patient{}, err
+	}
+	if before.Deceased() {
+		return Patient{}, ErrAlreadyDeceased
+	}
+	date := strings.TrimSpace(in.Date)
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return Patient{}, fmt.Errorf("%w: el motivo del fallecimiento es obligatorio", ErrInvalidPatient)
+	}
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return Patient{}, fmt.Errorf("%w: la fecha del fallecimiento debe tener el formato AAAA-MM-DD", ErrInvalidPatient)
+	}
+	now := s.now()
+	if date > now.In(time.Local).Format("2006-01-02") {
+		return Patient{}, fmt.Errorf("%w: la fecha del fallecimiento no puede ser futura", ErrInvalidPatient)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Patient{}, fmt.Errorf("iniciar la transacción del fallecimiento: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE patients SET deceased_at = ?, deceased_reason = ?, deceased_recorded_by = ?,
+			deceased_recorded_at = ?, updated_at = ? WHERE id = ?`,
+		date, reason, actorID, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), id); err != nil {
+		return Patient{}, fmt.Errorf("registrar el fallecimiento: %w", err)
+	}
+
+	after := before
+	after.DeceasedAt = date
+	after.DeceasedReason = reason
+	after.DeceasedRecordedBy = actorID
+	after.DeceasedRecordedAt = now
+	after.UpdatedAt = now
+
+	if err := s.audit(ctx, tx, actorID, "patient.deceased", id, audit.HashState(snapshot(before)), snapshot(after)); err != nil {
+		return Patient{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Patient{}, fmt.Errorf("confirmar el fallecimiento: %w", err)
 	}
 	return after, nil
 }
@@ -366,21 +442,40 @@ func (s *Service) query(ctx context.Context, query string, args ...any) ([]Patie
 
 func scanPatient(row interface{ Scan(dest ...any) error }) (Patient, error) {
 	var (
-		p          Patient
-		rawValues  string
-		disabledAt sql.NullString
-		createdAt  string
-		updatedAt  string
+		p                Patient
+		rawValues        string
+		disabledAt       sql.NullString
+		createdAt        string
+		updatedAt        string
+		deceasedAt       sql.NullString
+		deceasedReason   sql.NullString
+		deceasedBy       sql.NullInt64
+		deceasedRecorded sql.NullString
 	)
 	if err := row.Scan(&p.ID, &p.FullName, &p.DocumentType, &p.DocumentNumber, &p.BirthDate, &p.Phone,
 		&p.Address, &p.Email, &p.EmergencyContactName, &p.EmergencyContactPhone, &rawValues,
-		&disabledAt, &createdAt, &updatedAt); err != nil {
+		&disabledAt, &createdAt, &updatedAt,
+		&deceasedAt, &deceasedReason, &deceasedBy, &deceasedRecorded); err != nil {
 		return Patient{}, fmt.Errorf("leer un paciente: %w", err)
 	}
 	p.FieldValues = decodeValues(rawValues)
 	if disabledAt.Valid {
 		if t, err := time.Parse(time.RFC3339Nano, disabledAt.String); err == nil {
 			p.DisabledAt = t
+		}
+	}
+	if deceasedAt.Valid {
+		p.DeceasedAt = deceasedAt.String
+	}
+	if deceasedReason.Valid {
+		p.DeceasedReason = deceasedReason.String
+	}
+	if deceasedBy.Valid {
+		p.DeceasedRecordedBy = deceasedBy.Int64
+	}
+	if deceasedRecorded.Valid {
+		if t, err := time.Parse(time.RFC3339Nano, deceasedRecorded.String); err == nil {
+			p.DeceasedRecordedAt = t
 		}
 	}
 	if t, err := time.Parse(time.RFC3339Nano, createdAt); err == nil {
@@ -403,8 +498,9 @@ func decodeValues(raw string) map[string]string {
 // snapshot es la vista auditable de un paciente. El documento se enmascara para
 // no duplicar el número completo en la bitácora.
 func snapshot(p Patient) string {
-	return fmt.Sprintf(`{"id":%d,"full_name":%q,"document":%q,"phone":%q,"disabled":%t,"fields":[%q]}`,
-		p.ID, p.FullName, maskDocument(p.DocumentNumber), p.Phone, p.Disabled(), strings.Join(fields.SortedKeys(p.FieldValues), `","`))
+	return fmt.Sprintf(`{"id":%d,"full_name":%q,"document":%q,"phone":%q,"disabled":%t,"deceased":%q,"fields":[%q]}`,
+		p.ID, p.FullName, maskDocument(p.DocumentNumber), p.Phone, p.Disabled(), p.DeceasedAt,
+		strings.Join(fields.SortedKeys(p.FieldValues), `","`))
 }
 
 func maskDocument(document string) string {

@@ -39,12 +39,12 @@ type harness struct {
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	ctx := context.Background()
-	dir := t.TempDir()
+	dir := stableTestDir(t)
 	db, err := store.Open(ctx, filepath.Join(dir, "history.db"))
 	if err != nil {
 		t.Fatalf("no se pudo abrir la base: %v", err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { _ = db.Close(); cleanupTestDir(t, dir) })
 	if err := migrate.Run(ctx, db, migrations.FS); err != nil {
 		t.Fatalf("no se pudieron aplicar las migraciones: %v", err)
 	}
@@ -412,4 +412,40 @@ func TestContentHashMatchesArchive(t *testing.T) {
 	if got := hex.EncodeToString(sum[:]); got != delivery.ContentSHA256 {
 		t.Fatalf("la huella del archivo no coincide: %s != %s", got, delivery.ContentSHA256)
 	}
+}
+
+// stableTestDir crea un directorio de trabajo para los tests fuera del sistema
+// temporal. En Windows, t.TempDir() puede fallar al borrar archivos que el propio
+// proceso retiene temporalmente; aquí se usa GOPATH/pkg/mod/t59-test y se elimina
+// manualmente con reintento tolerante (no fatal).
+func stableTestDir(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv("T59_TEST_ROOT")
+	if root == "" {
+		root = filepath.Join(os.Getenv("USERPROFILE"), "hc-test-root")
+	}
+	// Go 1.26 no crea directorios intermedios en MkdirTemp: usa GetFileAttributesEx,
+	// que falla cuando el padre no existe. Se crea el árbol manualmente primero.
+	if err := os.Mkdir(root, 0755); err != nil && !os.IsExist(err) {
+		t.Fatalf("crear la raíz del directorio de prueba: %v", err)
+	}
+	dir, err := os.MkdirTemp(root, "hc-")
+	if err != nil {
+		t.Fatalf("crear el directorio de prueba: %v", err)
+	}
+	return dir
+}
+
+// cleanupTestDir elimina un directorio de prueba con reintento tolerante para dar
+// tiempo a que Windows libere handles temporales. No es fatal si no pudo limpiar.
+func cleanupTestDir(t *testing.T, dir string) {
+	t.Helper()
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if rerr := os.RemoveAll(dir); rerr == nil {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Logf("no se pudo borrar %s en este intento: %v", dir, err)
 }

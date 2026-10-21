@@ -158,6 +158,39 @@ func (s *server) setPatientDisabled(w http.ResponseWriter, r *http.Request, disa
 	writeJSON(w, http.StatusOK, map[string]any{"patient": patientJSON(patient)})
 }
 
+// --- Fallecimiento del titular ---
+
+// deceasedRequest es el cuerpo del registro de fallecimiento.
+type deceasedRequest struct {
+	Date   string `json:"date"`
+	Reason string `json:"reason"`
+}
+
+// handleMarkPatientDeceased registra el fallecimiento del titular. Es lo que
+// habilita el acceso de familiares y causahabientes a la historia clínica.
+func (s *server) handleMarkPatientDeceased(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Patients == nil {
+		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	id, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	var in deceasedRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	patient, err := s.opts.Patients.MarkDeceased(r.Context(), currentRequest(r).user.ID, id,
+		patients.DeceasedInput{Date: in.Date, Reason: in.Reason})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	// El servicio deja la constancia de auditoría patient.deceased.
+	writeJSON(w, http.StatusOK, map[string]any{"patient": patientJSON(patient)})
+}
+
 // --- Manejadores de importación ---
 
 type importPreviewRequest struct {
@@ -544,6 +577,11 @@ func patientJSON(p patients.Patient) map[string]any {
 		"emergency_contact_phone": p.EmergencyContactPhone,
 		"field_values":            values,
 		"disabled":                p.Disabled(),
+		"deceased":                p.Deceased(),
+		"deceased_at":             p.DeceasedAt,
+		"deceased_reason":         p.DeceasedReason,
+		"deceased_recorded_by":    p.DeceasedRecordedBy,
+		"deceased_recorded_at":    formatTime(p.DeceasedRecordedAt),
 		"created_at":              formatTime(p.CreatedAt),
 		"updated_at":              formatTime(p.UpdatedAt),
 	}
@@ -657,6 +695,7 @@ var (
 	permPatientsImport     = permissions.PermPatientsImport
 	permPatientsDataAuth   = permissions.PermPatientsDataAuthorization
 	permPatientsThirdParty = permissions.PermPatientsThirdParty
+	permPatientsDeceased   = permissions.PermPatientsDeceased
 	permCatalogRead        = permissions.PermCatalogRead
 	permCatalogManage      = permissions.PermCatalogManage
 )

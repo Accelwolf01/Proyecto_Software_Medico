@@ -24,6 +24,7 @@ type historyPDF struct {
 	DeliveredByName   string
 	RecipientName     string
 	RecipientRelation string
+	LegalBasis        string
 	Medium            string
 	Records           []clinical.Record
 	Allergies         []patients.Allergy
@@ -88,6 +89,9 @@ func renderHistoryPDF(in historyPDF) ([]byte, error) {
 		{"Generada", in.GeneratedAt.Local().Format("02/01/2006 15:04")},
 		{"Entrega", in.RecipientName + " (" + relationshipLabel(in.RecipientRelation) + ")"},
 		{"Medio", mediumLabel(in.Medium)},
+	}
+	if in.LegalBasis != "" {
+		meta = append(meta, struct{ label, value string }{"Base legal", legalBasisLabel(in.LegalBasis)})
 	}
 	if in.DeliveredByName != "" {
 		meta = append(meta, struct{ label, value string }{"Entregada por", in.DeliveredByName})
@@ -306,6 +310,22 @@ func mediumLabel(medium string) string {
 		return "impreso"
 	}
 	return "electrónico"
+}
+
+// legalBasisLabel nombra la calidad del causahabiente que pidió la copia. Una
+// base desconocida se muestra tal cual: la constancia no debe perder el dato.
+func legalBasisLabel(basis string) string {
+	switch basis {
+	case LegalSpouse:
+		return "cónyuge"
+	case LegalPermanentPartner:
+		return "compañero permanente"
+	case LegalHeir:
+		return "heredero"
+	case LegalFamily:
+		return "familiar"
+	}
+	return basis
 }
 
 func professionalName(names map[int64]string, id int64) string {

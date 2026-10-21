@@ -261,6 +261,7 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("PUT /api/patients/{id}", s.authGuard(accessPermission, permPatientsUpdate, s.handleUpdatePatient))
 	mux.HandleFunc("POST /api/patients/{id}/disable", s.authGuard(accessPermission, permPatientsUpdate, s.handleDisablePatient))
 	mux.HandleFunc("POST /api/patients/{id}/enable", s.authGuard(accessPermission, permPatientsUpdate, s.handleEnablePatient))
+	mux.HandleFunc("POST /api/patients/{id}/deceased", s.authGuard(accessPermission, permPatientsDeceased, s.handleMarkPatientDeceased))
 	mux.HandleFunc("GET /api/patients/{id}/authorizations", s.authGuard(accessPermission, permPatientsRead, s.handleListAuthorizations))
 	mux.HandleFunc("POST /api/patients/{id}/data-authorizations", s.authGuard(accessPermission, permPatientsDataAuth, s.handleRecordDataAuthorization))
 	mux.HandleFunc("POST /api/patients/{id}/data-authorizations/{authID}/revoke", s.authGuard(accessPermission, permPatientsDataAuth, s.handleRevokeDataAuthorization))
@@ -533,6 +534,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "ya existe un paciente con ese documento")
 	case errors.Is(err, patients.ErrInvalidPatient):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, patients.ErrAlreadyDeceased):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, patients.ErrInvalidCorrection):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, patients.ErrNoCorrection):

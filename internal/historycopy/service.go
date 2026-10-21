@@ -75,6 +75,14 @@ const (
 	RecipientRepresentative = "representante"
 )
 
+// Bases legales del acceso del causahabiente cuando el titular falleció.
+const (
+	LegalSpouse           = "conyuge"
+	LegalPermanentPartner = "companero_permanente"
+	LegalHeir             = "heredero"
+	LegalFamily           = "familiar"
+)
+
 const (
 	maxRecipientNameRunes     = 200
 	maxRecipientDocumentRunes = 80
@@ -85,11 +93,17 @@ const (
 	maxCopyBytes int64 = 2 << 30
 )
 
-// valid ... son los conjuntos admitidos por la base y por el servicio.
+// validScopes, validMediums y validRecipients son los conjuntos admitidos por
+// la base y por el servicio.
 var (
 	validScopes     = map[string]bool{ScopeTotal: true, ScopePartial: true}
 	validMediums    = map[string]bool{MediumElectronic: true, MediumPrinted: true}
 	validRecipients = map[string]bool{RecipientTitular: true, RecipientRepresentative: true}
+	// validLegalBases son las calidades con las que un familiar o causahabiente
+	// puede pedir la historia del titular fallecido (Ley 1581, art. 24, parágrafo).
+	validLegalBases = map[string]bool{
+		LegalSpouse: true, LegalPermanentPartner: true, LegalHeir: true, LegalFamily: true,
+	}
 )
 
 // Delivery es la constancia de una copia entregada. Es inmutable.
@@ -111,6 +125,7 @@ type Delivery struct {
 	RecipientRelationship string
 	Medium                string
 	Notes                 string
+	LegalBasis            string
 	DeliveredBy           int64
 	DeliveredAt           time.Time
 }
@@ -127,6 +142,7 @@ type Input struct {
 	RecipientRelationship string
 	Medium                string
 	Notes                 string
+	LegalBasis            string
 }
 
 // Service arma la copia, la guarda y registra su constancia.
@@ -174,6 +190,9 @@ func (s *Service) Deliver(ctx context.Context, actorID int64, in Input) (Deliver
 	patient, err := s.patients.Get(ctx, clean.PatientID)
 	if err != nil {
 		return Delivery{}, err
+	}
+	if clean.LegalBasis != "" && !patient.Deceased() {
+		return Delivery{}, fmt.Errorf("%w: la base legal de causahabiente exige que el titular esté marcado como fallecido", ErrInvalidInput)
 	}
 	timeline, err := s.clinical.TimelineForPatient(ctx, clean.PatientID)
 	if err != nil {
@@ -248,6 +267,7 @@ func (s *Service) Deliver(ctx context.Context, actorID int64, in Input) (Deliver
 		DeliveredByName:   deliveredByName,
 		RecipientName:     clean.RecipientName,
 		RecipientRelation: clean.RecipientRelationship,
+		LegalBasis:        clean.LegalBasis,
 		Medium:            clean.Medium,
 		Records:           records,
 		Allergies:         allergies,
@@ -281,13 +301,13 @@ func (s *Service) Deliver(ctx context.Context, actorID int64, in Input) (Deliver
 		`INSERT INTO history_deliveries
 		     (patient_id, patient_name, patient_document, scope, from_date, to_date,
 		      record_count, attachment_count, records_hash, content_sha256, content_size,
-		      recipient_name, recipient_document, recipient_relationship, medium, notes,
+		      recipient_name, recipient_document, recipient_relationship, medium, notes, legal_basis,
 		      delivered_by, delivered_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		clean.PatientID, patient.FullName, patientDocument(patient), clean.Scope,
 		clean.FromDate, clean.ToDate, len(records), len(attachments), hash, sha, size,
 		clean.RecipientName, clean.RecipientDocument, clean.RecipientRelationship,
-		clean.Medium, clean.Notes, actorID, generatedAt.Format(time.RFC3339Nano))
+		clean.Medium, clean.Notes, clean.LegalBasis, actorID, generatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return Delivery{}, fmt.Errorf("registrar la copia entregada: %w", err)
 	}
@@ -314,6 +334,7 @@ func (s *Service) Deliver(ctx context.Context, actorID int64, in Input) (Deliver
 		RecipientRelationship: clean.RecipientRelationship,
 		Medium:                clean.Medium,
 		Notes:                 clean.Notes,
+		LegalBasis:            clean.LegalBasis,
 		DeliveredBy:           actorID,
 		DeliveredAt:           generatedAt,
 	}
@@ -611,7 +632,7 @@ func archiveName(attachment clinical.Attachment) string {
 
 const deliveryColumns = `id, patient_id, patient_name, patient_document, scope, from_date, to_date,
 	record_count, attachment_count, records_hash, content_sha256, content_size,
-	recipient_name, recipient_document, recipient_relationship, medium, notes,
+	recipient_name, recipient_document, recipient_relationship, medium, notes, legal_basis,
 	delivered_by, delivered_at`
 
 func scanDelivery(row interface{ Scan(dest ...any) error }) (Delivery, error) {
@@ -623,7 +644,7 @@ func scanDelivery(row interface{ Scan(dest ...any) error }) (Delivery, error) {
 		&delivery.Scope, &delivery.FromDate, &delivery.ToDate, &delivery.RecordCount,
 		&delivery.AttachmentCount, &delivery.RecordsHash, &delivery.ContentSHA256,
 		&delivery.ContentSize, &delivery.RecipientName, &delivery.RecipientDocument,
-		&delivery.RecipientRelationship, &delivery.Medium, &delivery.Notes,
+		&delivery.RecipientRelationship, &delivery.Medium, &delivery.Notes, &delivery.LegalBasis,
 		&delivery.DeliveredBy, &deliveredAt); err != nil {
 		return Delivery{}, err
 	}
@@ -648,6 +669,7 @@ func normalize(in Input) (Input, error) {
 	in.RecipientRelationship = strings.TrimSpace(in.RecipientRelationship)
 	in.Medium = strings.TrimSpace(in.Medium)
 	in.Notes = strings.TrimSpace(in.Notes)
+	in.LegalBasis = strings.TrimSpace(in.LegalBasis)
 
 	if in.PatientID <= 0 {
 		return Input{}, fmt.Errorf("%w: falta el paciente", ErrInvalidInput)
@@ -687,6 +709,14 @@ func normalize(in Input) (Input, error) {
 	}
 	if utf8.RuneCountInString(in.Notes) > maxNotesRunes {
 		return Input{}, fmt.Errorf("%w: las notas superan %d caracteres", ErrInvalidInput, maxNotesRunes)
+	}
+	if in.LegalBasis != "" {
+		if !validLegalBases[in.LegalBasis] {
+			return Input{}, fmt.Errorf("%w: base legal desconocida %q", ErrInvalidInput, in.LegalBasis)
+		}
+		if in.RecipientRelationship != RecipientRepresentative {
+			return Input{}, fmt.Errorf("%w: el causahabiente accede como representante", ErrInvalidInput)
+		}
 	}
 	return in, nil
 }
@@ -760,6 +790,7 @@ func (s *Service) auditDelivery(ctx context.Context, tx *sql.Tx, actorID int64, 
 		"records_hash":           d.RecordsHash,
 		"content_sha256":         d.ContentSHA256,
 		"recipient_relationship": d.RecipientRelationship,
+		"legal_basis":            d.LegalBasis,
 		"medium":                 d.Medium,
 	}
 	entry := audit.Entry{

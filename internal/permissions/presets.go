@@ -29,12 +29,14 @@ const (
 
 // professionalPermissions es el conjunto del profesional: lo clínico más el
 // trabajo de agenda. También puede registrar y revocar las autorizaciones de
-// datos y de terceros de sus pacientes.
+// datos y de terceros de sus pacientes, y marcar el fallecimiento del titular,
+// que es lo que habilita el acceso de los causahabientes.
 var professionalPermissions = []string{
 	PermPatientsRead,
 	PermPatientsUpdate,
 	PermPatientsDataAuthorization,
 	PermPatientsThirdParty,
+	PermPatientsDeceased,
 	PermClinicalRead,
 	PermClinicalWrite,
 	PermClinicalSign,
