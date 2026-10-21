@@ -25,6 +25,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/client"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/discovery"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
@@ -45,9 +46,21 @@ import (
 // jornada de consultorio sin obligar a reautenticar a media mañana.
 const sessionTTL = 12 * time.Hour
 
+// recoveryCommand se declara en cmd/app/recovery.go
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	// Modo cliente: client
+	if len(os.Args) > 1 && os.Args[1] == "client" {
+		dataDir := flag.String("data", defaultDataDir(), "directorio de datos del cliente")
+		flag.Parse()
+		if err := client.RunClient(context.Background(), *dataDir); err != nil {
+			log.Fatalf("cliente: %v", err)
+		}
+		return
+	}
 
 	// El rescate del administrador es un subcomando, no una opción del servidor:
 	// tiene que poder ejecutarse con el servidor detenido y sin arrancar nada más.
@@ -76,8 +89,8 @@ func run(ctx context.Context) error {
 	dataDir := flag.String("data", defaultDataDir(), "directorio donde el servidor guarda la base de datos")
 	addr := flag.String("addr", "127.0.0.1:8080", "dirección de escucha (por defecto solo local)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Uso: %s [opciones]\n       %s %s -data <carpeta> [-usuario <nombre>]\n\n",
-			os.Args[0], os.Args[0], recoveryCommand)
+		fmt.Fprintf(flag.CommandLine.Output(), "Uso: %s [opciones]\n       %s %s -data <carpeta> [-usuario <nombre>]\n       %s client -data <carpeta>\n\n",
+			os.Args[0], os.Args[0], recoveryCommand, os.Args[0])
 		flag.PrintDefaults()
 	}
 	flag.Parse()

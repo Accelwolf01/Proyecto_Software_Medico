@@ -446,7 +446,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T7.3` Descubrimiento en la red local o ingreso asistido de la dirección
 - [x] `T7.4` Manejo de reconexión y estados sin conexión claros
 - [x] `T7.5` Cifrado en tránsito (TLS)
-- [ ] `T7.6` Cascarón del cliente (WebView) y compilación empaquetada del cliente
+- [x] `T7.6` Cascarón del cliente (WebView) y compilación empaquetada del cliente
 
 ### Fase 8 — Respaldo y promoción
 - [ ] `T8.1` Instantánea consistente (base de datos más documentos) con suma de verificación
