@@ -8,14 +8,17 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/appointments"
@@ -23,6 +26,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/discovery"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
@@ -58,6 +62,15 @@ func main() {
 	}
 }
 
+func getMachineKey(ctx context.Context, db *sql.DB) (string, error) {
+	var key string
+	err := db.QueryRowContext(ctx, `SELECT value FROM system_config WHERE key = 'machine_key'`).Scan(&key)
+	if err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 func run(ctx context.Context) error {
 	dataDir := flag.String("data", defaultDataDir(), "directorio donde el servidor guarda la base de datos")
 	addr := flag.String("addr", "127.0.0.1:8080", "dirección de escucha (por defecto solo local)")
@@ -83,6 +96,9 @@ func run(ctx context.Context) error {
 	if err := migrate.Run(ctx, db, migrations.FS); err != nil {
 		return err
 	}
+
+	// Leer clave de máquina para mDNS (si existe)
+	machineKey, _ := getMachineKey(ctx, db)
 
 	// Cada módulo declara sus capacidades al arrancar; el registro se compone
 	// aquí y el servidor lo usa para saber qué permisos existen. El catálogo de
@@ -160,8 +176,25 @@ func run(ctx context.Context) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// Iniciar mDNS discovery si hay clave de máquina (setup completado)
+	var mdnsServer *discovery.Server
+	if machineKey != "" {
+		// Extraer puerto del addr
+		_, portStr, _ := net.SplitHostPort(*addr)
+		port, _ := strconv.Atoi(portStr)
+		mdnsServer = discovery.NewServer(*addr, port, machineKey, version.Version)
+		if err := mdnsServer.Start(ctx); err != nil {
+			log.Printf("ADVERTENCIA: no se pudo iniciar mDNS: %v", err)
+		} else {
+			log.Printf("mDNS anunciando en %s:%d", mdnsServer.Addr(), mdnsServer.Port())
+		}
+	}
+
 	go func() {
 		<-ctx.Done()
+		if mdnsServer != nil {
+			_ = mdnsServer.Stop()
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
