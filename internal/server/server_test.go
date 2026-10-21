@@ -146,6 +146,7 @@ func newAPI(t *testing.T) *harness {
 	appointmentSvc := appointments.NewService(db, writer)
 	documentSvc := documents.NewService(db, writer)
 	issuingSvc := documents.NewIssuingService(db, dataDir, documents.NewFPDFRenderer(), writer, attachmentSvc)
+	deliverySvc := documents.NewDeliveryService(db, writer)
 
 	h := server.New(server.Options{
 		DB:           server.DBPinger{DB: db},
@@ -165,6 +166,7 @@ func newAPI(t *testing.T) *harness {
 		Appointments: appointmentSvc,
 		Documents:    documentSvc,
 		Issuing:      issuingSvc,
+		Deliveries:   deliverySvc,
 	})
 	return &harness{handler: h, db: db, users: users}
 }

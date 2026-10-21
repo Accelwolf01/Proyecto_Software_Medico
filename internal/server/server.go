@@ -89,6 +89,8 @@ type Options struct {
 	Documents *documents.Service
 	// Issuing emite documentos, los numera y guarda su PDF congelado.
 	Issuing *documents.IssuingService
+	// Deliveries registra la entrega del aviso de privacidad con su constancia.
+	Deliveries *documents.DeliveryService
 }
 
 // New construye el enrutador del servidor.
@@ -226,13 +228,19 @@ func (s *server) registerDocuments() {
 	mux.HandleFunc("GET /api/document-templates/{code}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetDocumentTemplate))
 	mux.HandleFunc("POST /api/document-templates/{code}/versions", s.authGuard(accessPermission, permDocumentsManage, s.handlePublishDocumentTemplate))
 
-	if s.opts.Issuing == nil {
-		return
+	if s.opts.Issuing != nil {
+		mux.HandleFunc("POST /api/documents", s.authGuard(accessPermission, permDocumentsIssue, s.handleIssueDocument))
+		mux.HandleFunc("GET /api/documents", s.authGuard(accessPermission, permDocumentsRead, s.handleListIssuedDocuments))
+		mux.HandleFunc("GET /api/documents/{id}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetIssuedDocument))
+		mux.HandleFunc("GET /api/documents/{id}/pdf", s.authGuard(accessPermission, permDocumentsRead, s.handleDownloadIssuedPDF))
 	}
-	mux.HandleFunc("POST /api/documents", s.authGuard(accessPermission, permDocumentsIssue, s.handleIssueDocument))
-	mux.HandleFunc("GET /api/documents", s.authGuard(accessPermission, permDocumentsRead, s.handleListIssuedDocuments))
-	mux.HandleFunc("GET /api/documents/{id}", s.authGuard(accessPermission, permDocumentsRead, s.handleGetIssuedDocument))
-	mux.HandleFunc("GET /api/documents/{id}/pdf", s.authGuard(accessPermission, permDocumentsRead, s.handleDownloadIssuedPDF))
+
+	// La entrega del aviso de privacidad (Ley 1581, art. 12) la registra quien
+	// recibe al paciente; leer la constancia exige documents.read.
+	if s.opts.Deliveries != nil {
+		mux.HandleFunc("POST /api/patients/{id}/privacy-notice-deliveries", s.authGuard(accessPermission, permDocumentsDeliver, s.handleRecordPrivacyNoticeDelivery))
+		mux.HandleFunc("GET /api/patients/{id}/privacy-notice-deliveries", s.authGuard(accessPermission, permDocumentsRead, s.handleListPrivacyNoticeDeliveries))
+	}
 }
 
 // registerPatients registra las rutas del padrón de pacientes y de las
@@ -590,6 +598,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "la atención no existe")
 	case errors.Is(err, documents.ErrDocumentFile):
 		writeError(w, http.StatusInternalServerError, "el archivo del documento no coincide con su huella")
+	case errors.Is(err, documents.ErrInvalidDelivery):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, documents.ErrPrivacyNoticeNotPublished):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, appointments.ErrAppointmentNotFound):
 		writeError(w, http.StatusNotFound, "la cita no existe")
 	case errors.Is(err, appointments.ErrAvailabilityNotFound):

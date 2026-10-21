@@ -68,6 +68,9 @@ const (
 	PermDocumentsManage = "documents.manage"
 	// PermDocumentsIssue permite emitir documentos a nombre del consultorio.
 	PermDocumentsIssue = "documents.issue"
+	// PermDocumentsDeliver permite registrar la entrega del aviso de privacidad
+	// al titular o a su representante, con su constancia.
+	PermDocumentsDeliver = "documents.deliver"
 
 	// PermAppointmentsRead permite ver la agenda.
 	PermAppointmentsRead = "appointments.read"
@@ -117,6 +120,7 @@ func ProductCapabilities() []Definition {
 		{Key: PermDocumentsRead, Module: ModuleDocuments, Description: "Ver los documentos emitidos y las plantillas"},
 		{Key: PermDocumentsManage, Module: ModuleDocuments, Description: "Administrar los tipos de documento y publicar plantillas"},
 		{Key: PermDocumentsIssue, Module: ModuleDocuments, Description: "Emitir documentos a nombre del consultorio"},
+		{Key: PermDocumentsDeliver, Module: ModuleDocuments, Description: "Registrar la entrega del aviso de privacidad al titular"},
 
 		{Key: PermAppointmentsRead, Module: ModuleAppointments, Description: "Ver la agenda"},
 		{Key: PermAppointmentsManage, Module: ModuleAppointments, Description: "Crear, mover y cancelar citas"},

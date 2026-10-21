@@ -10,9 +10,10 @@ import (
 
 // permDocumentsRead y compañía son accesos cortos al catálogo de permisos.
 var (
-	permDocumentsRead   = permissions.PermDocumentsRead
-	permDocumentsManage = permissions.PermDocumentsManage
-	permDocumentsIssue  = permissions.PermDocumentsIssue
+	permDocumentsRead    = permissions.PermDocumentsRead
+	permDocumentsManage  = permissions.PermDocumentsManage
+	permDocumentsIssue   = permissions.PermDocumentsIssue
+	permDocumentsDeliver = permissions.PermDocumentsDeliver
 )
 
 // --- Manejadores del catálogo de documentos ---

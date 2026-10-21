@@ -41,6 +41,7 @@ var professionalPermissions = []string{
 	PermClinicalCorrect,
 	PermDocumentsRead,
 	PermDocumentsIssue,
+	PermDocumentsDeliver,
 	PermAppointmentsRead,
 	PermAppointmentsManage,
 	PermAppointmentsAvailability,
@@ -58,6 +59,7 @@ var secretaryPermissions = []string{
 	PermPatientsDataAuthorization,
 	PermPatientsThirdParty,
 	PermDocumentsRead,
+	PermDocumentsDeliver,
 	PermAppointmentsRead,
 	PermAppointmentsManage,
 }
