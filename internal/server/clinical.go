@@ -296,4 +296,5 @@ var (
 	permClinicalWrite   = permissions.PermClinicalWrite
 	permClinicalSign    = permissions.PermClinicalSign
 	permClinicalCorrect = permissions.PermClinicalCorrect
+	permClinicalExport  = permissions.PermClinicalExport
 )

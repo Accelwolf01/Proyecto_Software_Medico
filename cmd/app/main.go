@@ -25,6 +25,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -122,6 +123,7 @@ func run(ctx context.Context) error {
 	documentSvc := documents.NewService(db, writer)
 	issuingSvc := documents.NewIssuingService(db, abs, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
+	historySvc := historycopy.NewService(db, abs, patientSvc, clinicalSvc, attachmentSvc, writer)
 
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
@@ -135,24 +137,25 @@ func run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: server.New(server.Options{
-			DB:           server.DBPinger{DB: db},
-			Static:       web.FS,
-			Version:      version.Version,
-			Users:        userSvc,
-			Sessions:     sessionSvc,
-			Perms:        permSvc,
-			Auditor:      writer,
-			AuditReader:  reader,
-			Patients:     patientSvc,
-			Fields:       fieldSvc,
-			Catalog:      catalogSvc,
-			Clinical:     clinicalSvc,
-			Templates:    templateSvc,
-			Attachments:  attachmentSvc,
-			Appointments: appointmentSvc,
-			Documents:    documentSvc,
-			Issuing:      issuingSvc,
-			Deliveries:   deliverySvc,
+			DB:                server.DBPinger{DB: db},
+			Static:            web.FS,
+			Version:           version.Version,
+			Users:             userSvc,
+			Sessions:          sessionSvc,
+			Perms:             permSvc,
+			Auditor:           writer,
+			AuditReader:       reader,
+			Patients:          patientSvc,
+			Fields:            fieldSvc,
+			Catalog:           catalogSvc,
+			Clinical:          clinicalSvc,
+			Templates:         templateSvc,
+			Attachments:       attachmentSvc,
+			Appointments:      appointmentSvc,
+			Documents:         documentSvc,
+			Issuing:           issuingSvc,
+			Deliveries:        deliverySvc,
+			HistoryDeliveries: historySvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

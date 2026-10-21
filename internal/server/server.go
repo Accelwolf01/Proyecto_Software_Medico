@@ -31,6 +31,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
@@ -91,6 +92,8 @@ type Options struct {
 	Issuing *documents.IssuingService
 	// Deliveries registra la entrega del aviso de privacidad con su constancia.
 	Deliveries *documents.DeliveryService
+	// HistoryDeliveries entrega una copia de la historia clínica con su constancia.
+	HistoryDeliveries *historycopy.Service
 }
 
 // New construye el enrutador del servidor.
@@ -278,6 +281,14 @@ func (s *server) registerPatients() {
 	mux.HandleFunc("GET /api/patients/{id}/history", s.authGuard(accessPermission, permClinicalRead, s.handleListHistory))
 	mux.HandleFunc("POST /api/patients/{id}/history", s.authGuard(accessPermission, permClinicalWrite, s.handleRecordHistory))
 	mux.HandleFunc("POST /api/patients/{id}/history/{historyID}/resolve", s.authGuard(accessPermission, permClinicalWrite, s.handleResolveHistory))
+
+	// Copia de la historia clínica (Ley 1581, art. 24.1). Entregarla exige la
+	// capacidad de exportación; listar las constancias, la lectura clínica.
+	if s.opts.HistoryDeliveries != nil {
+		mux.HandleFunc("POST /api/patients/{id}/history-deliveries", s.authGuard(accessPermission, permClinicalExport, s.handleDeliverClinicalHistory))
+		mux.HandleFunc("GET /api/patients/{id}/history-deliveries", s.authGuard(accessPermission, permClinicalRead, s.handleListHistoryDeliveries))
+		mux.HandleFunc("GET /api/history-deliveries/{id}/file", s.authGuard(accessPermission, permClinicalExport, s.handleDownloadHistoryDelivery))
+	}
 }
 
 // registerCatalog registra las rutas de parametrización: campos y
@@ -602,6 +613,16 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, documents.ErrPrivacyNoticeNotPublished):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, historycopy.ErrInvalidInput):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, historycopy.ErrNoHistory):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, historycopy.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+	case errors.Is(err, historycopy.ErrNotFound):
+		writeError(w, http.StatusNotFound, "la entrega de la copia no existe")
+	case errors.Is(err, historycopy.ErrFileMismatch):
+		writeError(w, http.StatusInternalServerError, "el archivo de la copia no coincide con su huella")
 	case errors.Is(err, appointments.ErrAppointmentNotFound):
 		writeError(w, http.StatusNotFound, "la cita no existe")
 	case errors.Is(err, appointments.ErrAvailabilityNotFound):

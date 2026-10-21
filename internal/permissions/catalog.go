@@ -60,6 +60,9 @@ const (
 	// PermClinicalCorrect permite agregar una nota aclaratoria a un registro
 	// firmado. Corregir es agregar, nunca editar.
 	PermClinicalCorrect = "clinical.records.correct"
+	// PermClinicalExport permite entregar al titular o a su representante una
+	// copia de la historia clínica, con su constancia (Ley 1581, art. 24.1).
+	PermClinicalExport = "clinical.records.export"
 
 	// PermDocumentsRead permite ver los documentos emitidos y las plantillas.
 	PermDocumentsRead = "documents.read"
@@ -116,6 +119,7 @@ func ProductCapabilities() []Definition {
 		{Key: PermClinicalWrite, Module: ModuleClinical, Description: "Registrar atenciones en la historia clínica"},
 		{Key: PermClinicalSign, Module: ModuleClinical, Description: "Firmar y cerrar una atención"},
 		{Key: PermClinicalCorrect, Module: ModuleClinical, Description: "Agregar una nota aclaratoria a un registro firmado"},
+		{Key: PermClinicalExport, Module: ModuleClinical, Description: "Entregar una copia de la historia clínica al titular o su representante"},
 
 		{Key: PermDocumentsRead, Module: ModuleDocuments, Description: "Ver los documentos emitidos y las plantillas"},
 		{Key: PermDocumentsManage, Module: ModuleDocuments, Description: "Administrar los tipos de documento y publicar plantillas"},

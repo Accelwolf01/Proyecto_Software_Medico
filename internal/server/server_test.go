@@ -21,6 +21,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -147,26 +148,28 @@ func newAPI(t *testing.T) *harness {
 	documentSvc := documents.NewService(db, writer)
 	issuingSvc := documents.NewIssuingService(db, dataDir, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
+	historySvc := historycopy.NewService(db, dataDir, patientsSvc, clinicalSvc, attachmentSvc, writer)
 
 	h := server.New(server.Options{
-		DB:           server.DBPinger{DB: db},
-		Static:       fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
-		Version:      "test",
-		Users:        users,
-		Sessions:     sessions,
-		Perms:        perms,
-		Auditor:      writer,
-		AuditReader:  audit.NewReader(db),
-		Patients:     patientsSvc,
-		Fields:       fieldsSvc,
-		Catalog:      catalogSvc,
-		Clinical:     clinicalSvc,
-		Templates:    templateSvc,
-		Attachments:  attachmentSvc,
-		Appointments: appointmentSvc,
-		Documents:    documentSvc,
-		Issuing:      issuingSvc,
-		Deliveries:   deliverySvc,
+		DB:                server.DBPinger{DB: db},
+		Static:            fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
+		Version:           "test",
+		Users:             users,
+		Sessions:          sessions,
+		Perms:             perms,
+		Auditor:           writer,
+		AuditReader:       audit.NewReader(db),
+		Patients:          patientsSvc,
+		Fields:            fieldsSvc,
+		Catalog:           catalogSvc,
+		Clinical:          clinicalSvc,
+		Templates:         templateSvc,
+		Attachments:       attachmentSvc,
+		Appointments:      appointmentSvc,
+		Documents:         documentSvc,
+		Issuing:           issuingSvc,
+		Deliveries:        deliverySvc,
+		HistoryDeliveries: historySvc,
 	})
 	return &harness{handler: h, db: db, users: users}
 }

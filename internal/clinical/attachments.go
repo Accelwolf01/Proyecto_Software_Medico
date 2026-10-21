@@ -234,8 +234,20 @@ func (s *AttachmentService) AttachDocumentTx(ctx context.Context, tx *sql.Tx, ac
 
 // AttachmentsForRecord devuelve los adjuntos de una atención en orden de alta.
 func (s *AttachmentService) AttachmentsForRecord(ctx context.Context, recordID int64) ([]Attachment, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return s.queryAttachments(ctx,
 		"SELECT "+attachmentColumns+" FROM record_attachments WHERE record_id = ? ORDER BY created_at, id", recordID)
+}
+
+// AttachmentsForPatient devuelve todos los adjuntos de la historia de un
+// paciente. La copia de la historia clínica lo usa para armar el archivo sin
+// consultar atención por atención.
+func (s *AttachmentService) AttachmentsForPatient(ctx context.Context, patientID int64) ([]Attachment, error) {
+	return s.queryAttachments(ctx,
+		"SELECT "+attachmentColumns+" FROM record_attachments WHERE patient_id = ? ORDER BY created_at, id", patientID)
+}
+
+func (s *AttachmentService) queryAttachments(ctx context.Context, query string, args ...any) ([]Attachment, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("consultar los adjuntos: %w", err)
 	}
