@@ -1593,6 +1593,7 @@
     var lista = texto("div", undefined, "autorizaciones-registradas");
     lista.id = "autorizaciones-registradas";
     panel.appendChild(lista);
+    panel.appendChild(seccionAvisoPrivacidad(paciente));
     panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
     cont.appendChild(panel);
     recargar();
@@ -1656,6 +1657,98 @@
       });
     });
     return form;
+  }
+
+  // seccionAvisoPrivacidad muestra la versión vigente del aviso, permite registrar
+  // su entrega con constancia y lista las entregas ya registradas. La constancia
+  // conserva la versión y el cuerpo que se entregaron; no se edita ni se borra.
+  function seccionAvisoPrivacidad(paciente) {
+    var seccion = texto("div", undefined, "aviso-privacidad");
+    seccion.appendChild(texto("h4", "Aviso de privacidad"));
+    var vigente = texto("div", undefined, "aviso-vigente");
+    var formulario = texto("div", undefined, "formulario-aviso");
+    var lista = texto("div", undefined, "entregas-aviso");
+    seccion.appendChild(vigente);
+    seccion.appendChild(formulario);
+    seccion.appendChild(lista);
+
+    function cargar() {
+      pedir("GET", "/api/document-templates/privacy_notice").then(function (r) {
+        var versiones = (r.ok && r.datos.versions) || [];
+        pintarVigente(versiones.length ? versiones[0] : null);
+      });
+      pedir("GET", "/api/patients/" + paciente.id + "/privacy-notice-deliveries").then(function (r) {
+        pintarEntregas((r.ok && r.datos.deliveries) || []);
+      });
+    }
+
+    function pintarVigente(version) {
+      vigente.innerHTML = "";
+      formulario.innerHTML = "";
+      if (!version) {
+        vigente.appendChild(texto("p", "El aviso de privacidad aún no tiene una versión publicada. Un administrador debe publicarla antes de entregarlo.", "subtitulo"));
+        return;
+      }
+      vigente.appendChild(texto("p", "Versión vigente: " + version.version + " · " + version.title));
+      var detalle = texto("details", undefined, "aviso-texto");
+      detalle.appendChild(texto("summary", "Ver el texto que se entregará"));
+      detalle.appendChild(texto("pre", version.body));
+      vigente.appendChild(detalle);
+      if (puede("documents.deliver")) {
+        pintarFormulario();
+      }
+    }
+
+    function pintarFormulario() {
+      var form = texto("form", undefined, "formulario");
+      form.innerHTML =
+        '<h5>Registrar entrega del aviso</h5>' +
+        '<label>Quien recibe <input name="recipient_name" required></label>' +
+        '<label>Documento de quien recibe <input name="recipient_document"></label>' +
+        '<label>Calidad <select name="recipient_relationship">' +
+        '<option value="titular">Titular</option>' +
+        '<option value="representante">Representante</option>' +
+        '</select></label>' +
+        '<label>Medio <select name="medium">' +
+        '<option value="papel">Papel</option>' +
+        '<option value="en_pantalla">En pantalla</option>' +
+        '<option value="digital_firmado">Firma digital</option>' +
+        '</select></label>' +
+        '<label>Notas <input name="notes" placeholder="Opcional"></label>';
+      form.querySelector('[name="recipient_name"]').value = paciente.full_name || "";
+      form.querySelector('[name="recipient_document"]').value = paciente.document_number || "";
+      form.appendChild(botonEnviar("Registrar entrega", "boton"));
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        pedir("POST", "/api/patients/" + paciente.id + "/privacy-notice-deliveries", leer(form)).then(function (r) {
+          if (r.ok) { form.reset(); cargar(); }
+          else { window.alert(r.datos.error || "No se pudo registrar la entrega."); }
+        });
+      });
+      formulario.appendChild(form);
+    }
+
+    function pintarEntregas(entregas) {
+      lista.innerHTML = "";
+      lista.appendChild(texto("h5", "Entregas registradas (" + entregas.length + ")"));
+      if (entregas.length === 0) {
+        lista.appendChild(texto("p", "Sin entregas registradas.", "subtitulo"));
+        return;
+      }
+      entregas.forEach(function (entrega) {
+        var item = texto("div", undefined, "entrega-aviso");
+        item.appendChild(texto("p", "Versión " + entrega.template_version + " · " + fecha(entrega.delivered_at) + " · " + entrega.medium));
+        item.appendChild(texto("p", entrega.recipient_name + " (" + entrega.recipient_relationship + ")" + (entrega.recipient_document ? " · " + entrega.recipient_document : "")));
+        item.appendChild(texto("p", "Huella del texto: " + recortar(entrega.body_hash, 16), "subtitulo"));
+        if (entrega.notes) {
+          item.appendChild(texto("p", "Notas: " + entrega.notes, "subtitulo"));
+        }
+        lista.appendChild(item);
+      });
+    }
+
+    cargar();
+    return seccion;
   }
 
   // panelImportar lee una planilla, muestra la previsualización con los motivos de

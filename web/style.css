@@ -879,6 +879,53 @@ body.app-abierta .lienzo {
   border-radius: var(--radio-sm);
 }
 
+.aviso-privacidad {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.aviso-vigente,
+.entregas-aviso {
+  margin-bottom: 1rem;
+}
+
+.aviso-texto {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+}
+
+.aviso-texto summary {
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.aviso-texto pre {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.formulario-aviso .formulario {
+  margin-top: 0.5rem;
+}
+
+.entrega-aviso {
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+}
+
+.entrega-aviso p {
+  margin: 0.15rem 0;
+}
+
 .especialidad {
   display: flex;
   align-items: center;
