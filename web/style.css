@@ -21,6 +21,22 @@
   --color-fail-border: #f3c7c2;
   --color-info-bg: #edf5f9;
   --color-info-border: #7faabd;
+  --color-cita-pendiente: #2f6fed;
+  --color-cita-pendiente-bg: #eaf1ff;
+  --color-cita-pendiente-texto: #1d3f8a;
+  --color-cita-llego: #1c8a5a;
+  --color-cita-llego-bg: #e6f6ee;
+  --color-cita-llego-texto: #11603d;
+  --color-cita-ausente: #c9372c;
+  --color-cita-ausente-bg: #fdeceb;
+  --color-cita-ausente-texto: #9b1c1c;
+  --color-cita-cancelada: #7b8794;
+  --color-cita-cancelada-bg: #f0f2f4;
+  --color-cita-cancelada-texto: #5d6772;
+  --color-cita-atendida: #4f6472;
+  --color-cita-atendida-bg: #edf1f4;
+  --color-disponible: #2f8f9d;
+  --color-disponible-bg: #eaf7f8;
   --sombra-xs: 0 1px 2px rgba(16, 40, 52, 0.05);
   --sombra-tarjeta: 0 1px 2px rgba(16, 40, 52, 0.04), 0 18px 40px -32px rgba(16, 40, 52, 0.45);
   --sombra-flotante: 0 30px 70px -38px rgba(16, 40, 52, 0.55);
@@ -52,6 +68,22 @@
     --color-fail-border: #56302d;
     --color-info-bg: #182a33;
     --color-info-border: #4d819a;
+    --color-cita-pendiente: #7aa8ff;
+    --color-cita-pendiente-bg: #1b2b46;
+    --color-cita-pendiente-texto: #b9d0ff;
+    --color-cita-llego: #6fcaa4;
+    --color-cita-llego-bg: #152b24;
+    --color-cita-llego-texto: #a9e6cb;
+    --color-cita-ausente: #f29b93;
+    --color-cita-ausente-bg: #2c1a1a;
+    --color-cita-ausente-texto: #ffc2bc;
+    --color-cita-cancelada: #8b99a6;
+    --color-cita-cancelada-bg: #202b33;
+    --color-cita-cancelada-texto: #b3bec8;
+    --color-cita-atendida: #93a7b5;
+    --color-cita-atendida-bg: #1e2a32;
+    --color-disponible: #6fc3cc;
+    --color-disponible-bg: #142c30;
     --sombra-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
     --sombra-tarjeta: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -30px rgba(0, 0, 0, 0.8);
     --sombra-flotante: 0 30px 70px -34px rgba(0, 0, 0, 0.9);
@@ -1287,99 +1319,400 @@ body.app-abierta .lienzo {
 .agenda {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
-.agenda-dia {
-  padding: 1.1rem 1.2rem;
+.agenda-rotulo {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.agenda-nota {
+  margin: 0;
+}
+
+.barra-agenda {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.barra-agenda__grupo {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.35rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.barra-agenda__grupo input[type="date"] {
+  min-width: 9.5rem;
+  padding: 0.35rem 0.25rem;
+  background: transparent;
+  border: none;
+}
+
+.barra-agenda__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.boton--icono {
+  min-width: 2.15rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.segmentado {
+  display: inline-flex;
+  padding: 0.2rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.segmentado__opcion {
+  padding: 0.38rem 0.8rem;
+  color: var(--color-muted);
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.segmentado__opcion.activa {
+  color: var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: var(--sombra-xs);
+}
+
+.barra-agenda select {
+  min-height: 2.35rem;
+  padding: 0.35rem 0.65rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+/* Calendario: una columna por día, con la disponibilidad como banda de fondo
+   y las citas encima. La hora visible se calcula con los datos del período. */
+
+.calendario {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.9rem 0.9rem 1rem;
+  overflow: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radio-lg);
   box-shadow: var(--sombra-tarjeta);
 }
 
-.agenda-dia__titulo {
-  margin: 0 0 0.75rem;
-  font-size: 0.95rem;
+.calendario__eje {
+  flex: 0 0 3.3rem;
+}
+
+.calendario__eje-cabecera,
+.calendario__dia-cabecera {
+  height: 2.7rem;
+}
+
+.calendario__eje-cuerpo {
+  position: relative;
+}
+
+.calendario__hora {
+  position: absolute;
+  right: 0.45rem;
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+}
+
+.calendario__columnas {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Vista de semana: una columna por día. La versión móvil la sobrescribe con un
+   ancho mínimo fijo (ver el media query de abajo). */
+.calendario--semana .calendario__columnas {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendario__dia {
+  min-width: 0;
+  border-left: 1px solid var(--color-border);
+}
+
+.calendario__dia:last-child {
+  border-right: 1px solid var(--color-border);
+}
+
+.calendario__dia-cabecera {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.78rem;
   text-transform: capitalize;
 }
 
-.cita {
-  padding: 0.8rem 0.95rem;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-accent);
-  border-radius: var(--radio-md);
+.calendario__dia-cabecera--hoy {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
-.cita + .cita {
-  margin-top: 0.55rem;
+.calendario__dia-nombre {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
 }
 
-.cita__cabecera {
+.calendario__dia-cabecera--hoy .calendario__dia-nombre {
+  color: var(--color-accent);
+}
+
+.calendario__dia-numero {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.calendario__cuerpo {
+  position: relative;
+  cursor: pointer;
+}
+
+.calendario__linea {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--color-border);
+  pointer-events: none;
+}
+
+.bloque-disponible {
+  position: absolute;
+  right: 2px;
+  left: 2px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.2rem;
+  padding: 0.2rem 0.35rem;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--color-disponible-bg) 88%, transparent),
+      color-mix(in srgb, var(--color-disponible-bg) 88%, transparent) 6px,
+      color-mix(in srgb, var(--color-disponible) 9%, var(--color-disponible-bg)) 6px,
+      color-mix(in srgb, var(--color-disponible) 9%, var(--color-disponible-bg)) 12px
+    );
+  border-left: 3px solid color-mix(in srgb, var(--color-disponible) 55%, transparent);
+  border-radius: var(--radio-sm);
+}
+
+.bloque-disponible__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+  color: var(--color-disponible);
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+
+.bloque-disponible__hora {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.bloque-disponible__prof,
+.bloque-disponible__nota {
+  overflow: hidden;
+  color: var(--color-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bloque-disponible__cerrar {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  color: var(--color-disponible);
+  background: color-mix(in srgb, var(--color-surface) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-disponible) 35%, transparent);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bloque-disponible__cerrar:hover {
+  background: var(--color-surface);
+}
+
+.evento {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.25rem 0.4rem;
+  overflow: hidden;
+  color: var(--color-cita-pendiente-texto);
+  text-align: left;
+  background: var(--color-cita-pendiente-bg);
+  border: none;
+  border-left: 4px solid var(--color-cita-pendiente);
+  border-radius: var(--radio-sm);
+  box-shadow: var(--sombra-xs);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.evento:hover {
+  filter: brightness(0.98);
+  box-shadow: var(--sombra-tarjeta);
+}
+
+.evento--arrived {
+  color: var(--color-cita-llego-texto);
+  background: var(--color-cita-llego-bg);
+  border-left-color: var(--color-cita-llego);
+}
+
+.evento--no_show {
+  color: var(--color-cita-ausente-texto);
+  background: var(--color-cita-ausente-bg);
+  border-left-color: var(--color-cita-ausente);
+}
+
+.evento--cancelled {
+  color: var(--color-cita-cancelada-texto);
+  background: var(--color-cita-cancelada-bg);
+  border-left-color: var(--color-cita-cancelada);
+  opacity: 0.8;
+}
+
+.evento--cancelled .evento__paciente {
+  text-decoration: line-through;
+}
+
+.evento--completed {
+  color: var(--color-cita-atendida);
+  background: var(--color-cita-atendida-bg);
+  border-left-color: var(--color-cita-atendida);
+}
+
+.evento__hora {
+  overflow: hidden;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.evento__paciente {
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.evento__prof {
+  overflow: hidden;
+  font-size: 0.66rem;
+  opacity: 0.8;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.evento--corto {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.12rem 0.35rem;
+}
+
+.evento--corto .evento__hora {
+  font-size: 0.62rem;
+}
+
+.evento--corto .evento__paciente {
+  font-size: 0.71rem;
+}
+
+.ficha-cita__estado {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.6rem;
-}
-
-.cita__hora {
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-
-.cita__paciente {
-  flex: 1;
-  font-weight: 650;
-}
-
-.cita .acciones {
-  margin-top: 0.5rem;
-}
-
-.cita--arrived {
-  border-left-color: var(--color-ok);
-}
-
-.cita--cancelled,
-.cita--no_show {
-  border-left-color: var(--color-fail);
-}
-
-.cita--cancelled {
-  opacity: 0.62;
-}
-
-.cita--completed {
-  border-left-color: var(--color-border-strong);
+  margin: 0.2rem 0 0.7rem;
 }
 
 .cita__estado--scheduled,
 .cita__estado--arrived,
 .cita__estado--cancelled,
-.cita__estado--no_show {
+.cita__estado--no_show,
+.cita__estado--completed {
   padding: 0.18rem 0.55rem;
   border-radius: 999px;
-  background: var(--color-accent-soft);
   font-size: 0.7rem;
   font-weight: 700;
 }
 
 .cita__estado--scheduled {
-  color: var(--color-accent);
+  color: var(--color-cita-pendiente-texto);
+  background: var(--color-cita-pendiente-bg);
 }
 
 .cita__estado--arrived {
-  color: var(--color-ok);
-  background: var(--color-ok-soft);
+  color: var(--color-cita-llego-texto);
+  background: var(--color-cita-llego-bg);
 }
 
-.cita__estado--cancelled,
+.cita__estado--cancelled {
+  color: var(--color-cita-cancelada-texto);
+  background: var(--color-cita-cancelada-bg);
+}
+
 .cita__estado--no_show {
-  color: var(--color-fail);
-  background: var(--color-fail-soft);
+  color: var(--color-cita-ausente-texto);
+  background: var(--color-cita-ausente-bg);
+}
+
+.cita__estado--completed {
+  color: var(--color-cita-atendida);
+  background: var(--color-cita-atendida-bg);
 }
 
 .cita-evento {
@@ -1498,6 +1831,18 @@ body.app-abierta .lienzo {
   .tabla td {
     padding: 0.7rem 0.75rem;
   }
+
+  .barra-agenda__acciones {
+    margin-left: 0;
+  }
+
+  .calendario {
+    padding: 0.75rem 0.6rem 0.9rem;
+  }
+
+  .calendario--semana .calendario__columnas {
+    grid-template-columns: repeat(7, minmax(9rem, 1fr)) !important;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1532,6 +1877,41 @@ body.app-abierta .lienzo {
 
   .tabla {
     font-size: 0.83rem;
+  }
+
+  .barra-agenda {
+    align-items: stretch;
+  }
+
+  .barra-agenda__grupo {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .barra-agenda__grupo input[type="date"] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .segmentado {
+    flex: 1;
+  }
+
+  .segmentado__opcion {
+    flex: 1;
+  }
+
+  .barra-agenda select,
+  .barra-agenda__acciones {
+    width: 100%;
+  }
+
+  .barra-agenda__acciones .boton {
+    flex: 1;
+  }
+
+  .calendario {
+    border-radius: var(--radio-md);
   }
 }
 
