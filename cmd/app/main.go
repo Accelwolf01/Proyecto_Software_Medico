@@ -35,6 +35,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/server"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
+	tlspkg "github.com/Accelwolf01/Proyecto_Software_Medico/internal/tls"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/version"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/migrations"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/web"
@@ -150,9 +151,25 @@ func run(ctx context.Context) error {
 	// incremental.
 	verifyIntegrity(ctx, reader, clinicalSvc)
 
+	// Generar/obtener certificados TLS para la red local (T7.5)
+	hostnames, _ := tlspkg.GetLocalHostnames()
+	certPaths, err := tlspkg.EnsureCerts(abs, hostnames...)
+	certPathsValid := false
+	if err == nil && certPaths != nil {
+		_, tlsErr := tlspkg.TLSConfigForServer(certPaths.ServerCert, certPaths.ServerKey)
+		if tlsErr != nil {
+			log.Printf("ADVERTENCIA: no se pudo cargar configuración TLS: %v", tlsErr)
+		} else {
+			log.Printf("TLS habilitado con certificado en %s", certPaths.ServerCert)
+			certPathsValid = true
+		}
+	} else {
+		log.Printf("ADVERTENCIA: ejecutando sin TLS (HTTP): %v", err)
+	}
+
 	srv := &http.Server{
-		Addr: *addr,
-		Handler: server.New(server.Options{
+		Addr:      *addr,
+		Handler:   server.New(server.Options{
 			DB:                server.DBPinger{DB: db},
 			Static:            web.FS,
 			Version:           version.Version,
@@ -200,12 +217,28 @@ func run(ctx context.Context) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
+	proto := "http"
+	if certPathsValid {
+		proto = "https"
+	}
 	log.Printf("sistema de consultorios %s", version.Version)
 	log.Printf("base de datos: %s", dbPath)
-	log.Printf("escuchando en http://%s", *addr)
+	log.Printf("escuchando en %s://%s", proto, *addr)
 
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	var serveErr error
+	if certPathsValid {
+		// Para TLS necesitamos los archivos de cert/key
+		certPaths, _ := tlspkg.EnsureCerts(abs, hostnames...)
+		if certPaths != nil {
+			serveErr = srv.ListenAndServeTLS(certPaths.ServerCert, certPaths.ServerKey)
+		} else {
+			serveErr = srv.ListenAndServe()
+		}
+	} else {
+		serveErr = srv.ListenAndServe()
+	}
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		return serveErr
 	}
 	return nil
 }
