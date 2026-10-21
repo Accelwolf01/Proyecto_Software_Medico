@@ -122,8 +122,10 @@
 
   // OPCIONES_LEGAL_BASIS son las cuatro bases legales de los causahabientes. El
   // servidor valida que estén en un conjunto cerrado; la UI solo las expone.
+  // La primera opción es un placeholder deshabilitado: obliga al usuario a elegir
+  // una real antes de enviar (evita 409 por campo vacío).
   var OPCIONES_LEGAL_BASIS =
-    '<option value="">—</option>' +
+    '<option value="" disabled selected>—</option>' +
     '<option value="conyuge">Cónyuge</option>' +
     '<option value="companero_permanente">Compañero/a permanente</option>' +
     '<option value="heredero">Heredero(a)</option>' +
