@@ -1594,6 +1594,9 @@
     lista.id = "autorizaciones-registradas";
     panel.appendChild(lista);
     panel.appendChild(seccionAvisoPrivacidad(paciente));
+    if (puede("clinical.records.export")) {
+      panel.appendChild(seccionCopiaHistoria(paciente));
+    }
     panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
     cont.appendChild(panel);
     recargar();
@@ -1747,6 +1750,113 @@
       });
     }
 
+    cargar();
+    return seccion;
+  }
+
+  // seccionCopiaHistoria entrega el ZIP con la historia clínica y registra la
+  // constancia. La copia es gratuita, solo incluye registros firmados y queda
+  // registrado a quién se entregó, cuándo y por quién.
+  function seccionCopiaHistoria(paciente) {
+    var seccion = texto("div", undefined, "copia-historia");
+    seccion.appendChild(texto("h4", "Copia de la historia clínica"));
+    seccion.appendChild(texto("p",
+      "El titular o su representante puede recibir una copia gratuita. Se genera un ZIP con la historia en PDF y los adjuntos; " +
+      "queda la constancia de a quién, cuándo y por quién.", "subtitulo"));
+
+    var formulario = texto("div", undefined, "formulario-copia");
+    var lista = texto("div", undefined, "copias-historia");
+    seccion.appendChild(formulario);
+    seccion.appendChild(texto("h5", "Copias entregadas"));
+    seccion.appendChild(lista);
+
+    function cargar() {
+      pedir("GET", "/api/patients/" + paciente.id + "/history-deliveries").then(function (r) {
+        pintarCopias((r.ok && r.datos.deliveries) || []);
+      });
+    }
+
+    function pintarFormulario() {
+      var form = texto("form", undefined, "formulario");
+      form.innerHTML =
+        '<label>Alcance <select name="scope">' +
+        '<option value="total">Historia completa</option>' +
+        '<option value="parcial">Solo un período</option>' +
+        '</select></label>' +
+        '<label class="solo-parcial">Desde <input type="date" name="from_date"></label>' +
+        '<label class="solo-parcial">Hasta <input type="date" name="to_date"></label>' +
+        '<label>Quien recibe <input name="recipient_name" required></label>' +
+        '<label>Documento de quien recibe <input name="recipient_document"></label>' +
+        '<label>Calidad <select name="recipient_relationship">' +
+        '<option value="titular">Titular</option>' +
+        '<option value="representante">Representante</option>' +
+        '</select></label>' +
+        '<label>Medio <select name="medium">' +
+        '<option value="electronico">Electrónico</option>' +
+        '<option value="impreso">Impreso</option>' +
+        '</select></label>' +
+        '<label>Notas <input name="notes" placeholder="Opcional"></label>';
+      form.querySelector('[name="recipient_name"]').value = paciente.full_name || "";
+      form.querySelector('[name="recipient_document"]').value = paciente.document_number || "";
+
+      var alcance = form.querySelector('[name="scope"]');
+      var bloqueFechas = form.querySelectorAll(".solo-parcial");
+      function alternarFechas() {
+        var parcial = alcance.value === "parcial";
+        bloqueFechas.forEach(function (nodo) { nodo.hidden = !parcial; });
+      }
+      alcance.addEventListener("change", alternarFechas);
+      alternarFechas();
+
+      form.appendChild(botonEnviar("Generar copia", "boton"));
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        pedir("POST", "/api/patients/" + paciente.id + "/history-deliveries", leer(form)).then(function (r) {
+          if (!r.ok) { window.alert(r.datos.error || "No se pudo generar la copia."); return; }
+          form.reset();
+          form.querySelector('[name="recipient_name"]').value = paciente.full_name || "";
+          form.querySelector('[name="recipient_document"]').value = paciente.document_number || "";
+          alternarFechas();
+          cargar();
+        });
+      });
+      formulario.appendChild(form);
+    }
+
+    function pintarCopias(copias) {
+      lista.innerHTML = "";
+      lista.appendChild(texto("h5", "Copias entregadas (" + copias.length + ")"));
+      if (copias.length === 0) {
+        lista.appendChild(texto("p", "Sin copias registradas.", "subtitulo"));
+        return;
+      }
+      copias.forEach(function (copia) {
+        var item = texto("div", undefined, "entrega-copia");
+        var alcance = copia.scope === "total"
+          ? "Historia completa"
+          : "Período " + copia.from_date + " a " + copia.to_date;
+        item.appendChild(texto("p", alcance + " · " + fecha(copia.delivered_at) + " · " +
+          (copia.medium === "electronico" ? "Electrónico" : "Impreso")));
+        item.appendChild(texto("p", copia.recipient_name + " (" + copia.recipient_relationship + ")" +
+          (copia.recipient_document ? " · " + copia.recipient_document : "")));
+        var registros = copia.record_count === 1 ? "1 registro" : copia.record_count + " registros";
+        var adjuntos = copia.attachment_count === 1 ? "1 adjunto" : copia.attachment_count + " adjuntos";
+        item.appendChild(texto("p", registros + " · " + adjuntos + " · " +
+          formatoBytes(copia.content_size), "subtitulo"));
+        item.appendChild(texto("p", "Huella " + recortar(copia.content_sha256, 16), "subtitulo"));
+        if (copia.notes) {
+          item.appendChild(texto("p", "Notas: " + copia.notes, "subtitulo"));
+        }
+        var enlace = document.createElement("a");
+        enlace.className = "boton boton--secundario";
+        enlace.href = "/api/history-deliveries/" + encodeURIComponent(copia.id) + "/file";
+        enlace.textContent = "Descargar ZIP";
+        item.appendChild(enlace);
+        lista.appendChild(item);
+      });
+    }
+
+    pintarFormulario();
     cargar();
     return seccion;
   }

@@ -261,6 +261,11 @@ body.app-abierta .lienzo {
   text-align: left;
 }
 
+/* El atributo hidden debe ganarle a los display de los controles. */
+[hidden] {
+  display: none !important;
+}
+
 .formulario label {
   display: grid;
   gap: 0.35rem;
@@ -924,6 +929,37 @@ body.app-abierta .lienzo {
 
 .entrega-aviso p {
   margin: 0.15rem 0;
+}
+
+.copia-historia {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.formulario-copia,
+.copias-historia {
+  margin-bottom: 1rem;
+}
+
+.copias-historia h5,
+.formulario-copia h5 {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.entrega-copia {
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+}
+
+.entrega-copia p {
+  margin: 0.15rem 0;
+}
+
+.entrega-copia .boton {
+  margin-top: 0.4rem;
 }
 
 .especialidad {

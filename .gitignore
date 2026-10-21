@@ -17,6 +17,10 @@
 coverage.out
 coverage.html
 
+# Datos de verificación manual y salidas del servidor
+.tmp/
+*.log
+
 # Índices locales de exploración de código: uno por equipo y por copia de trabajo,
 # nunca se comparten ni se publican
 .codegraph/
