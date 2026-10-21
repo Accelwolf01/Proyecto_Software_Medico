@@ -42,3 +42,4 @@ un ADR nuevo que la sucede.
 | [0027](0027-emision-de-documentos.md) | El documento emitido se congela y el PDF se genera con una biblioteca Go pura |
 | [0028](0028-consentimiento-en-la-historia.md) | El consentimiento emitido se adjunta a la atención |
 | [0029](0029-aviso-de-documentos-en-la-aclaracion.md) | El aviso de documentos emitidos se calcula al leer la aclaración |
+| [0030](0030-disponibilidad-del-profesional.md) | La agenda se habilita por ventanas concretas antes de agendar |
