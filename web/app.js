@@ -1,33 +1,303 @@
 // Interfaz del sistema de consultorios. Sin dependencias ni paso de compilación:
-// es JavaScript de navegador que habla con la API del servidor.
-//
-// La interfaz oculta lo que el usuario no puede usar, pero la decisión real
-// siempre la toma el servidor: esconder un botón no es un control de seguridad.
-// La navegación también la decide el servidor: las pestañas salen del módulo de
-// identidad, no de una lista fija en el cliente.
-(function () {
-  "use strict";
+  // es JavaScript de navegador que habla con la API del servidor.
+  //
+  // La interfaz oculta lo que el usuario no puede usar, pero la decisión real
+  // siempre la toma el servidor: esconder un botón no es un control de seguridad.
+  // La navegación también la decide el servidor: las pestañas salen del módulo de
+  // identidad, no de una lista fija en el cliente.
+  (function () {
+    "use strict";
 
-  var $ = function (id) { return document.getElementById(id); };
+    var $ = function (id) { return document.getElementById(id); };
 
-  // --- Acceso a la API ---------------------------------------------------
+    // --- Cola offline persistente (IndexedDB) ---
 
-  function pedir(metodo, ruta, cuerpo) {
-    var opciones = { method: metodo, headers: { Accept: "application/json" }, credentials: "same-origin" };
-    if (cuerpo !== undefined) {
-      opciones.headers["Content-Type"] = "application/json";
-      opciones.body = JSON.stringify(cuerpo);
+    var DB_NAME = "consultorios_offline";
+    var DB_VERSION = 1;
+    var STORE_NAME = "mutations";
+
+    var dbPromise = null;
+
+    function abrirDB() {
+      if (dbPromise) { return dbPromise; }
+      dbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) {
+          resolve(null); // IndexedDB no disponible
+          return;
+        }
+        var req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            var store = db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
+            store.createIndex("timestamp", "timestamp", { unique: false });
+            store.createIndex("dedupKey", "dedupKey", { unique: false });
+          }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function () { resolve(null); };
+      });
+      return dbPromise;
     }
-    return fetch(ruta, opciones).then(function (respuesta) {
-      if (respuesta.status === 204) {
-        return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
+
+    function guardarEnCola(metodo, ruta, cuerpo, dedupKey) {
+      return abrirDB().then(function (db) {
+        if (!db) { return Promise.resolve(); }
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(STORE_NAME, "readwrite");
+          var store = tx.objectStore(STORE_NAME);
+          var item = {
+            metodo: metodo,
+            ruta: ruta,
+            cuerpo: cuerpo,
+            dedupKey: dedupKey || null,
+            timestamp: Date.now(),
+            reintentos: 0
+          };
+          var req = store.add(item);
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { resolve(); }; // no bloquear si falla
+        });
+      });
+    }
+
+    function leerCola() {
+      return abrirDB().then(function (db) {
+        if (!db) { return Promise.resolve([]); }
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(STORE_NAME, "readonly");
+          var store = tx.objectStore(STORE_NAME);
+          var req = store.getAll();
+          req.onsuccess = function () { resolve(req.result || []); };
+          req.onerror = function () { resolve([]); };
+        });
+      });
+    }
+
+    function eliminarDeCola(id) {
+      return abrirDB().then(function (db) {
+        if (!db) { return Promise.resolve(); }
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(STORE_NAME, "readwrite");
+          var store = tx.objectStore(STORE_NAME);
+          var req = store.delete(id);
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { resolve(); };
+        });
+      });
+    }
+
+    function incrementarReintentos(id) {
+      return abrirDB().then(function (db) {
+        if (!db) { return Promise.resolve(); }
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(STORE_NAME, "readwrite");
+          var store = tx.objectStore(STORE_NAME);
+          var reqGet = store.get(id);
+          reqGet.onsuccess = function () {
+            var item = reqGet.result;
+            if (item) {
+              item.reintentos = (item.reintentos || 0) + 1;
+              var reqPut = store.put(item);
+              reqPut.onsuccess = function () { resolve(); };
+              reqPut.onerror = function () { resolve(); };
+            } else { resolve(); }
+          };
+          reqGet.onerror = function () { resolve(); };
+        });
+      });
+    }
+
+    // --- Estado de conectividad ---
+
+    var conectado = true;
+    var reintentando = false;
+    var procesandoCola = false;
+
+    function actualizarEstadoConexion(estado) {
+      if (conectado === estado) { return; }
+      conectado = estado;
+      var indicador = $("indicador-conexion");
+      if (!indicador) { return; }
+      if (conectado) {
+        indicador.textContent = "Conectado";
+        indicador.className = "indicador-conexion conectado";
+        document.body.classList.remove("offline");
+        // Procesar cola pendiente
+        if (!procesandoCola) { procesarColaOffline(); }
+      } else {
+        indicador.textContent = "Sin conexión — reintentando…";
+        indicador.className = "indicador-conexion desconectado";
+        document.body.classList.add("offline");
       }
-      return respuesta.json().then(
-        function (datos) { return { ok: respuesta.ok, estado: respuesta.status, datos: datos }; },
-        function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+      actualizarBadgeCola();
+    }
+
+    function actualizarBadgeCola() {
+      var badge = $("badge-cola");
+      if (!badge) { return; }
+      leerCola().then(function (cola) {
+        badge.textContent = cola.length > 0 ? cola.length : "";
+        badge.style.display = cola.length > 0 ? "inline-flex" : "none";
+      });
+    }
+
+    // Backoff exponencial: 1s, 2s, 4s, 8s, 16s, max 30s
+    function backoffMs(reintentos) {
+      var base = 1000;
+      var max = 30000;
+      var ms = Math.min(base * Math.pow(2, reintentos), max);
+      // Jitter ±20%
+      return ms * (0.8 + Math.random() * 0.4);
+    }
+
+    function procesarColaOffline() {
+      if (procesandoCola || !conectado) { return; }
+      procesandoCola = true;
+
+      leerCola().then(function (cola) {
+        if (cola.length === 0) {
+          procesandoCola = false;
+          actualizarBadgeCola();
+          return;
+        }
+
+        // Procesar en orden FIFO
+        function procesarSiguiente(indice) {
+          if (indice >= cola.length || !conectado) {
+            procesandoCola = false;
+            actualizarBadgeCola();
+            return;
+          }
+          var item = cola[indice];
+          var maxReintentos = 10;
+
+          fetch(item.ruta, {
+            method: item.metodo,
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: item.cuerpo ? JSON.stringify(item.cuerpo) : undefined
+          }).then(function (resp) {
+            if (resp.ok || resp.status === 409 || resp.status === 422) {
+              // Éxito o error de validación (no reintentar)
+              eliminarDeCola(item.id).then(function () { procesarSiguiente(indice + 1); });
+            } else if (resp.status >= 500 || resp.status === 0) {
+              // Error de servidor o red -> reintentar con backoff
+              if ((item.reintentos || 0) < maxReintentos) {
+                incrementarReintentos(item.id).then(function () {
+                  setTimeout(function () { procesarSiguiente(indice); }, backoffMs(item.reintentos || 0));
+                });
+              } else {
+                // Max reintentos -> dejar en cola, seguir con siguiente
+                procesarSiguiente(indice + 1);
+              }
+            } else {
+              // 4xx que no es 409/422 -> no reintentar
+              eliminarDeCola(item.id).then(function () { procesarSiguiente(indice + 1); });
+            }
+          }).catch(function () {
+            // Error de red
+            if ((item.reintentos || 0) < maxReintentos) {
+              incrementarReintentos(item.id).then(function () {
+                setTimeout(function () { procesarSiguiente(indice); }, backoffMs(item.reintentos || 0));
+              });
+            } else {
+              procesarSiguiente(indice + 1);
+            }
+          });
+        }
+
+        procesarSiguiente(0);
+      });
+    }
+
+    // Wrapper para peticiones mutantes que encola si está offline
+    function pedirMutante(metodo, ruta, cuerpo, dedupKey) {
+      return new Promise(function (resolve, reject) {
+        if (!conectado) {
+          // Encolar y resolver con estado "encolado"
+          guardarEnCola(metodo, ruta, cuerpo, dedupKey).then(function () {
+            actualizarBadgeCola();
+            resolve({ ok: false, estado: 0, datos: { error: "Sin conexión: acción encolada para reintentar", encolado: true } });
+          });
+          return;
+        }
+
+        var opciones = { method: metodo, headers: { Accept: "application/json", "Content-Type": "application/json" }, credentials: "same-origin" };
+        if (cuerpo !== undefined) { opciones.body = JSON.stringify(cuerpo); }
+
+        fetch(ruta, opciones).then(function (respuesta) {
+          actualizarEstadoConexion(true);
+          if (respuesta.status === 204) {
+            resolve({ ok: respuesta.ok, estado: respuesta.status, datos: {} });
+            return;
+          }
+          return respuesta.json().then(
+            function (datos) { resolve({ ok: respuesta.ok, estado: respuesta.status, datos: datos }); },
+            function () { resolve({ ok: respuesta.ok, estado: respuesta.status, datos: {} }); }
+          );
+        }).catch(function (err) {
+          actualizarEstadoConexion(false);
+          // Si falla por red, encolar y reintentar luego
+          if (err instanceof TypeError && err.message.includes("fetch")) {
+            guardarEnCola(metodo, ruta, cuerpo, dedupKey).then(function () {
+              actualizarBadgeCola();
+              resolve({ ok: false, estado: 0, datos: { error: "Sin conexión: acción encolada", encolado: true } });
+            });
+          } else {
+            resolve({ ok: false, estado: 0, datos: { error: err.message } });
+          }
+        });
+      });
+    }
+
+    function pedir(metodo, ruta, cuerpo) {
+      // GET y otros no mutantes: no encolan, solo reportan error
+      var opciones = { method: metodo, headers: { Accept: "application/json" }, credentials: "same-origin" };
+      if (cuerpo !== undefined) {
+        opciones.headers["Content-Type"] = "application/json";
+        opciones.body = JSON.stringify(cuerpo);
+      }
+      return fetch(ruta, opciones).then(function (respuesta) {
+        actualizarEstadoConexion(true);
+        if (respuesta.status === 204) {
+          return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
+        }
+        return respuesta.json().then(
+          function (datos) { return { ok: respuesta.ok, estado: respuesta.status, datos: datos }; },
+          function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+        );
+      }).catch(function (err) {
+        actualizarEstadoConexion(false);
+        return { ok: false, estado: 0, datos: { error: "Sin conexión: " + err.message } };
+      });
+    }
+
+    // Para subir archivos (multipart) - no encolable por complejidad
+    function enviarArchivo(ruta, datos) {
+      return fetch(ruta, { method: "POST", body: datos, credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (respuesta) {
+          actualizarEstadoConexion(true);
+          if (respuesta.status === 204) {
+            return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
+          }
+          return respuesta.json().then(
+            function (cuerpo) { return { ok: respuesta.ok, estado: respuesta.status, datos: cuerpo }; },
+            function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+          );
+        }).catch(function (err) {
+          actualizarEstadoConexion(false);
+          return { ok: false, estado: 0, datos: { error: "Sin conexión: " + err.message } };
+        });
       );
-    });
-  }
+    }
+
+    // Exponer para UI
+    window.OfflineQueue = {
+      leerCola: leerCola,
+      procesarCola: procesarColaOffline,
+      actualizarBadge: actualizarBadgeCola
+    };
 
   // enviarArchivo sube un formulario multipart (por ejemplo, un adjunto). No fija
   // Content-Type: el navegador lo arma con el delimitador del formulario. Devuelve
@@ -35,6 +305,7 @@
   function enviarArchivo(ruta, datos) {
     return fetch(ruta, { method: "POST", body: datos, credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (respuesta) {
+        actualizarEstadoConexion(true);
         if (respuesta.status === 204) {
           return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
         }
@@ -42,6 +313,9 @@
           function (cuerpo) { return { ok: respuesta.ok, estado: respuesta.status, datos: cuerpo }; },
           function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
         );
+      }).catch(function (err) {
+        actualizarEstadoConexion(false);
+        return { ok: false, estado: 0, datos: { error: "Sin conexión: " + err.message } };
       });
   }
 
@@ -160,6 +434,27 @@
   // --- Arranque ----------------------------------------------------------
 
   function iniciar() {
+    // Registrar Service Worker para offline (T7.4)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(function (reg) {
+        reg.addEventListener('updatefound', function () {
+          var newWorker = reg.installing;
+          newWorker.addEventListener('statechange', function () {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              // Hay una nueva versión disponible
+              var aviso = document.createElement('div');
+              aviso.className = 'sw-actualizando';
+              aviso.textContent = 'Nueva versión disponible. Recargando…';
+              document.body.appendChild(aviso);
+              setTimeout(function () { window.location.reload(); }, 2000);
+            }
+          });
+        });
+      }).catch(function (err) {
+        console.warn('Service Worker no registrado:', err);
+      });
+    }
+
     pedir("GET", "/api/setup/status").then(function (r) {
       if (r.datos.setup_required) {
         mostrar("vista-arranque");
