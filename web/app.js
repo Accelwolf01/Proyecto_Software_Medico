@@ -151,6 +151,7 @@
   // --- Estado en memoria -------------------------------------------------
 
   var sesion = { usuario: null, permisos: [], navegacion: [] };
+  var odontologiaHabilitada = false; // se actualiza al cargar especialidades
 
   function puede(clave) {
     return sesion.permisos.indexOf(clave) !== -1;
@@ -908,7 +909,7 @@
           if (puede("patients.data_authorization") || puede("patients.third_party")) {
             acciones.appendChild(boton("Autorizaciones", "boton boton--secundario", function () { panelAutorizaciones(paciente); }));
           }
-          if (puede("clinical.records.read")) {
+          if (puede("clinical.records.read") && odontologiaHabilitada) {
             acciones.appendChild(boton("Odontograma", "boton boton--secundario", function () { panelOdontograma(paciente); }));
           }
           panel.appendChild(acciones);
@@ -1573,6 +1574,7 @@
 
     pedir("GET", "/api/catalog/specialties").then(function (r) {
       var listado = r.ok ? (r.datos.specialties || []) : [];
+      actualizarOdontologiaHabilitada(listado);
       listado.filter(function (especialidad) { return especialidad.enabled; }).forEach(function (especialidad) {
         especialidades.appendChild(new Option(especialidad.label, especialidad.code));
       });
@@ -1682,6 +1684,10 @@
   // panelOdontograma muestra el odontograma interactivo (notación FDI).
   // Permite registrar dientes, agregar hallazgos por superficie y resolverlos.
   function panelOdontograma(paciente) {
+    if (!odontologiaHabilitada) {
+      window.alert("La especialidad de odontología está desactivada. Habilítela en Parametrización → Especialidades.");
+      return;
+    }
     var cont = $("contenido");
     limpiarPaneles("panel-odontograma");
     var panel = texto("section", undefined, "panel panel-odontograma");
@@ -2398,6 +2404,7 @@
     limpiarNodo(contenedor);
     pedir("GET", "/api/catalog/specialties").then(function (r) {
       var especialidades = r.datos.specialties || [];
+      actualizarOdontologiaHabilitada(especialidades);
       especialidades.forEach(function (esp) {
         var fila = texto("div", undefined, "especialidad");
         fila.appendChild(texto("span", esp.label + " — " + (esp.enabled ? "activa" : "inactiva")));
@@ -2409,6 +2416,16 @@
         contenedor.appendChild(fila);
       });
     });
+  }
+
+  function actualizarOdontologiaHabilitada(especialidades) {
+    odontologiaHabilitada = false;
+    for (var i = 0; i < especialidades.length; i++) {
+      if (especialidades[i].code === "dentistry" && especialidades[i].enabled) {
+        odontologiaHabilitada = true;
+        break;
+      }
+    }
   }
 
   // --- Editor de la plantilla de atención -------------------------------
@@ -2431,7 +2448,9 @@
     contenedor.appendChild(cuerpo);
 
     pedir("GET", "/api/catalog/specialties").then(function (r) {
-      (r.datos.specialties || []).forEach(function (esp) {
+      var listado = r.datos.specialties || [];
+      actualizarOdontologiaHabilitada(listado);
+      listado.forEach(function (esp) {
         select.appendChild(new Option(esp.label, esp.code));
       });
     });

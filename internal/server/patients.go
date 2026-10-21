@@ -217,6 +217,10 @@ func (s *server) handleListTeeth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
 		return
 	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
+		return
+	}
 	id, ok := pathInt(w, r, "id")
 	if !ok {
 		return
@@ -237,6 +241,10 @@ func (s *server) handleListTeeth(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleRecordTooth(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Patients == nil {
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
 		return
 	}
 	id, ok := pathInt(w, r, "id")
@@ -262,6 +270,10 @@ func (s *server) handleRecordTooth(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleResolveTooth(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Patients == nil {
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
 		return
 	}
 	_, ok := pathInt(w, r, "id")
@@ -290,6 +302,10 @@ func (s *server) handleListToothFindings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
 		return
 	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
+		return
+	}
 	_, ok := pathInt(w, r, "id")
 	if !ok {
 		return
@@ -314,6 +330,10 @@ func (s *server) handleListToothFindings(w http.ResponseWriter, r *http.Request)
 func (s *server) handleAddSurfaceFinding(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Patients == nil {
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
 		return
 	}
 	_, ok := pathInt(w, r, "id")
@@ -347,6 +367,10 @@ func (s *server) handleResolveSurfaceFinding(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
 		return
 	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
+		return
+	}
 	id, ok := pathInt(w, r, "id")
 	if !ok {
 		return
@@ -376,6 +400,10 @@ func (s *server) handleListDentalProcedures(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
 		return
 	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
+		return
+	}
 	procs, err := s.opts.Patients.ListDentalProcedures(r.Context())
 	if err != nil {
 		writeServiceError(w, err)
@@ -392,6 +420,10 @@ func (s *server) handleListDentalProcedures(w http.ResponseWriter, r *http.Reque
 func (s *server) handleGetDentalProcedureTemplate(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Patients == nil {
 		writeError(w, http.StatusServiceUnavailable, "el padrón de pacientes no está disponible")
+		return
+	}
+	if !s.odontologiaHabilitada(r.Context()) {
+		writeError(w, http.StatusConflict, "la especialidad de odontología está desactivada")
 		return
 	}
 	code := strings.TrimSpace(r.PathValue("code"))

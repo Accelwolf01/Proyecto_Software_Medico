@@ -672,3 +672,20 @@ func (s *server) auditEvent(r *http.Request, actorID int64, action, entityType, 
 		Details:    details,
 	})
 }
+
+// odontologiaHabilitada verifica si la especialidad de odontología está activa.
+func (s *server) odontologiaHabilitada(ctx context.Context) bool {
+	if s.opts.Catalog == nil {
+		return false
+	}
+	sp, err := s.opts.Catalog.List(ctx)
+	if err != nil {
+		return false
+	}
+	for _, s := range sp {
+		if s.Code == "dentistry" && s.Enabled {
+			return true
+		}
+	}
+	return false
+}

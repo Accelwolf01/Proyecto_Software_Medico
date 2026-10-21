@@ -438,7 +438,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T6.1` Modelo de datos de diente y superficie, más hallazgos
 - [x] `T6.2` Interfaz interactiva del odontograma
 - [x] `T6.3` Procedimientos ligados a dientes; estado del odontograma en el tiempo
-- [ ] `T6.4` Ocultamiento total cuando la especialidad de odontología está desactivada
+- [x] `T6.4` Ocultamiento total cuando la especialidad de odontología está desactivada
 
 ### Fase 7 — Red
 - [ ] `T7.1` Selección de modo servidor/cliente en el primer arranque
