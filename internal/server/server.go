@@ -98,7 +98,13 @@ type Options struct {
 
 // New construye el enrutador del servidor.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts, mux: http.NewServeMux(), pinFailures: map[int64]*pinFailure{}}
+	// Extraer *sql.DB del Pinger (que es un DBPinger) para uso directo en handlers.
+	var db *sql.DB
+	if pinger, ok := opts.DB.(DBPinger); ok {
+		db = pinger.DB
+	}
+
+	s := &server{opts: opts, mux: http.NewServeMux(), db: db, pinFailures: map[int64]*pinFailure{}}
 
 	// El arranque inicial depende de que no exista ningún usuario. Si la
 	// consulta falla, se exige configurar: es más seguro pedir credenciales que
@@ -115,6 +121,7 @@ func New(opts Options) http.Handler {
 type server struct {
 	opts Options
 	mux  *http.ServeMux
+	db   *sql.DB // referencia directa para acceso a BD en handlers
 
 	setupMu       sync.RWMutex
 	setupRequired bool
@@ -169,9 +176,10 @@ func (s *server) routes() {
 		return
 	}
 
-	s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
-	s.mux.HandleFunc("POST /api/setup", s.handleSetup)
-	s.mux.HandleFunc("POST /api/login", s.handleLogin)
+s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+s.mux.HandleFunc("POST /api/setup", s.handleSetup)
+s.mux.HandleFunc("POST /api/setup/pairing", s.handleSetupPairing)
+s.mux.HandleFunc("POST /api/login", s.handleLogin)
 
 	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
 	s.mux.HandleFunc("GET /api/me", s.authGuard(accessSession, "", s.handleMe))
@@ -439,14 +447,14 @@ func (s *server) setSetupComplete() {
 }
 
 // setupExempt indica las rutas que sí se atienden antes del arranque inicial:
-// la salud, lo estático y las propias del arranque.
-func setupExempt(path string) bool {
-	switch path {
-	case "/api/setup", "/api/setup/status":
-		return true
+	// la salud, lo estático y las propias del arranque.
+	func setupExempt(path string) bool {
+		switch path {
+		case "/api/setup", "/api/setup/status", "/api/setup/pairing":
+			return true
+		}
+		return !strings.HasPrefix(path, "/api/")
 	}
-	return !strings.HasPrefix(path, "/api/")
-}
 
 // healthResponse es el cuerpo del endpoint de salud.
 type healthResponse struct {

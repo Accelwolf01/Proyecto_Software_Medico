@@ -2,10 +2,17 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -18,13 +25,19 @@ func (s *server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // setupRequest es el cuerpo del arranque inicial.
 type setupRequest struct {
+	Mode     string `json:"mode"`     // "server" | "client"
+	Profile  string `json:"profile"`  // "dental" | "medical" | "mixed"
 	FullName string `json:"full_name"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Para modo cliente: dirección del servidor y clave de emparejamiento
+	ServerAddress string `json:"server_address"`
+	ServerKey     string `json:"server_key"`
 }
 
-// handleSetup crea el primer superadministrador. Solo funciona mientras no
-// exista ningún usuario; después queda cerrado.
+// handleSetup crea el primer superadministrador (modo servidor) o registra
+// un cliente (modo cliente). Solo funciona mientras no exista ningún usuario
+// (servidor) o configuración de cliente.
 func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if !s.isSetupRequired() {
 		writeError(w, http.StatusConflict, "el sistema ya fue configurado")
@@ -36,28 +49,198 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := s.opts.Users.Create(r.Context(), 0, auth.CreateUserInput{
-		Username:     in.Username,
-		FullName:     in.FullName,
-		Password:     auth.PersonCredential(in.Password),
-		IsSuperadmin: true,
-	})
-	if err != nil {
-		writeServiceError(w, err)
+	// Validar modo
+	if in.Mode != "server" && in.Mode != "client" {
+		writeError(w, http.StatusBadRequest, "modo inválido: debe ser 'server' o 'client'")
 		return
 	}
 
-	s.setSetupComplete()
-	if err := s.startSession(w, r, user); err != nil {
-		writeError(w, http.StatusInternalServerError, "se creó el administrador, pero no se pudo iniciar sesión")
+	if in.Mode == "server" {
+		// Modo servidor: crear superadministrador, generar clave de máquina
+		if in.Profile != "dental" && in.Profile != "medical" && in.Profile != "mixed" {
+			writeError(w, http.StatusBadRequest, "perfil inválido: debe ser 'dental', 'medical' o 'mixed'")
+			return
+		}
+		if in.FullName == "" || in.Username == "" || in.Password == "" {
+			writeError(w, http.StatusBadRequest, "faltan datos del administrador")
+			return
+		}
+
+		user, err := s.opts.Users.Create(r.Context(), 0, auth.CreateUserInput{
+			Username:     in.Username,
+			FullName:     in.FullName,
+			Password:     auth.PersonCredential(in.Password),
+			IsSuperadmin: true,
+		})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+
+		// Generar y guardar clave de máquina para emparejamiento (T7.2)
+		machineKey, err := generateMachineKey()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "no se pudo generar la clave del servidor")
+			return
+		}
+		if err := s.saveMachineKey(r.Context(), machineKey); err != nil {
+			writeServiceError(w, err)
+			return
+		}
+
+		// Aplicar perfil: habilitar especialidades según perfil
+		if err := s.applyProfile(r.Context(), in.Profile); err != nil {
+			writeServiceError(w, err)
+			return
+		}
+
+		s.setSetupComplete()
+		if err := s.startSession(w, r, user); err != nil {
+			writeError(w, http.StatusInternalServerError, "se creó el administrador, pero no se pudo iniciar sesión")
+			return
+		}
+		payload, err := s.identityPayload(r.Context(), user)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "no se pudieron resolver los permisos")
+			return
+		}
+		// Incluir clave de máquina en la respuesta para que el admin la anote
+		payload["machine_key"] = machineKey
+		writeJSON(w, http.StatusCreated, payload)
 		return
 	}
-	payload, err := s.identityPayload(r.Context(), user)
+
+	// Modo cliente: validar conexión con servidor y guardar configuración local
+	if in.ServerAddress == "" || in.ServerKey == "" {
+		writeError(w, http.StatusBadRequest, "modo cliente requiere server_address y server_key")
+		return
+	}
+	// Verificar que el servidor responde y la clave coincide
+	if err := s.verifyServerPairing(r.Context(), in.ServerAddress, in.ServerKey); err != nil {
+		writeError(w, http.StatusUnauthorized, "no se pudo emparejar con el servidor: "+err.Error())
+		return
+	}
+	// Guardar configuración de cliente (archivo local, no BD)
+	if err := s.saveClientConfig(in.ServerAddress, in.ServerKey); err != nil {
+		writeError(w, http.StatusInternalServerError, "no se pudo guardar la configuración del cliente")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"mode":          "client",
+		"server_address": in.ServerAddress,
+		"paired":        true,
+	})
+}
+
+// generateMachineKey genera una clave aleatoria para el emparejamiento servidor-cliente.
+func generateMachineKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// saveMachineKey guarda la clave de máquina en la base de datos.
+func (s *server) saveMachineKey(ctx context.Context, key string) error {
+	if s.opts.Auditor == nil {
+		return nil
+	}
+	// Se guarda como configuración del sistema; auditoría implícita
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO system_config (key, value) VALUES ('machine_key', ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key)
+	return err
+}
+
+// applyProfile habilita especialidades según el perfil elegido.
+func (s *server) applyProfile(ctx context.Context, profile string) error {
+	if s.opts.Catalog == nil {
+		return nil
+	}
+	var toEnable []string
+	switch profile {
+	case "dental":
+		toEnable = []string{"dentistry"}
+	case "medical":
+		toEnable = []string{"medicine"}
+	case "mixed":
+		toEnable = []string{"medicine", "dentistry"}
+	}
+	for _, code := range toEnable {
+		if _, err := s.opts.Catalog.SetEnabled(ctx, 0, code, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyServerPairing verifica que el servidor remoto responde y la clave coincide.
+func (s *server) verifyServerPairing(ctx context.Context, address, key string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	url := strings.TrimRight(address, "/") + "/api/setup/pairing"
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(`{"key":"`+key+`"}`))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "no se pudieron resolver los permisos")
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("servidor respondió %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// saveClientConfig guarda la configuración del cliente en un archivo local.
+// En la v1 se guarda junto al ejecutable; en producción irá en AppData.
+func (s *server) saveClientConfig(address, key string) error {
+	cfg := map[string]string{
+		"server_address": address,
+		"server_key":     key,
+		"mode":           "client",
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(filepath.Dir(exe), "client_config.json")
+	return os.WriteFile(cfgPath, data, 0600)
+}
+
+// handleSetupPairing verifica la clave de emparejamiento del servidor.
+// Es llamado por el cliente durante el modo cliente para validar la clave.
+func (s *server) handleSetupPairing(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Key string `json:"key"`
+	}
+	if !decodeJSON(w, r, &in) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, payload)
+	if in.Key == "" {
+		writeError(w, http.StatusBadRequest, "falta la clave")
+		return
+	}
+	// Leer la clave de máquina guardada
+	var storedKey string
+	err := s.db.QueryRowContext(r.Context(),
+		`SELECT value FROM system_config WHERE key = 'machine_key'`).Scan(&storedKey)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "clave de máquina no configurada")
+		return
+	}
+	if in.Key != storedKey {
+		writeError(w, http.StatusUnauthorized, "clave de emparejamiento inválida")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // loginRequest es el cuerpo del inicio de sesión.

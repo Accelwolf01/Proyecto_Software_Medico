@@ -208,7 +208,7 @@ func cookieFrom(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 // setupSuperadmin ejecuta el arranque inicial y devuelve la cookie de sesión.
 func (h *harness) setupSuperadmin(t *testing.T) (*http.Cookie, int64) {
 	t.Helper()
-	rec := h.request(t, http.MethodPost, "/api/setup", `{"full_name":"Admin","username":"admin","password":"Clave-Segura-1"}`, nil)
+	rec := h.request(t, http.MethodPost, "/api/setup", `{"mode":"server","profile":"mixed","full_name":"Admin","username":"admin","password":"Clave-Segura-1"}`, nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("setup: código = %d, se esperaba %d (%s)", rec.Code, http.StatusCreated, rec.Body.String())
 	}
@@ -278,7 +278,7 @@ func TestSetupRefusedWhenAlreadyCompleted(t *testing.T) {
 	h := newAPI(t)
 	h.setupSuperadmin(t)
 
-	rec := h.request(t, http.MethodPost, "/api/setup", `{"full_name":"Otro","username":"otro","password":"Clave-Segura-2"}`, nil)
+	rec := h.request(t, http.MethodPost, "/api/setup", `{"mode":"server","profile":"mixed","full_name":"Otro","username":"otro","password":"Clave-Segura-2"}`, nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("código = %d, se esperaba %d", rec.Code, http.StatusConflict)
 	}

@@ -441,7 +441,7 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T6.4` Ocultamiento total cuando la especialidad de odontología está desactivada
 
 ### Fase 7 — Red
-- [ ] `T7.1` Selección de modo servidor/cliente en el primer arranque
+- [x] `T7.1` Selección de modo servidor/cliente en el primer arranque
 - [ ] `T7.2` Clave del servidor a nivel de **máquina**: emparejamiento, almacenamiento en el cliente y revocación por equipo
 - [ ] `T7.3` Descubrimiento en la red local o ingreso asistido de la dirección
 - [ ] `T7.4` Manejo de reconexión y estados sin conexión claros
