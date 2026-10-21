@@ -308,6 +308,9 @@ func (s *server) registerAppointments() {
 	mux.HandleFunc("GET /api/appointments", s.authGuard(accessPermission, permAppointmentsRead, s.handleAgenda))
 	mux.HandleFunc("GET /api/appointments/reasons", s.authGuard(accessPermission, permAppointmentsRead, s.handleAppointmentReasons))
 	mux.HandleFunc("GET /api/appointments/professionals", s.authGuard(accessPermission, permAppointmentsRead, s.handleAppointmentProfessionals))
+	mux.HandleFunc("GET /api/appointments/availability", s.authGuard(accessPermission, permAppointmentsRead, s.handleAvailability))
+	mux.HandleFunc("POST /api/appointments/availability", s.authGuard(accessPermission, permAppointmentsAvailability, s.handleCreateAvailability))
+	mux.HandleFunc("POST /api/appointments/availability/{id}/cancel", s.authGuard(accessPermission, permAppointmentsAvailability, s.handleCancelAvailability))
 	mux.HandleFunc("GET /api/appointments/{id}", s.authGuard(accessPermission, permAppointmentsRead, s.handleGetAppointment))
 	mux.HandleFunc("POST /api/appointments", s.authGuard(accessPermission, permAppointmentsManage, s.handleCreateAppointment))
 	mux.HandleFunc("POST /api/appointments/{id}/reschedule", s.authGuard(accessPermission, permAppointmentsManage, s.handleRescheduleAppointment))
@@ -589,11 +592,19 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusInternalServerError, "el archivo del documento no coincide con su huella")
 	case errors.Is(err, appointments.ErrAppointmentNotFound):
 		writeError(w, http.StatusNotFound, "la cita no existe")
+	case errors.Is(err, appointments.ErrAvailabilityNotFound):
+		writeError(w, http.StatusNotFound, "el bloque de disponibilidad no existe")
 	case errors.Is(err, appointments.ErrAppointmentConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, appointments.ErrNotScheduled), errors.Is(err, appointments.ErrAlreadyLinked):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, appointments.ErrInvalidAppointment), errors.Is(err, appointments.ErrInvalidReason):
+	case errors.Is(err, appointments.ErrNoAvailability), errors.Is(err, appointments.ErrAvailabilityConflict),
+		errors.Is(err, appointments.ErrAvailabilityInUse), errors.Is(err, appointments.ErrAvailabilityClosed):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, appointments.ErrAvailabilityForbidden):
+		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, appointments.ErrInvalidAppointment), errors.Is(err, appointments.ErrInvalidReason),
+		errors.Is(err, appointments.ErrInvalidAvailability):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "no se pudo completar la operación")

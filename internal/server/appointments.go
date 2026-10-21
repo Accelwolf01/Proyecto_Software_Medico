@@ -47,6 +47,15 @@ type linkEncounterRequest struct {
 	RecordID int64 `json:"record_id"`
 }
 
+// availabilityRequest es el cuerpo con el que el profesional habilita una
+// ventana de agenda. El profesional sale de la sesión, no del cuerpo: cada uno
+// habilita su propia agenda.
+type availabilityRequest struct {
+	StartsAt string `json:"starts_at"`
+	EndsAt   string `json:"ends_at"`
+	Notes    string `json:"notes"`
+}
+
 // handleAgenda devuelve las citas que solapan la ventana pedida. El desde y el
 // hasta son obligatorios y los calcula la interfaz: el servidor no adivina qué
 // es "hoy" para el consultorio. professional_id vacío incluye a todos.
@@ -291,6 +300,94 @@ func (s *server) handleAppointmentReasons(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"reasons": appointmentReasonJSON(reasons)})
 }
 
+// handleAvailability devuelve los bloques abiertos que solapan la ventana
+// pedida. El desde y el hasta son obligatorios, igual que en la agenda.
+func (s *server) handleAvailability(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Appointments == nil {
+		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
+		return
+	}
+	query := r.URL.Query()
+	from, ok := agendaInstant(w, query.Get("from"), "el desde de la disponibilidad")
+	if !ok {
+		return
+	}
+	to, ok := agendaInstant(w, query.Get("to"), "el hasta de la disponibilidad")
+	if !ok {
+		return
+	}
+	var professionalID int64
+	if raw := strings.TrimSpace(query.Get("professional_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "el identificador del profesional no es válido")
+			return
+		}
+		professionalID = id
+	}
+
+	blocks, err := s.opts.Appointments.Availability(r.Context(), from, to, professionalID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"from":   formatTime(from),
+		"to":     formatTime(to),
+		"blocks": availabilityJSONMany(blocks),
+	})
+}
+
+// handleCreateAvailability habilita una ventana de agenda para el profesional
+// de la sesión.
+func (s *server) handleCreateAvailability(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Appointments == nil {
+		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
+		return
+	}
+	var in availabilityRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	starts, ok := agendaInstant(w, in.StartsAt, "el inicio de la disponibilidad")
+	if !ok {
+		return
+	}
+	ends, ok := agendaInstant(w, in.EndsAt, "el fin de la disponibilidad")
+	if !ok {
+		return
+	}
+	block, err := s.opts.Appointments.CreateAvailability(r.Context(), currentRequest(r).user.ID, appointments.AvailabilityInput{
+		StartsAt: starts,
+		EndsAt:   ends,
+		Notes:    in.Notes,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"block": availabilityJSON(block)})
+}
+
+// handleCancelAvailability cierra el bloque indicado. No lo borra: la agenda es
+// aditiva y el cierre queda auditado.
+func (s *server) handleCancelAvailability(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Appointments == nil {
+		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
+		return
+	}
+	id, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	block, err := s.opts.Appointments.CancelAvailability(r.Context(), currentRequest(r).user.ID, id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"block": availabilityJSON(block)})
+}
+
 // agendaInstant interpreta un instante ISO 8601 con zona. La interfaz envía los
 // límites del día local convertidos a un instante absoluto; el servidor nunca
 // interpreta una hora sin zona como si fuera la suya.
@@ -355,6 +452,29 @@ func appointmentEventJSON(items []appointments.Event) []map[string]any {
 	return out
 }
 
+func availabilityJSONMany(items []appointments.Availability) []map[string]any {
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		out = append(out, availabilityJSON(item))
+	}
+	return out
+}
+
+func availabilityJSON(block appointments.Availability) map[string]any {
+	return map[string]any{
+		"id":                block.ID,
+		"professional_id":   block.ProfessionalID,
+		"professional_name": block.ProfessionalName,
+		"starts_at":         formatTime(block.StartsAt),
+		"ends_at":           formatTime(block.EndsAt),
+		"notes":             block.Notes,
+		"created_by":        block.CreatedBy,
+		"created_at":        formatTime(block.CreatedAt),
+		"cancelled_by":      block.CancelledBy,
+		"cancelled_at":      optTime(block.CancelledAt),
+	}
+}
+
 func appointmentReasonJSON(items []appointments.Reason) []map[string]any {
 	out := make([]map[string]any, 0, len(items))
 	for _, reason := range items {
@@ -371,6 +491,7 @@ func appointmentReasonJSON(items []appointments.Reason) []map[string]any {
 // permAppointmentsRead y permAppointmentsManage son los accesos cortos a las
 // capacidades de la agenda.
 var (
-	permAppointmentsRead   = permissions.PermAppointmentsRead
-	permAppointmentsManage = permissions.PermAppointmentsManage
+	permAppointmentsRead         = permissions.PermAppointmentsRead
+	permAppointmentsManage       = permissions.PermAppointmentsManage
+	permAppointmentsAvailability = permissions.PermAppointmentsAvailability
 )

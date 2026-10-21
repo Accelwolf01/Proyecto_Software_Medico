@@ -51,6 +51,23 @@ var (
 	ErrNotScheduled = errors.New("la cita no está agendada: solo una cita agendada admite este cambio")
 	// ErrAlreadyLinked indica que la cita ya está enlazada con una atención.
 	ErrAlreadyLinked = errors.New("la cita ya está enlazada con una atención")
+	// ErrAvailabilityNotFound indica que no existe el bloque de disponibilidad.
+	ErrAvailabilityNotFound = errors.New("el bloque de disponibilidad no existe")
+	// ErrInvalidAvailability indica una ventana de disponibilidad inválida.
+	ErrInvalidAvailability = errors.New("datos de disponibilidad inválidos")
+	// ErrAvailabilityConflict indica que el bloque se cruza con otro bloque
+	// abierto del mismo profesional.
+	ErrAvailabilityConflict = errors.New("el bloque se cruza con otra disponibilidad abierta")
+	// ErrNoAvailability indica que la cita cae fuera de la agenda habilitada del
+	// profesional. Sin bloque abierto que cubra el intervalo no hay cita.
+	ErrNoAvailability = errors.New("el profesional no habilitó agenda en ese horario")
+	// ErrAvailabilityInUse indica que el bloque todavía tiene citas vivas y no
+	// se puede cerrar sin reprogramarlas o cancelarlas primero.
+	ErrAvailabilityInUse = errors.New("el bloque tiene citas agendadas")
+	// ErrAvailabilityForbidden indica que el bloque pertenece a otro profesional.
+	ErrAvailabilityForbidden = errors.New("el bloque pertenece a otro profesional")
+	// ErrAvailabilityClosed indica que el bloque ya estaba cerrado.
+	ErrAvailabilityClosed = errors.New("el bloque de disponibilidad ya está cerrado")
 )
 
 // Status es el estado de una cita. Es la caché del último evento de su
@@ -142,6 +159,29 @@ type Professional struct {
 	FullName string
 }
 
+// Availability es una ventana concreta en la que el profesional atiende. Las
+// citas solo pueden ocupar intervalos cubiertos por un bloque abierto.
+type Availability struct {
+	ID               int64
+	ProfessionalID   int64
+	ProfessionalName string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	Notes            string
+	CreatedBy        int64
+	CreatedAt        time.Time
+	CancelledBy      int64
+	CancelledAt      time.Time
+}
+
+// AvailabilityInput reúne la ventana que el profesional habilita. Las marcas de
+// creación las pone el servidor; el profesional solo provee el intervalo.
+type AvailabilityInput struct {
+	StartsAt time.Time
+	EndsAt   time.Time
+	Notes    string
+}
+
 // Reason es un motivo de la lista cerrada, guardado en datos para que el dueño
 // del consultorio pueda contarlo y reportarlo.
 type Reason struct {
@@ -220,9 +260,13 @@ func (s *Service) Create(ctx context.Context, actorID int64, in CreateInput) (Ap
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// El chequeo de conflicto va dentro de la transacción: si se hiciera antes de
-	// abrirla, otra alta podría ocupar ese horario entre el SELECT y el INSERT.
-	// Con una sola conexión, abrir la transacción serializa ambos pasos.
+	// La disponibilidad y el conflicto se verifican dentro de la transacción: si
+	// se hicieran antes de abrirla, otra alta podría ocupar ese horario entre el
+	// SELECT y el INSERT. Con una sola conexión, abrir la transacción serializa
+	// ambos pasos.
+	if err := s.checkAvailability(ctx, tx, in.ProfessionalID, starts, ends); err != nil {
+		return Appointment{}, err
+	}
 	if err := s.checkConflict(ctx, tx, in.PatientID, in.ProfessionalID, starts, ends, 0); err != nil {
 		return Appointment{}, err
 	}
@@ -386,8 +430,12 @@ func (s *Service) Reschedule(ctx context.Context, actorID, id int64, in Reschedu
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// El chequeo de conflicto va dentro de la transacción, igual que en el alta:
-	// el horario nuevo no puede quedar ocupado entre la verificación y el UPDATE.
+	// La disponibilidad y el conflicto van dentro de la transacción, igual que
+	// en el alta: el horario nuevo no puede quedar fuera de la agenda habilitada
+	// ni ocupado entre la verificación y el UPDATE.
+	if err := s.checkAvailability(ctx, tx, current.ProfessionalID, starts, ends); err != nil {
+		return Appointment{}, err
+	}
 	if err := s.checkConflict(ctx, tx, current.PatientID, current.ProfessionalID, starts, ends, id); err != nil {
 		return Appointment{}, err
 	}
@@ -568,6 +616,223 @@ func (s *Service) Professionals(ctx context.Context) ([]Professional, error) {
 		out = append(out, professional)
 	}
 	return out, rows.Err()
+}
+
+const availabilityColumns = `v.id, v.professional_id, v.starts_at, v.ends_at, v.notes,
+	v.created_by, v.created_at, v.cancelled_by, v.cancelled_at, u.full_name`
+
+const availabilityFrom = ` FROM availability_blocks v
+	JOIN users u ON u.id = v.professional_id`
+
+// Availability devuelve los bloques abiertos que solapan la ventana pedida,
+// ordenados por inicio. professionalID igual a cero incluye a todos. Los
+// bloques cerrados no se devuelven: ya no habilitan citas y su historia queda
+// en la auditoría.
+func (s *Service) Availability(ctx context.Context, from, to time.Time, professionalID int64) ([]Availability, error) {
+	if from.IsZero() || to.IsZero() {
+		return nil, fmt.Errorf("%w: la ventana de disponibilidad necesita un desde y un hasta", ErrInvalidAvailability)
+	}
+	if !to.After(from) {
+		return nil, fmt.Errorf("%w: el hasta de la disponibilidad debe ser posterior al desde", ErrInvalidAvailability)
+	}
+
+	query := "SELECT " + availabilityColumns + availabilityFrom + `
+		WHERE v.cancelled_at = '' AND v.starts_at < ? AND v.ends_at > ?`
+	args := []any{instant(to), instant(from)}
+	if professionalID > 0 {
+		query += " AND v.professional_id = ?"
+		args = append(args, professionalID)
+	}
+	query += " ORDER BY v.starts_at, v.id"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("consultar la disponibilidad: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Availability
+	for rows.Next() {
+		block, err := scanAvailability(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, block)
+	}
+	return out, rows.Err()
+}
+
+// CreateAvailability habilita una ventana de agenda para el propio profesional.
+// Rechaza un intervalo vacío o invertido y un bloque que se cruce con otro
+// bloque abierto del mismo profesional. Dos bloques contiguos no se cruzan.
+func (s *Service) CreateAvailability(ctx context.Context, actorID int64, in AvailabilityInput) (Availability, error) {
+	starts, ends, _, err := normalizeInterval(in.StartsAt, in.EndsAt)
+	if err != nil {
+		return Availability{}, fmt.Errorf("%w: %v", ErrInvalidAvailability, err)
+	}
+	if err := s.requireActiveProfessional(ctx, actorID); err != nil {
+		return Availability{}, err
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Availability{}, fmt.Errorf("iniciar la transacción de la disponibilidad: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	err = tx.QueryRowContext(ctx,
+		`SELECT 1 FROM availability_blocks
+		 WHERE professional_id = ? AND cancelled_at = '' AND starts_at < ? AND ends_at > ? LIMIT 1`,
+		actorID, instant(ends), instant(starts)).Scan(&exists)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Availability{}, fmt.Errorf("verificar la disponibilidad del profesional: %w", err)
+	}
+	if err == nil {
+		return Availability{}, fmt.Errorf("%w: ese horario ya está habilitado", ErrAvailabilityConflict)
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO availability_blocks (professional_id, starts_at, ends_at, notes, created_by, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		actorID, instant(starts), instant(ends), strings.TrimSpace(in.Notes), actorID, stamp(now))
+	if err != nil {
+		return Availability{}, fmt.Errorf("habilitar la agenda: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Availability{}, fmt.Errorf("obtener el id del bloque: %w", err)
+	}
+
+	block := Availability{
+		ID: id, ProfessionalID: actorID, StartsAt: starts, EndsAt: ends,
+		Notes: strings.TrimSpace(in.Notes), CreatedBy: actorID, CreatedAt: now,
+	}
+	if err := s.auditAvailability(ctx, tx, actorID, "appointment.availability.create", id, "", availabilityState(block)); err != nil {
+		return Availability{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Availability{}, fmt.Errorf("confirmar la disponibilidad: %w", err)
+	}
+	return s.availabilityByID(ctx, id)
+}
+
+// CancelAvailability cierra un bloque abierto. No se borra: queda la marca de
+// quién lo cerró y cuándo. Un bloque con citas vivas no se cierra, porque esas
+// citas quedarían fuera de la agenda habilitada; primero se reprograman o se
+// cancelan. Solo el propio profesional puede cerrar su bloque.
+func (s *Service) CancelAvailability(ctx context.Context, actorID, id int64) (Availability, error) {
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Availability{}, fmt.Errorf("iniciar la transacción del cierre de disponibilidad: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	block, err := scanAvailability(tx.QueryRowContext(ctx,
+		"SELECT "+availabilityColumns+availabilityFrom+" WHERE v.id = ?", id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Availability{}, ErrAvailabilityNotFound
+		}
+		return Availability{}, err
+	}
+	if block.ProfessionalID != actorID {
+		return Availability{}, ErrAvailabilityForbidden
+	}
+	if !block.CancelledAt.IsZero() {
+		return Availability{}, ErrAvailabilityClosed
+	}
+
+	var live int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM appointments
+		 WHERE professional_id = ? AND status IN ('scheduled', 'arrived')
+		   AND starts_at < ? AND ends_at > ?`,
+		block.ProfessionalID, instant(block.EndsAt), instant(block.StartsAt)).Scan(&live); err != nil {
+		return Availability{}, fmt.Errorf("contar las citas del bloque: %w", err)
+	}
+	if live > 0 {
+		return Availability{}, fmt.Errorf("%w: hay %d cita(s) en ese horario", ErrAvailabilityInUse, live)
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`UPDATE availability_blocks SET cancelled_by = ?, cancelled_at = ?
+		 WHERE id = ? AND cancelled_at = ''`,
+		actorID, stamp(now), id)
+	if err != nil {
+		return Availability{}, fmt.Errorf("cerrar la disponibilidad: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return Availability{}, fmt.Errorf("verificar el cierre de la disponibilidad: %w", err)
+	}
+	if affected == 0 {
+		return Availability{}, ErrAvailabilityClosed
+	}
+
+	closed := block
+	closed.CancelledBy = actorID
+	closed.CancelledAt = now
+	if err := s.auditAvailability(ctx, tx, actorID, "appointment.availability.cancel", id,
+		availabilityState(block), availabilityState(closed)); err != nil {
+		return Availability{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Availability{}, fmt.Errorf("confirmar el cierre de la disponibilidad: %w", err)
+	}
+	return closed, nil
+}
+
+// checkAvailability exige que el intervalo de la cita quepa entero en un bloque
+// abierto del profesional. Se llama dentro de la transacción que escribe la
+// cita para que el bloque no se cierre entre la verificación y el INSERT.
+func (s *Service) checkAvailability(ctx context.Context, q queryer, professionalID int64, starts, ends time.Time) error {
+	if professionalID <= 0 {
+		return fmt.Errorf("%w: falta el profesional de la cita", ErrInvalidAppointment)
+	}
+	var exists int
+	err := q.QueryRowContext(ctx,
+		`SELECT 1 FROM availability_blocks
+		 WHERE professional_id = ? AND cancelled_at = ''
+		   AND starts_at <= ? AND ends_at >= ? LIMIT 1`,
+		professionalID, instant(starts), instant(ends)).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoAvailability
+		}
+		return fmt.Errorf("verificar la disponibilidad de la cita: %w", err)
+	}
+	return nil
+}
+
+// availabilityByID relee un bloque con el nombre del profesional resuelto.
+func (s *Service) availabilityByID(ctx context.Context, id int64) (Availability, error) {
+	block, err := scanAvailability(s.db.QueryRowContext(ctx,
+		"SELECT "+availabilityColumns+availabilityFrom+" WHERE v.id = ?", id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Availability{}, ErrAvailabilityNotFound
+		}
+		return Availability{}, err
+	}
+	return block, nil
+}
+
+// requireActiveProfessional verifica que la cuenta pueda habilitar agenda. Un
+// usuario deshabilitado ya no atiende: no puede abrir disponibilidad nueva.
+func (s *Service) requireActiveProfessional(ctx context.Context, id int64) error {
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL", id).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: el profesional indicado no existe o está deshabilitado", ErrInvalidAvailability)
+		}
+		return fmt.Errorf("comprobar el profesional de la disponibilidad: %w", err)
+	}
+	return nil
 }
 
 // Reasons devuelve los motivos activos de un tipo, en el orden de la lista
@@ -784,6 +1049,28 @@ func (s *Service) requireOwnRecord(ctx context.Context, patientID, recordID int6
 	return nil
 }
 
+// auditAvailability registra el alta o el cierre de un bloque. La entidad es
+// distinta de la cita: un bloque no tiene historia propia, pero su creación y
+// cierre quedan en la auditoría del consultorio.
+func (s *Service) auditAvailability(ctx context.Context, tx *sql.Tx, actorID int64, action string, id int64, beforeState, afterState string) error {
+	if s.auditor == nil {
+		return nil
+	}
+	entry := audit.Entry{
+		ActorID:    actorID,
+		Action:     action,
+		EntityType: "availability",
+		EntityID:   strconv.FormatInt(id, 10),
+		BeforeHash: audit.HashState(beforeState),
+		AfterHash:  audit.HashState(afterState),
+		Details:    afterState,
+	}
+	if err := s.auditor.RecordTx(ctx, tx, entry); err != nil {
+		return fmt.Errorf("registrar la auditoría de la disponibilidad: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) audit(ctx context.Context, tx *sql.Tx, actorID int64, action string, id int64, beforeHash, afterState string) error {
 	if s.auditor == nil {
 		return nil
@@ -827,6 +1114,29 @@ func scanAppointment(row interface{ Scan(dest ...any) error }) (Appointment, err
 	appt.CreatedAt = parseTime(createdAt)
 	appt.UpdatedAt = parseTime(updatedAt)
 	return appt, nil
+}
+
+func scanAvailability(row interface{ Scan(dest ...any) error }) (Availability, error) {
+	var (
+		block       Availability
+		starts      string
+		ends        string
+		createdAt   string
+		cancelledBy sql.NullInt64
+		cancelledAt string
+	)
+	if err := row.Scan(&block.ID, &block.ProfessionalID, &starts, &ends, &block.Notes,
+		&block.CreatedBy, &createdAt, &cancelledBy, &cancelledAt, &block.ProfessionalName); err != nil {
+		return Availability{}, fmt.Errorf("leer un bloque de disponibilidad: %w", err)
+	}
+	block.StartsAt = parseTime(starts)
+	block.EndsAt = parseTime(ends)
+	block.CreatedAt = parseTime(createdAt)
+	if cancelledBy.Valid {
+		block.CancelledBy = cancelledBy.Int64
+	}
+	block.CancelledAt = parseTime(cancelledAt)
+	return block, nil
 }
 
 func scanEvent(row interface{ Scan(dest ...any) error }) (Event, error) {
@@ -881,6 +1191,12 @@ func normalizeInterval(startsAt, endsAt time.Time) (time.Time, time.Time, int, e
 func appointmentState(a Appointment) string {
 	return fmt.Sprintf(`{"id":%d,"patient_id":%d,"professional_id":%d,"starts_at":%q,"ends_at":%q,"status":%q,"linked_record_id":%d}`,
 		a.ID, a.PatientID, a.ProfessionalID, instant(a.StartsAt), instant(a.EndsAt), a.Status, a.LinkedRecordID)
+}
+
+// availabilityState es la vista auditable de un bloque de disponibilidad.
+func availabilityState(v Availability) string {
+	return fmt.Sprintf(`{"id":%d,"professional_id":%d,"starts_at":%q,"ends_at":%q,"cancelled_by":%d,"cancelled_at":%q}`,
+		v.ID, v.ProfessionalID, instant(v.StartsAt), instant(v.EndsAt), v.CancelledBy, instantOrEmpty(v.CancelledAt))
 }
 
 // appointmentEventState agrega al estado de la cita el evento recién escrito, de

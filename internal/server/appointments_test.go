@@ -17,12 +17,25 @@ func appointmentFrom(t *testing.T, rec *httptest.ResponseRecorder) map[string]an
 	return appointment
 }
 
+// openAgenda habilita el 2026-10-20 completo para el profesional. Sin un bloque
+// abierto la agenda rechaza cualquier cita, así que es el paso previo en las
+// pruebas de HTTP.
+func openAgenda(t *testing.T, h *harness, session *http.Cookie) {
+	t.Helper()
+	rec := h.request(t, http.MethodPost, "/api/appointments/availability",
+		`{"starts_at":"2026-10-20T00:00:00Z","ends_at":"2026-10-21T00:00:00Z"}`, session)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("habilitar agenda: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
 // TestAppointmentAgendaRoundTripViaAPI recorre el camino completo por HTTP:
 // alta, agenda del día, detalle con historia, reprogramación, inasistencia y el
 // rechazo de cancelar una cita que ya no está agendada.
 func TestAppointmentAgendaRoundTripViaAPI(t *testing.T) {
 	h := newAPI(t)
 	admin, adminID := h.setupSuperadmin(t)
+	openAgenda(t, h, admin)
 
 	patient := h.request(t, http.MethodPost, "/api/patients", `{"full_name":"Ana María Ríos"}`, admin)
 	if patient.Code != http.StatusCreated {
@@ -130,6 +143,7 @@ func TestAppointmentAgendaRoundTripViaAPI(t *testing.T) {
 func TestAppointmentConflictsAndReasonsViaAPI(t *testing.T) {
 	h := newAPI(t)
 	admin, adminID := h.setupSuperadmin(t)
+	openAgenda(t, h, admin)
 
 	patient := h.request(t, http.MethodPost, "/api/patients", `{"full_name":"Carlos Pérez"}`, admin)
 	patientID := idFrom(t, patient, "patient")
@@ -189,6 +203,7 @@ func TestAppointmentConflictsAndReasonsViaAPI(t *testing.T) {
 func TestAppointmentArrivalAndEncounterLinkViaAPI(t *testing.T) {
 	h := newAPI(t)
 	admin, adminID := h.setupSuperadmin(t)
+	openAgenda(t, h, admin)
 
 	patient := h.request(t, http.MethodPost, "/api/patients", `{"full_name":"Lucía Gómez"}`, admin)
 	patientID := idFrom(t, patient, "patient")

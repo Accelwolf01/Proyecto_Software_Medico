@@ -43,6 +43,7 @@ var professionalPermissions = []string{
 	PermDocumentsIssue,
 	PermAppointmentsRead,
 	PermAppointmentsManage,
+	PermAppointmentsAvailability,
 	PermReportsRead,
 }
 

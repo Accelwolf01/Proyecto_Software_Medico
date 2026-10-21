@@ -73,6 +73,9 @@ const (
 	PermAppointmentsRead = "appointments.read"
 	// PermAppointmentsManage permite crear, mover y cancelar citas.
 	PermAppointmentsManage = "appointments.manage"
+	// PermAppointmentsAvailability permite habilitar y cerrar la disponibilidad
+	// propia del profesional. Sin un bloque abierto no se pueden agendar citas.
+	PermAppointmentsAvailability = "appointments.availability"
 
 	// PermReportsRead permite ver los reportes operativos.
 	PermReportsRead = "reports.read"
@@ -117,6 +120,7 @@ func ProductCapabilities() []Definition {
 
 		{Key: PermAppointmentsRead, Module: ModuleAppointments, Description: "Ver la agenda"},
 		{Key: PermAppointmentsManage, Module: ModuleAppointments, Description: "Crear, mover y cancelar citas"},
+		{Key: PermAppointmentsAvailability, Module: ModuleAppointments, Description: "Habilitar y cerrar la agenda del profesional"},
 
 		{Key: PermReportsRead, Module: ModuleReports, Description: "Ver los reportes operativos"},
 

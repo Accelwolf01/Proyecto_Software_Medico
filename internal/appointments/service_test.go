@@ -91,8 +91,22 @@ func seedRecord(t *testing.T, ctx context.Context, db *sql.DB, patientID, profes
 	return id
 }
 
+// openDay habilita la agenda del profesional para todo el día de prueba. Las
+// citas solo pueden caer dentro de un bloque abierto; si el bloque ya existe,
+// el error de cruce es el resultado esperado.
+func openDay(t *testing.T, ctx context.Context, svc *Service, professional int64) {
+	t.Helper()
+	_, err := svc.CreateAvailability(ctx, professional, AvailabilityInput{
+		StartsAt: agendaDay, EndsAt: agendaDay.Add(24 * time.Hour),
+	})
+	if err != nil && !errors.Is(err, ErrAvailabilityConflict) {
+		t.Fatalf("habilitar la agenda de prueba: %v", err)
+	}
+}
+
 func mustCreate(t *testing.T, ctx context.Context, svc *Service, actor, patient, professional int64, from, to time.Time) Appointment {
 	t.Helper()
+	openDay(t, ctx, svc, professional)
 	appt, err := svc.Create(ctx, actor, CreateInput{
 		PatientID: patient, ProfessionalID: professional, StartsAt: from, EndsAt: to,
 	})
@@ -190,6 +204,7 @@ func TestCreateAppointmentRejectsPatientDoubleBooking(t *testing.T) {
 	patient := seedPatient(t, ctx, db, "Paciente A")
 
 	mustCreate(t, ctx, svc, proA, patient, proA, at(10, 0), at(10, 30))
+	openDay(t, ctx, svc, proB)
 
 	_, err := svc.Create(ctx, proB, CreateInput{
 		PatientID: patient, ProfessionalID: proB, StartsAt: at(10, 15), EndsAt: at(10, 45),
@@ -615,6 +630,7 @@ func TestConcurrentCreatesCannotDoubleBook(t *testing.T) {
 	actor := seedUser(t, ctx, db, "ana")
 	patientA := seedPatient(t, ctx, db, "Paciente A")
 	patientB := seedPatient(t, ctx, db, "Paciente B")
+	openDay(t, ctx, svc, actor)
 
 	const attempts = 4
 	results := make(chan error, attempts)
@@ -704,5 +720,158 @@ func TestAppointmentEventsAreAppendOnly(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].ReasonText != "" {
 		t.Fatalf("el evento cambió: %+v", events)
+	}
+}
+
+// TestAvailabilityIsRequiredForBooking: sin bloque abierto no hay cita, y la
+// cita debe caber entera en la ventana habilitada.
+func TestAvailabilityIsRequiredForBooking(t *testing.T) {
+	ctx, db, svc := newService(t)
+	actor := seedUser(t, ctx, db, "ana")
+	patient := seedPatient(t, ctx, db, "Paciente A")
+
+	_, err := svc.Create(ctx, actor, CreateInput{
+		PatientID: patient, ProfessionalID: actor, StartsAt: at(10, 0), EndsAt: at(10, 30),
+	})
+	if !errors.Is(err, ErrNoAvailability) {
+		t.Fatalf("error = %v, se esperaba ErrNoAvailability sin agenda habilitada", err)
+	}
+
+	if _, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(10, 0), EndsAt: at(12, 0),
+	}); err != nil {
+		t.Fatalf("habilitar la agenda: %v", err)
+	}
+	mustCreate(t, ctx, svc, actor, patient, actor, at(10, 30), at(11, 0))
+
+	_, err = svc.Create(ctx, actor, CreateInput{
+		PatientID: patient, ProfessionalID: actor, StartsAt: at(11, 45), EndsAt: at(12, 15),
+	})
+	if !errors.Is(err, ErrNoAvailability) {
+		t.Fatalf("error = %v, se esperaba ErrNoAvailability fuera de la ventana", err)
+	}
+}
+
+// TestCreateAvailabilityRejectsOverlapAndListsOpenBlocks: dos bloques del mismo
+// profesional no se cruzan; los contiguos sí, y la lista solo muestra abiertos.
+func TestCreateAvailabilityRejectsOverlapAndListsOpenBlocks(t *testing.T) {
+	ctx, db, svc := newService(t)
+	actor := seedUser(t, ctx, db, "ana")
+
+	first, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(9, 0), EndsAt: at(11, 0),
+	})
+	if err != nil {
+		t.Fatalf("habilitar la mañana: %v", err)
+	}
+	if _, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(10, 30), EndsAt: at(12, 0),
+	}); !errors.Is(err, ErrAvailabilityConflict) {
+		t.Fatalf("error = %v, se esperaba ErrAvailabilityConflict", err)
+	}
+	if _, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(11, 0), EndsAt: at(13, 0),
+	}); err != nil {
+		t.Fatalf("habilitar la tarde contigua: %v", err)
+	}
+
+	blocks, err := svc.Availability(ctx, at(0, 0), at(23, 59), actor)
+	if err != nil {
+		t.Fatalf("listar disponibilidad: %v", err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("bloques = %d, se esperaban 2", len(blocks))
+	}
+	if blocks[0].ID != first.ID || blocks[0].ProfessionalName != "Profesional ana" {
+		t.Errorf("primer bloque = %+v", blocks[0])
+	}
+}
+
+// TestCancelAvailabilityRefusesLiveAppointments: un bloque con citas vivas no se
+// cierra. Al cancelar la cita, el bloque se cierra y deja de habilitar horarios.
+func TestCancelAvailabilityRefusesLiveAppointments(t *testing.T) {
+	ctx, db, svc := newService(t)
+	actor := seedUser(t, ctx, db, "ana")
+	patient := seedPatient(t, ctx, db, "Paciente A")
+	block, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(9, 0), EndsAt: at(12, 0),
+	})
+	if err != nil {
+		t.Fatalf("habilitar la agenda: %v", err)
+	}
+	appt := mustCreate(t, ctx, svc, actor, patient, actor, at(10, 0), at(10, 30))
+
+	if _, err := svc.CancelAvailability(ctx, actor, block.ID); !errors.Is(err, ErrAvailabilityInUse) {
+		t.Fatalf("error = %v, se esperaba ErrAvailabilityInUse", err)
+	}
+	if _, err := svc.Cancel(ctx, actor, appt.ID, "paciente_no_puede", ""); err != nil {
+		t.Fatalf("cancelar la cita: %v", err)
+	}
+	closed, err := svc.CancelAvailability(ctx, actor, block.ID)
+	if err != nil {
+		t.Fatalf("cerrar el bloque: %v", err)
+	}
+	if closed.CancelledAt.IsZero() || closed.CancelledBy != actor {
+		t.Errorf("el bloque no quedó cerrado con su actor: %+v", closed)
+	}
+	if _, err := svc.Create(ctx, actor, CreateInput{
+		PatientID: patient, ProfessionalID: actor, StartsAt: at(10, 0), EndsAt: at(10, 30),
+	}); !errors.Is(err, ErrNoAvailability) {
+		t.Fatalf("error = %v, se esperaba ErrNoAvailability tras cerrar el bloque", err)
+	}
+	if _, err := svc.CancelAvailability(ctx, actor, block.ID); !errors.Is(err, ErrAvailabilityClosed) {
+		t.Fatalf("error = %v, se esperaba ErrAvailabilityClosed", err)
+	}
+}
+
+// TestAvailabilityBelongsToItsProfessional: un profesional no cierra el bloque
+// de otro, y la ventana del bloque no se edita (se cierra y se abre otra).
+func TestAvailabilityBelongsToItsProfessional(t *testing.T) {
+	ctx, db, svc := newService(t)
+	ana := seedUser(t, ctx, db, "ana")
+	luis := seedUser(t, ctx, db, "luis")
+	block, err := svc.CreateAvailability(ctx, ana, AvailabilityInput{
+		StartsAt: at(9, 0), EndsAt: at(12, 0),
+	})
+	if err != nil {
+		t.Fatalf("habilitar la agenda: %v", err)
+	}
+
+	if _, err := svc.CancelAvailability(ctx, luis, block.ID); !errors.Is(err, ErrAvailabilityForbidden) {
+		t.Fatalf("error = %v, se esperaba ErrAvailabilityForbidden", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		"UPDATE availability_blocks SET ends_at = ? WHERE id = ?", instant(at(13, 0)), block.ID); err == nil {
+		t.Fatal("la base permitió editar la ventana del bloque")
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM availability_blocks WHERE id = ?", block.ID); err == nil {
+		t.Fatal("la base permitió borrar un bloque de disponibilidad")
+	}
+}
+
+// TestRescheduleMustStayInsideAvailability: mover una cita fuera de la agenda
+// habilitada se rechaza y la cita conserva su horario.
+func TestRescheduleMustStayInsideAvailability(t *testing.T) {
+	ctx, db, svc := newService(t)
+	actor := seedUser(t, ctx, db, "ana")
+	patient := seedPatient(t, ctx, db, "Paciente A")
+	if _, err := svc.CreateAvailability(ctx, actor, AvailabilityInput{
+		StartsAt: at(9, 0), EndsAt: at(11, 0),
+	}); err != nil {
+		t.Fatalf("habilitar la agenda: %v", err)
+	}
+	appt := mustCreate(t, ctx, svc, actor, patient, actor, at(9, 30), at(10, 0))
+
+	if _, err := svc.Reschedule(ctx, actor, appt.ID, RescheduleInput{
+		StartsAt: at(11, 30), EndsAt: at(12, 0), ReasonCode: "solicitud_del_paciente",
+	}); !errors.Is(err, ErrNoAvailability) {
+		t.Fatalf("error = %v, se esperaba ErrNoAvailability", err)
+	}
+	after, err := svc.Get(ctx, appt.ID)
+	if err != nil {
+		t.Fatalf("releer la cita: %v", err)
+	}
+	if !after.StartsAt.Equal(at(9, 30)) {
+		t.Errorf("la cita se movió pese al rechazo: %v", after.StartsAt)
 	}
 }
