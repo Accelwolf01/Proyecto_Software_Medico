@@ -1,0 +1,35 @@
+@echo off
+REM Arranca el servidor si todavia no esta escuchando y abre el asistente de
+REM configuracion en el navegador. Es el destino del acceso directo y del paso
+REM final del instalador.
+REM
+REM Uso: start_server.bat
+
+setlocal
+set APP_DIR=%~dp0
+set DATA_DIR=%LOCALAPPDATA%\Consultorios\data
+set PORT=8080
+set URL=https://localhost:%PORT%
+
+if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
+
+REM Si el puerto ya esta escuchando (servicio de Windows o instancia abierta),
+REM no se arranca un segundo proceso: solo se abre el navegador.
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+if errorlevel 1 (
+    start "" /min "%APP_DIR%consultorios.exe" -data "%DATA_DIR%" -addr 0.0.0.0:%PORT%
+
+    REM Esperar hasta 20 segundos a que el servidor levante el puerto.
+    powershell -NoProfile -Command "$fin = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $fin) { if (Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue) { exit 0 }; Start-Sleep -Milliseconds 500 }; exit 1"
+    if errorlevel 1 (
+        echo.
+        echo El servidor no respondio en el puerto %PORT%.
+        echo Revise la ventana minimizada de consultorios.exe o el visor de eventos.
+        echo.
+        pause
+        exit /b 1
+    )
+)
+
+start "" "%URL%"
+endlocal

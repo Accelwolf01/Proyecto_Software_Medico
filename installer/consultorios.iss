@@ -20,8 +20,8 @@ DefaultDirName={autopf}\{#MyAppName}
 DisableDirPage=yes
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-LicenseFile=LICENSE
-InfoBeforeFile=installer\info_before.txt
+LicenseFile=..\LICENSE
+InfoBeforeFile=info_before.txt
 OutputDir=..\dist
 OutputBaseFilename=consultorios_setup_{#MyAppVersion}
 ; SetupIconFile queda desactivado a propósito: no existe ningún .ico en el
@@ -31,35 +31,33 @@ OutputBaseFilename=consultorios_setup_{#MyAppVersion}
 Compression=lzma/ultra
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64
-ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64compatible
 PrivilegesRequired=admin
-RestartIfNeededByRun=restart
+RestartIfNeededByRun=yes
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; OnlyBelowVersion: 0,6.1
 Name: "startserver"; Description: "Iniciar el servidor automáticamente al encender Windows (como servicio)"; GroupDescription: "Opciones de servidor"; Flags: checkedonce
 Name: "firewall"; Description: "Configurar regla de Firewall de Windows para el puerto 8080 (red local)"; GroupDescription: "Opciones de servidor"; Flags: checkedonce
 
 [Files]
 Source: "..\consultorios.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "installer\service_install.bat"; DestDir: "{app}"; Flags: ignoreversion
-Source: "installer\service_uninstall.bat"; DestDir: "{app}"; Flags: ignoreversion
-Source: "installer\firewall_add.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "installer\firewall_remove.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "start_server.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "service_install.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "service_uninstall.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "firewall_add.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "firewall_remove.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Iniciar servidor de consultorios"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\start_server.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Iniciar el servidor y abrir el asistente"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: quicklaunchicon
+Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\start_server.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 ; Crear estructura de directorios de datos
@@ -71,15 +69,18 @@ Filename: "{app}\service_install.bat"; Parameters: "{app}"; StatusMsg: "Instalan
 ; Configurar firewall (si se seleccionó)
 Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\firewall_add.ps1"""; StatusMsg: "Configurando firewall de Windows..."; Flags: runhidden waituntilterminated; Tasks: firewall
 
-; Abrir navegador con asistente de primer arranque
-Filename: "{app}\{#MyAppExeName}"; Parameters: "-data ""{localappdata}\Consultorios\data"" -addr 0.0.0.0:8080"; Description: "Iniciar servidor y abrir asistente de configuración"; Flags: nowait postinstall skipifsilent
+; Arrancar el servidor y abrir el asistente en el navegador
+Filename: "{app}\start_server.bat"; Description: "Iniciar el servidor y abrir el asistente de configuración"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+; Cerrar cualquier servidor abierto por el acceso directo antes de borrar archivos
+Filename: "{cmd}"; Parameters: "/c taskkill /IM {#MyAppExeName} /F"; RunOnceId: "CerrarServidor"; Flags: runhidden waituntilterminated
+
 ; Detener y desinstalar servicio
-Filename: "{app}\service_uninstall.bat"; Parameters: "{app}"; StatusMsg: "Desinstalando servicio de Windows..."; Flags: runhidden waituntilterminated
+Filename: "{app}\service_uninstall.bat"; Parameters: "{app}"; RunOnceId: "ServicioServidor"; StatusMsg: "Desinstalando servicio de Windows..."; Flags: runhidden waituntilterminated
 
 ; Quitar regla de firewall
-Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\firewall_remove.ps1"""; StatusMsg: "Quitando regla de firewall..."; Flags: runhidden waituntilterminated
+Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\firewall_remove.ps1"""; RunOnceId: "ReglaFirewall"; StatusMsg: "Quitando regla de firewall..."; Flags: runhidden waituntilterminated
 
 [Code]
 // Verificar si ya existe una instalación previa
