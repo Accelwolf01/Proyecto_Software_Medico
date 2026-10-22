@@ -1,17 +1,23 @@
 package clinical
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/image/draw"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
@@ -36,6 +42,13 @@ const (
 	maxAttachmentBytes int64 = 25 << 20
 	// defaultMediaType se usa cuando el cliente no informa el tipo de contenido.
 	defaultMediaType = "application/octet-stream"
+
+	// maxImageDimension es el lado máximo permitido para imágenes (px).
+	// Fotos de celular modernas pueden ser 4000x3000+; 3000px basta para uso clínico
+	// y reduce drásticamente el tamaño (un 4000x3000 JPEG ~3MB → 3000x2250 ~1.2MB).
+	maxImageDimension = 3000
+	// jpegQuality es la calidad de compresión JPEG (1-100). 85 es buen equilibrio.
+	jpegQuality = 85
 )
 
 // Attachment es un archivo adjunto a una atención: resultados de laboratorio,
@@ -115,6 +128,9 @@ func (s *AttachmentService) Attach(ctx context.Context, actorID, recordID int64,
 	if int64(len(content)) > maxAttachmentBytes {
 		return Attachment{}, ErrAttachmentTooLarge
 	}
+
+	// Procesar imagen: redimensionar y comprimir si es JPEG/PNG y supera dimensiones.
+	content, mediaType = processImageIfNeeded(content, filename, mediaType)
 
 	sum := sha256.Sum256(content)
 	sha := hex.EncodeToString(sum[:])
@@ -410,4 +426,109 @@ func parseTime(value string) time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+// processImageIfNeeded detecta si el contenido es una imagen JPEG o PNG y,
+// si supera la dimensión máxima permitida, la redimensiona con interpolación
+// de alta calidad y la recomprime. Devuelve el contenido procesado y el
+// mediaType actualizado (siempre image/jpeg para JPEG, image/png para PNG).
+func processImageIfNeeded(content []byte, filename, mediaType string) ([]byte, string) {
+	// Detectar por magic bytes (más fiable que mediaType o extensión).
+	imgFormat := detectImageFormat(content)
+	if imgFormat == "" {
+		return content, mediaType // no es imagen conocida, no procesar
+	}
+
+	// Decodificar imagen.
+	img, err := decodeImage(bytes.NewReader(content), imgFormat)
+	if err != nil {
+		// Si falla la decodificación, guardar original.
+		return content, mediaType
+	}
+
+	// Verificar si necesita redimensionamiento.
+	bounds := img.Bounds()
+	width := bounds.Dx()
+	height := bounds.Dy()
+	maxDim := width
+	if height > maxDim {
+		maxDim = height
+	}
+	if maxDim <= maxImageDimension {
+		return content, mediaType // ya está dentro del límite
+	}
+
+	// Calcular nuevas dimensiones manteniendo aspecto.
+	var newWidth, newHeight int
+	if width >= height {
+		newWidth = maxImageDimension
+		newHeight = (height * maxImageDimension) / width
+	} else {
+		newHeight = maxImageDimension
+		newWidth = (width * maxImageDimension) / height
+	}
+
+	// Redimensionar con interpolación CatmullRom (alta calidad).
+	dst := image.NewRGBA(image.Rect(0, 0, newWidth, newHeight))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
+
+	// Re-codificar con compresión.
+	var buf bytes.Buffer
+	switch imgFormat {
+	case "jpeg":
+		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: jpegQuality})
+		mediaType = "image/jpeg"
+	case "png":
+		// png.Encode usa compresión por defecto (BestCompression).
+		encoder := png.Encoder{CompressionLevel: png.BestCompression}
+		err = encoder.Encode(&buf, dst)
+		mediaType = "image/png"
+	}
+	if err != nil {
+		return content, mediaType // si falla, original
+	}
+
+	processed := buf.Bytes()
+	// Si el procesado no ahorra espacio (raro), usar original.
+	if len(processed) >= len(content) {
+		return content, mediaType
+	}
+	return processed, mediaType
+}
+
+// detectImageFormat identifica el formato por magic bytes.
+func detectImageFormat(content []byte) string {
+	if len(content) < 8 {
+		return ""
+	}
+	// JPEG: FF D8 FF
+	if content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF {
+		return "jpeg"
+	}
+	// PNG: 89 50 4E 47 0D 0A 1A 0A
+	if len(content) >= 8 && content[0] == 0x89 && content[1] == 0x50 && content[2] == 0x4E && content[3] == 0x47 &&
+		content[4] == 0x0D && content[5] == 0x0A && content[6] == 0x1A && content[7] == 0x0A {
+		return "png"
+	}
+	// WebP: RIFF....WEBP
+	if len(content) >= 12 && content[0] == 'R' && content[1] == 'I' && content[2] == 'F' && content[3] == 'F' &&
+		content[8] == 'W' && content[9] == 'E' && content[10] == 'B' && content[11] == 'P' {
+		return "webp"
+	}
+	return ""
+}
+
+// decodeImage decodifica una imagen según su formato.
+func decodeImage(r io.Reader, format string) (image.Image, error) {
+	switch format {
+	case "jpeg":
+		return jpeg.Decode(r)
+	case "png":
+		return png.Decode(r)
+	case "webp":
+		// WebP no está en stdlib; para v1 lo omitimos (se guardará tal cual).
+		return nil, fmt.Errorf("webp no soportado en v1")
+	default:
+		return nil, fmt.Errorf("formato no soportado: %s", format)
+	}
 }

@@ -18,12 +18,12 @@ const ServiceType = "_consultorios._tcp"
 
 // Server anuncia la presencia del servidor en la red local.
 type Server struct {
-	mu       sync.Mutex
-	server   *mdns.Server
-	addr     string
-	port     int
+	mu         sync.Mutex
+	server     *mdns.Server
+	addr       string
+	port       int
 	machineKey string
-	version  string
+	version    string
 }
 
 // Addr devuelve la dirección IP que se anuncia.
@@ -84,13 +84,13 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 
 	service, err := mdns.NewMDNSService(
-		"Consultorio "+s.addr,     // Instance name
-		ServiceType,               // Service type
-		"",                        // Domain (empty = local)
-		"",                        // Hostname (empty = auto)
-		s.port,                    // Port
-		[]net.IP{ip},              // IP (slice)
-		txt,                       // TXT records
+		"Consultorio "+s.addr, // Instance name
+		ServiceType,           // Service type
+		"",                    // Domain (empty = local)
+		"",                    // Hostname (empty = auto)
+		s.port,                // Port
+		[]net.IP{ip},          // IP (slice)
+		txt,                   // TXT records
 	)
 	if err != nil {
 		return fmt.Errorf("crear servicio mDNS: %w", err)

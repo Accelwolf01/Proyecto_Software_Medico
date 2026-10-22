@@ -94,6 +94,8 @@ type Options struct {
 	Deliveries *documents.DeliveryService
 	// HistoryDeliveries entrega una copia de la historia clínica con su constancia.
 	HistoryDeliveries *historycopy.Service
+	// Backup administra la creación, listado y restauración de respaldos.
+	Backup *BackupService
 }
 
 // New construye el enrutador del servidor.
@@ -176,10 +178,10 @@ func (s *server) routes() {
 		return
 	}
 
-s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
-s.mux.HandleFunc("POST /api/setup", s.handleSetup)
-s.mux.HandleFunc("POST /api/setup/pairing", s.handleSetupPairing)
-s.mux.HandleFunc("POST /api/login", s.handleLogin)
+	s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+	s.mux.HandleFunc("POST /api/setup", s.handleSetup)
+	s.mux.HandleFunc("POST /api/setup/pairing", s.handleSetupPairing)
+	s.mux.HandleFunc("POST /api/login", s.handleLogin)
 
 	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
 	s.mux.HandleFunc("GET /api/me", s.authGuard(accessSession, "", s.handleMe))
@@ -220,6 +222,7 @@ s.mux.HandleFunc("POST /api/login", s.handleLogin)
 	s.registerClinical()
 	s.registerDocuments()
 	s.registerAppointments()
+	s.registerBackup()
 }
 
 // registerDocuments registra el catálogo de tipos, las plantillas versionadas y
@@ -360,6 +363,34 @@ func (s *server) registerAppointments() {
 	mux.HandleFunc("POST /api/appointments/{id}/link-encounter", s.authGuard(accessPermission, permAppointmentsManage, s.handleLinkAppointmentEncounter))
 }
 
+// registerBackup registra las rutas de respaldo y restauración.
+// Leer la lista exige backup.run; crear y restaurar también.
+func (s *server) registerBackup() {
+	if s.opts.Backup == nil {
+		return
+	}
+	mux := s.mux
+	mux.HandleFunc("POST /api/backup", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleCreateBackup))
+	mux.HandleFunc("GET /api/backups", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleListBackups))
+	mux.HandleFunc("POST /api/restore", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleRestore))
+
+	// Copia externa automática (T8.7).
+	mux.HandleFunc("GET /api/backup/external-config", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleGetExternalCopyConfig))
+	mux.HandleFunc("PUT /api/backup/external-config", s.authGuard(accessPermission, permissions.PermDataExport, s.handleSetExternalCopyConfig))
+	mux.HandleFunc("GET /api/backup/external-status", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleGetExternalCopyStatus))
+
+	// Estimación de crecimiento y avisos de almacenamiento (T8.8).
+	mux.HandleFunc("GET /api/backup/storage-estimate", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleGetStorageEstimate))
+
+	// Prueba periódica de restauración (T8.6).
+	// Ver el estado: cualquier usuario con backup.run (para que el dueño lo vea en su dashboard).
+	mux.HandleFunc("GET /api/backup/restore-test", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleGetRestoreTest))
+	// Registrar prueba: solo admin (permiso de gestión de datos).
+	mux.HandleFunc("POST /api/backup/restore-test", s.authGuard(accessPermission, permissions.PermDataExport, s.handleRecordRestoreTest))
+	// Verificar integridad de un respaldo específico.
+	mux.HandleFunc("GET /api/backups/{id}/verify", s.authGuard(accessPermission, permissions.PermBackupRun, s.handleVerifyBackupOnly))
+}
+
 // authGuard es el único punto de control de autorización. Resuelve la sesión,
 // carga el usuario y, cuando la ruta exige un permiso, lo comprueba. Si algo
 // falta, la petición se rechaza antes de llegar al manejador.
@@ -447,14 +478,14 @@ func (s *server) setSetupComplete() {
 }
 
 // setupExempt indica las rutas que sí se atienden antes del arranque inicial:
-	// la salud, lo estático y las propias del arranque.
-	func setupExempt(path string) bool {
-		switch path {
-		case "/api/setup", "/api/setup/status", "/api/setup/pairing":
-			return true
-		}
-		return !strings.HasPrefix(path, "/api/")
+// la salud, lo estático y las propias del arranque.
+func setupExempt(path string) bool {
+	switch path {
+	case "/api/setup", "/api/setup/status", "/api/setup/pairing":
+		return true
 	}
+	return !strings.HasPrefix(path, "/api/")
+}
 
 // healthResponse es el cuerpo del endpoint de salud.
 type healthResponse struct {

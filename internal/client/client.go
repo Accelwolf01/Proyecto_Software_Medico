@@ -78,7 +78,7 @@ func runWebViewWindows(ctx context.Context, url string) error {
 	//   CGO_ENABLED=1 go build -tags webview ...
 	//
 	// Requiere: MinGW-w64, WebView2 Runtime instalado en el sistema.
-	
+
 	// Intentar cargar dinámicamente webview_go si está disponible
 	// Por ahora, usar fallback a navegador por defecto con mensaje informativo
 	fmt.Printf("WebView2 nativo requiere CGO+MinGW. Abriendo en navegador por defecto: %s\n", url)

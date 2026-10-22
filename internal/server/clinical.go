@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -43,6 +44,12 @@ func (s *server) registerClinical() {
 	mux.HandleFunc("PUT /api/clinical/records/{id}", s.authGuard(accessPermission, permClinicalWrite, s.handleUpdateDraft))
 	mux.HandleFunc("POST /api/clinical/records/{id}/sign", s.authGuard(accessPermission, permClinicalSign, s.handleSignRecord))
 	mux.HandleFunc("POST /api/clinical/records/{id}/corrections", s.authGuard(accessPermission, permClinicalCorrect, s.handleCreateCorrection))
+
+	// Archivo central (T8.9): archivar historia inactiva, recuperar al volver.
+	mux.HandleFunc("GET /api/patients/{id}/clinical/active", s.authGuard(accessPermission, permClinicalRead, s.handleActiveTimeline))
+	mux.HandleFunc("GET /api/patients/{id}/clinical/archived", s.authGuard(accessPermission, permClinicalRead, s.handleArchivedTimeline))
+	mux.HandleFunc("POST /api/patients/{id}/clinical/archive", s.authGuard(accessPermission, permClinicalWrite, s.handleArchivePatientHistory))
+	mux.HandleFunc("POST /api/patients/{id}/clinical/restore-archive", s.authGuard(accessPermission, permClinicalWrite, s.handleRestoreArchivedHistory))
 
 	// Adjuntos de la atención: parte de la historia clínica. Listar y descargar
 	// exigen lectura clínica; subir, escritura clínica.
@@ -287,7 +294,112 @@ func clinicalJSON(record clinical.Record) map[string]any {
 		"signed":             record.Signed(),
 		"chain_seq":          record.ChainSeq,
 		"entry_hash":         record.EntryHash,
+		"archived":           record.Archived(),
+		"archived_at":        formatTime(record.ArchivedAt),
+		"archived_by":        record.ArchivedBy,
+		"archive_reason":     record.ArchiveReason,
 	}
+}
+
+// handleActiveTimeline devuelve la ventana de gestión (solo registros NO archivados).
+func (s *server) handleActiveTimeline(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Clinical == nil {
+		writeError(w, http.StatusServiceUnavailable, "la historia clínica no está disponible")
+		return
+	}
+	patientID, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	records, err := s.opts.Clinical.ActiveTimelineForPatient(r.Context(), patientID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	s.auditEvent(r, currentRequest(r).user.ID, "patient.read", "patient", strconv.FormatInt(patientID, 10), "")
+	payload := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		payload = append(payload, clinicalJSON(record))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"patient_id": patientID, "records": payload, "count": len(payload)})
+}
+
+// handleArchivedTimeline devuelve el archivo central (solo registros archivados).
+func (s *server) handleArchivedTimeline(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Clinical == nil {
+		writeError(w, http.StatusServiceUnavailable, "la historia clínica no está disponible")
+		return
+	}
+	patientID, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	records, err := s.opts.Clinical.ArchivedTimelineForPatient(r.Context(), patientID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	payload := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		payload = append(payload, clinicalJSON(record))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"patient_id": patientID, "records": payload, "count": len(payload)})
+}
+
+// archiveRequest es el cuerpo para archivar una historia.
+type archiveRequest struct {
+	Reason       string `json:"reason"`
+	InactiveDays int    `json:"inactive_days,omitempty"` // default 1095 (3 años)
+}
+
+// handleArchivePatientHistory archiva la historia inactiva de un paciente.
+func (s *server) handleArchivePatientHistory(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Clinical == nil {
+		writeError(w, http.StatusServiceUnavailable, "la historia clínica no está disponible")
+		return
+	}
+	patientID, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	var in archiveRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	archived, err := s.opts.Clinical.ArchivePatientHistory(r.Context(), currentRequest(r).user.ID, clinical.ArchiveInput{
+		PatientID:    patientID,
+		Reason:       in.Reason,
+		InactiveDays: in.InactiveDays,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"archived_count": archived,
+		"message":        fmt.Sprintf("%d registro(s) archivado(s). El paciente ya no aparece en la ventana de gestión.", archived),
+	})
+}
+
+// handleRestoreArchivedHistory recupera la historia archivada cuando el paciente vuelve.
+func (s *server) handleRestoreArchivedHistory(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Clinical == nil {
+		writeError(w, http.StatusServiceUnavailable, "la historia clínica no está disponible")
+		return
+	}
+	patientID, ok := pathInt(w, r, "id")
+	if !ok {
+		return
+	}
+	record, err := s.opts.Clinical.RestoreArchivedHistory(r.Context(), currentRequest(r).user.ID, patientID, 0)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"record":  clinicalJSON(record),
+		"message": "Historia archivada recuperada. Se creó una nueva atención de 'recuperación de archivo'.",
+	})
 }
 
 // permClinical* son accesos cortos al catálogo de permisos.
