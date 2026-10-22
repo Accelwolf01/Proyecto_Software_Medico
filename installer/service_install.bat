@@ -12,6 +12,8 @@ set EXE_PATH=%INSTALL_DIR%\consultorios.exe
 set DATA_DIR=%LOCALAPPDATA%\Consultorios\data
 set SERVICE_NAME=ConsultoriosServer
 set DISPLAY_NAME=Sistema de Consultorios - Servidor
+set PORT=8080
+if exist "%INSTALL_DIR%\server_port.txt" set /p PORT=<"%INSTALL_DIR%\server_port.txt"
 
 echo Instalando servicio "%DISPLAY_NAME%"...
 echo Ejecutable: %EXE_PATH%
@@ -30,7 +32,7 @@ mkdir "%DATA_DIR%\documents" 2>nul
 mkdir "%LOCALAPPDATA%\Consultorios\backups" 2>nul
 
 REM Instalar servicio usando sc.exe (requiere admin)
-sc.exe create "%SERVICE_NAME%" binPath= "\"%EXE_PATH%\" -data \"%DATA_DIR%\" -addr 0.0.0.0:8080" start= auto DisplayName= "%DISPLAY_NAME%"
+sc.exe create "%SERVICE_NAME%" binPath= "\"%EXE_PATH%\" -data \"%DATA_DIR%\" -addr 0.0.0.0:%PORT%" start= auto DisplayName= "%DISPLAY_NAME%"
 
 if %errorlevel% neq 0 (
     echo ERROR: No se pudo crear el servicio. Ejecute como administrador.
@@ -38,7 +40,7 @@ if %errorlevel% neq 0 (
 )
 
 REM Configurar descripción del servicio
-sc.exe description "%SERVICE_NAME%" "Servidor del Sistema de Consultorios Médicos. Expone la API en puerto 8080 para clientes en red local."
+sc.exe description "%SERVICE_NAME%" "Servidor del Sistema de Consultorios. Expone la API en el puerto %PORT% para clientes en red local."
 
 REM Configurar recuperación ante fallos (reiniciar tras 1 min, luego 5 min, luego 10 min)
 sc.exe failure "%SERVICE_NAME%" reset= 86400 actions= restart/60000/restart/300000/restart/600000

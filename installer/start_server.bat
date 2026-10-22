@@ -3,12 +3,16 @@ REM Arranca el servidor si todavia no esta escuchando y abre el asistente de
 REM configuracion en el navegador. Es el destino del acceso directo y del paso
 REM final del instalador.
 REM
+REM El puerto lo elige el instalador y queda en server_port.txt: no se fija aca
+REM porque el 8080 suele estar ocupado por otros servicios.
+REM
 REM Uso: start_server.bat
 
 setlocal
 set APP_DIR=%~dp0
 set DATA_DIR=%LOCALAPPDATA%\Consultorios\data
 set PORT=8080
+if exist "%APP_DIR%server_port.txt" set /p PORT=<"%APP_DIR%server_port.txt"
 set URL=https://localhost:%PORT%
 
 if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"

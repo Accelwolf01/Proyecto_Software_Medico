@@ -6,14 +6,19 @@
 
 param()
 
-$RuleName = "Sistema de Consultorios - Puerto 8080 (TCP)"
+# Se borran todas las reglas del producto, sin depender del puerto: pudo haberse
+# instalado con uno y desinstalarse despues de cambiarlo.
+$Patron = "Sistema de Consultorios - Puerto *"
 
-Write-Host "Eliminando regla de firewall: $RuleName" -ForegroundColor Cyan
+Write-Host "Eliminando reglas de firewall: $Patron" -ForegroundColor Cyan
 
-$ExistingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
+$Reglas = Get-NetFirewallRule -DisplayName $Patron -ErrorAction SilentlyContinue
 
-if ($ExistingRule) {
-    Remove-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
+if ($Reglas) {
+    $Reglas | ForEach-Object {
+        Write-Host "  Quitando: $($_.DisplayName)" -ForegroundColor Gray
+        Remove-NetFirewallRule -DisplayName $_.DisplayName -ErrorAction SilentlyContinue
+    }
     if ($?) {
         Write-Host "Regla de firewall eliminada correctamente." -ForegroundColor Green
         exit 0

@@ -49,6 +49,7 @@ Source: "..\consultorios.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "start_server.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "choose_port.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "service_install.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "service_uninstall.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "firewall_add.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -63,6 +64,9 @@ Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\start_server.bat"; Workin
 ; Crear estructura de directorios de datos
 Filename: "{cmd}"; Parameters: "/c mkdir ""{localappdata}\Consultorios\data"" ""{localappdata}\Consultorios\data\attachments"" ""{localappdata}\Consultorios\data\documents"" ""{localappdata}\Consultorios\backups"""; StatusMsg: "Creando directorios de datos..."; Flags: runhidden waituntilterminated
 
+; Elegir un puerto libre antes de tocar el firewall o el servicio
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\choose_port.ps1"""; StatusMsg: "Eligiendo el puerto del servidor..."; Flags: runhidden waituntilterminated
+
 ; Configurar servicio de Windows (si se seleccionó)
 Filename: "{app}\service_install.bat"; Parameters: "{app}"; StatusMsg: "Instalando servicio de Windows..."; Flags: runhidden waituntilterminated; Tasks: startserver
 
@@ -71,6 +75,9 @@ Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\f
 
 ; Arrancar el servidor y abrir el asistente en el navegador
 Filename: "{app}\start_server.bat"; Description: "Iniciar el servidor y abrir el asistente de configuración"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: files; Name: "{app}\server_port.txt"
 
 [UninstallRun]
 ; Cerrar cualquier servidor abierto por el acceso directo antes de borrar archivos

@@ -1,19 +1,27 @@
 <# 
 .SYNOPSIS
-    Configura la regla de Firewall de Windows para permitir conexiones entrantes al puerto 8080 (TCP).
+    Configura la regla de Firewall de Windows para permitir conexiones entrantes
+    al puerto del servidor de consultorios.
     Diseñado para ejecutarse durante la instalación del Sistema de Consultorios.
 #>
 
 param()
 
-$RuleName = "Sistema de Consultorios - Puerto 8080 (TCP)"
+# El puerto lo definio el instalador en server_port.txt, junto a este script.
+$PortFile = Join-Path $PSScriptRoot 'server_port.txt'
 $Port = 8080
+if (Test-Path $PortFile) {
+    $leido = (Get-Content $PortFile -Raw).Trim()
+    if ($leido -match '^\d+$') { $Port = [int]$leido }
+}
+
+$RuleName = "Sistema de Consultorios - Puerto $Port (TCP)"
 $Protocol = "TCP"
 $Profile = "Domain,Private,Public"
 $Action = "Allow"
 $Direction = "Inbound"
-$Program = "C:\Program Files\Sistema de Consultorios\consultorios.exe"
-$Description = "Permite conexiones de clientes en red local al servidor de consultorios (puerto 8080)."
+$Program = Join-Path $PSScriptRoot 'consultorios.exe'
+$Description = "Permite conexiones de clientes en red local al servidor de consultorios (puerto $Port)."
 
 Write-Host "Configurando regla de firewall: $RuleName" -ForegroundColor Cyan
 

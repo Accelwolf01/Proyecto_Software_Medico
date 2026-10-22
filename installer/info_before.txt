@@ -8,7 +8,7 @@ Este instalador configurará el Sistema de Consultorios en su computadora.
 • Instala el programa "consultorios.exe" en la carpeta elegida
 • Crea la estructura de directorios para datos (pacientes, historia clínica, respaldos)
 • Opcionalmente: instala el servicio de Windows para inicio automático
-• Opcionalmente: configura la regla de Firewall para el puerto 8080
+• Opcionalmente: configura la regla de Firewall para el puerto que elija el instalador
 • Al finalizar, abre el asistente de primer arranque en el navegador
 
 Requisitos previos
@@ -26,6 +26,7 @@ IMPORTANTE - ANTES DE INSTALAR
    Debe estar encendida y conectada a la red para que los clientes funcionen.
 
 3. Para modo CLIENTE: necesitará la dirección del servidor (ej: https://192.168.1.50:8080)
+   El instalador del servidor muestra el puerto elegido al finalizar.
    y la clave de emparejamiento que le dará el administrador del servidor.
 
 4. Los respaldos NO están cifrados. Contienen historias clínicas legibles.

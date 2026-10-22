@@ -464,10 +464,10 @@ Cortada en dos tandas por naturaleza distinta del trabajo. **Tanda 1 — núcleo
 - [x] `T8.13` **Nuevo ADR que suceda al `0016` (llave del consultorio) y que amplíe el `0021` al respaldo**, más la corrección del `README.md`, que todavía afirma que el respaldo va cifrado. En este repositorio el registro ADR **no reescribe** una decisión: la sucede con un ADR nuevo y el anterior queda marcado como superado. Dejar escrito sin eufemismos qué protege la custodia física y qué no
 
 ### Fase 9 — Instalador y despliegue
-- [x] `T9.1` Elegir y automatizar el instalador de Windows (ver DA-2). Elegido Inno Setup; el script está en `installer/consultorios.iss`, todavía sin compilar ni probar en un equipo limpio
-- [x] `T9.2` Arranque automático del servidor al encender el equipo (ver DA-3). Servicio de Windows instalado por `sc.exe`, con reinicio ante fallo
+- [x] `T9.1` Elegir y automatizar el instalador de Windows (ver DA-2). Elegido Inno Setup; `installer/consultorios.iss` compila con ISCC 6.7.3 y genera `dist/consultorios_setup_1.0.0.exe`
+- [ ] `T9.2` Arranque automático del servidor al encender el equipo (ver DA-3). **Desmarcado el 2026-10-21**: `sc.exe` crea el servicio, pero el binario es una aplicación de consola que nunca llama a `StartServiceCtrlDispatcher`, así que el SCM devuelve el error 1053 y lo mata. Falta integrar `golang.org/x/sys/windows/svc` (o cambiar a una tarea programada al inicio)
 - [x] `T9.3` Asistente de primer arranque de tres pasos que crea los roles estándar según el perfil del consultorio (odontológico, médico o mixto)
-- [x] `T9.4` Guía para la regla de firewall del servidor. Los scripts de PowerShell abren y cierran el puerto 8080 durante la instalación y la desinstalación
+- [x] `T9.4` Guía para la regla de firewall del servidor. Los scripts de PowerShell abren y cierran el puerto que elige el instalador durante la instalación y la desinstalación
 - [ ] `T9.5` Tubería de compilación para Linux produciendo el mismo binario
 - [ ] `T9.6` Ayuda dentro de la aplicación que cubra el camino de recuperación de punta a punta
 - [ ] `T9.7` Actualización del sistema: detección de una versión nueva, migración automática de la base con respaldo previo obligatorio y vuelta atrás si la migración falla
