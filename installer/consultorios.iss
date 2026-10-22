@@ -24,7 +24,10 @@ LicenseFile=LICENSE
 InfoBeforeFile=installer\info_before.txt
 OutputDir=..\dist
 OutputBaseFilename=consultorios_setup_{#MyAppVersion}
-SetupIconFile=installer\icon.ico
+; SetupIconFile queda desactivado a propósito: no existe ningún .ico en el
+; repositorio y el script apuntaba a installer\icon.ico, así que ISCC fallaba
+; antes de empezar. Se activa cuando exista el icono definitivo (T9.9).
+; SetupIconFile=installer\icon.ico
 Compression=lzma/ultra
 SolidCompression=yes
 WizardStyle=modern
