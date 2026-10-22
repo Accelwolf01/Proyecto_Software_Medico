@@ -3,6 +3,7 @@ package catalog_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -77,5 +78,56 @@ func TestUnknownSpecialtyIsRejected(t *testing.T) {
 
 	if _, err := svc.SetEnabled(ctx, 0, "inexistente", true); err == nil {
 		t.Error("se aceptó una especialidad que no existe")
+	}
+}
+
+// TestCreateSpecialtyStartsWithGeneralTemplate: una especialidad propia entra
+// activa y con la plantilla general copiada. Sin secciones no podría documentar
+// una atención el mismo día que se crea.
+func TestCreateSpecialtyStartsWithGeneralTemplate(t *testing.T) {
+	ctx, db, svc := newService(t)
+
+	created, err := svc.Create(ctx, 0, "ginecologia", "Ginecología y obstetricia")
+	if err != nil {
+		t.Fatalf("crear especialidad: %v", err)
+	}
+	if !created.Enabled {
+		t.Error("la especialidad nueva debería entrar activa")
+	}
+
+	list, err := svc.List(ctx)
+	if err != nil {
+		t.Fatalf("listar especialidades: %v", err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("se esperaban 3 especialidades, se obtuvieron %d", len(list))
+	}
+
+	var campos int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM encounter_template_fields f
+		JOIN encounter_templates t ON t.id = f.template_id
+		WHERE t.specialty_code = 'ginecologia'`).Scan(&campos); err != nil {
+		t.Fatalf("contar secciones: %v", err)
+	}
+	if campos != 4 {
+		t.Errorf("la plantilla nueva tiene %d secciones, se esperaban las 4 generales", campos)
+	}
+}
+
+func TestCreateSpecialtyRejectsDuplicateAndBadCode(t *testing.T) {
+	ctx, _, svc := newService(t)
+
+	if _, err := svc.Create(ctx, 0, "medicine", "Medicina otra vez"); !errors.Is(err, catalog.ErrSpecialtyExists) {
+		t.Errorf("código repetido: err = %v, se esperaba ErrSpecialtyExists", err)
+	}
+
+	for _, code := range []string{"", "Gine cología", "9lives", "con-espacios"} {
+		if _, err := svc.Create(ctx, 0, code, "Nombre"); !errors.Is(err, catalog.ErrInvalidSpecialty) {
+			t.Errorf("código %q: err = %v, se esperaba ErrInvalidSpecialty", code, err)
+		}
+	}
+
+	if _, err := svc.Create(ctx, 0, "valido", "  "); !errors.Is(err, catalog.ErrInvalidSpecialty) {
+		t.Errorf("nombre vacío: err = %v, se esperaba ErrInvalidSpecialty", err)
 	}
 }

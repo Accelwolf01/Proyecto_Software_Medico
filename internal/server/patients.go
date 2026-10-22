@@ -787,6 +787,32 @@ func (s *server) handleEnableSpecialty(w http.ResponseWriter, r *http.Request) {
 	s.setSpecialtyEnabled(w, r, true)
 }
 
+// specialtyRequest es el cuerpo del alta de una especialidad propia.
+type specialtyRequest struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+// handleCreateSpecialty agrega una especialidad del consultorio. Entra activa y
+// con la plantilla general copiada, para que se pueda usar sin configurar nada
+// más: el caso base es medicina general y lo demás se suma.
+func (s *server) handleCreateSpecialty(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Catalog == nil {
+		writeError(w, http.StatusServiceUnavailable, "la parametrización no está disponible")
+		return
+	}
+	var in specialtyRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	sp, err := s.opts.Catalog.Create(r.Context(), currentRequest(r).user.ID, in.Code, in.Label)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"specialty": specialtyJSON([]catalog.Specialty{sp})[0]})
+}
+
 func (s *server) handleDisableSpecialty(w http.ResponseWriter, r *http.Request) {
 	s.setSpecialtyEnabled(w, r, false)
 }

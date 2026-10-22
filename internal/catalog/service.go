@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +21,12 @@ import (
 
 // ErrSpecialtyNotFound indica que no existe una especialidad con ese código.
 var ErrSpecialtyNotFound = errors.New("la especialidad no existe")
+
+// ErrSpecialtyExists indica que ya hay una especialidad con ese código.
+var ErrSpecialtyExists = errors.New("ya existe una especialidad con ese código")
+
+// ErrInvalidSpecialty indica que el código o el nombre no sirven.
+var ErrInvalidSpecialty = errors.New("la especialidad no es válida")
 
 // Specialty es una especialidad del consultorio, activable por instalación.
 type Specialty struct {
@@ -91,6 +98,75 @@ func (s *Service) SetEnabled(ctx context.Context, actorID int64, code string, en
 		return Specialty{}, fmt.Errorf("confirmar el estado de la especialidad: %w", err)
 	}
 	return after, nil
+}
+
+// Create agrega una especialidad propia del consultorio y la deja usable: entra
+// habilitada y con una copia de la plantilla general de atención.
+//
+// Una especialidad sin plantilla no puede documentar una atención, así que la
+// especialidad y sus secciones entran en la misma transacción: o queda usable o
+// no queda nada.
+func (s *Service) Create(ctx context.Context, actorID int64, code, label string) (Specialty, error) {
+	code = normalizeSpecialtyCode(code)
+	label = strings.TrimSpace(label)
+
+	switch {
+	case code == "":
+		return Specialty{}, fmt.Errorf("%w: falta el código", ErrInvalidSpecialty)
+	case !specialtyCodePattern.MatchString(code):
+		return Specialty{}, fmt.Errorf("%w: el código admite minúsculas, números y guion bajo, y empieza con una letra", ErrInvalidSpecialty)
+	case label == "":
+		return Specialty{}, fmt.Errorf("%w: falta el nombre", ErrInvalidSpecialty)
+	case len([]rune(label)) > 60:
+		return Specialty{}, fmt.Errorf("%w: el nombre supera los 60 caracteres", ErrInvalidSpecialty)
+	}
+
+	if _, err := s.byCode(ctx, code); err == nil {
+		return Specialty{}, fmt.Errorf("%w: %s", ErrSpecialtyExists, code)
+	} else if !errors.Is(err, ErrSpecialtyNotFound) {
+		return Specialty{}, err
+	}
+
+	now := s.now()
+	stamp := now.Format(time.RFC3339Nano)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Specialty{}, fmt.Errorf("iniciar la transacción de la especialidad: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO specialties (code, label, enabled, updated_at) VALUES (?, ?, 1, ?)",
+		code, label, stamp); err != nil {
+		return Specialty{}, fmt.Errorf("crear la especialidad: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO encounter_templates (specialty_code, name, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)",
+		code, label, stamp, stamp); err != nil {
+		return Specialty{}, fmt.Errorf("crear la plantilla de la especialidad: %w", err)
+	}
+
+	// La base es la plantilla general (medicina). Copiarla deja la atención
+	// funcionando desde el primer día; después el consultorio ajusta secciones.
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO encounter_template_fields (template_id, key, label, field_type, options, position, required)
+		 SELECT (SELECT id FROM encounter_templates WHERE specialty_code = ?), key, label, field_type, options, position, required
+		 FROM encounter_template_fields
+		 WHERE template_id = (SELECT id FROM encounter_templates WHERE specialty_code = 'medicine')
+		 ORDER BY position`, code); err != nil {
+		return Specialty{}, fmt.Errorf("copiar la plantilla general: %w", err)
+	}
+
+	created := Specialty{Code: code, Label: label, Enabled: true, UpdatedAt: now}
+	if err := s.audit(ctx, tx, actorID, "specialty.create", Specialty{}, created); err != nil {
+		return Specialty{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Specialty{}, fmt.Errorf("confirmar la especialidad: %w", err)
+	}
+	return created, nil
 }
 
 func (s *Service) byCode(ctx context.Context, code string) (Specialty, error) {
@@ -170,4 +246,12 @@ func boolToInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// specialtyCodePattern: el código viaja en rutas y en la plantilla, así que se
+// limita a minúsculas, números y guion bajo, empezando con una letra.
+var specialtyCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,39}$`)
+
+func normalizeSpecialtyCode(code string) string {
+	return strings.ToLower(strings.TrimSpace(code))
 }

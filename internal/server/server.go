@@ -330,6 +330,7 @@ func (s *server) registerCatalog() {
 	if s.opts.Catalog != nil {
 		mux := s.mux
 		mux.HandleFunc("GET /api/catalog/specialties", s.authGuard(accessPermission, permCatalogRead, s.handleListSpecialties))
+		mux.HandleFunc("POST /api/catalog/specialties", s.authGuard(accessPermission, permCatalogManage, s.handleCreateSpecialty))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/enable", s.authGuard(accessPermission, permCatalogManage, s.handleEnableSpecialty))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/disable", s.authGuard(accessPermission, permCatalogManage, s.handleDisableSpecialty))
 	}
@@ -619,6 +620,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, catalog.ErrSpecialtyNotFound):
 		writeError(w, http.StatusNotFound, "la especialidad no existe")
+	case errors.Is(err, catalog.ErrSpecialtyExists):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, catalog.ErrInvalidSpecialty):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, clinical.ErrRecordNotFound):
 		writeError(w, http.StatusNotFound, "el registro clínico no existe")
 	case errors.Is(err, clinical.ErrInvalidRecord):

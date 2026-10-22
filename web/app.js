@@ -3168,20 +3168,73 @@
     var contenedor = $("lista-especialidades");
     if (!contenedor) { return; }
     limpiarNodo(contenedor);
+
+    contenedor.appendChild(texto("p",
+      "El consultorio arranca con medicina general. Agregue las especialidades que atienda: cada una nace activa y con la plantilla general de atención, que puede ajustar más abajo.",
+      "subtitulo"));
+
+    if (puede("catalog.manage")) {
+      var form = texto("form", undefined, "formulario formulario--en-linea");
+      form.innerHTML =
+        '<label>Nombre <input name="label" placeholder="Ginecología y obstetricia" required></label>' +
+        '<label>Código <input name="code" placeholder="ginecologia" required></label>' +
+        '<button type="submit">Agregar especialidad</button>';
+      var nombre = form.elements["label"];
+      var codigo = form.elements["code"];
+      var codigoEditado = false;
+      codigo.addEventListener("input", function () { codigoEditado = true; });
+      nombre.addEventListener("input", function () {
+        if (!codigoEditado) { codigo.value = codigoDeEspecialidad(nombre.value); }
+      });
+      form.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        pedir("POST", "/api/catalog/specialties", {
+          code: codigo.value.trim(),
+          label: nombre.value.trim()
+        }).then(function (r) {
+          if (!r.ok) {
+            aviso("especialidad", r.datos.error || "No se pudo crear la especialidad.");
+            return;
+          }
+          aviso("especialidad", "");
+          codigoEditado = false;
+          cargarEspecialidades();
+          cargarEditorPlantilla();
+        });
+      });
+      contenedor.appendChild(form);
+
+      var error = texto("p", undefined, "aviso");
+      error.dataset.error = "especialidad";
+      contenedor.appendChild(error);
+    }
+
     pedir("GET", "/api/catalog/specialties").then(function (r) {
       var especialidades = r.datos.specialties || [];
       actualizarOdontologiaHabilitada(especialidades);
+      var lista = texto("div");
       especialidades.forEach(function (esp) {
         var fila = texto("div", undefined, "especialidad");
-        fila.appendChild(texto("span", esp.label + " — " + (esp.enabled ? "activa" : "inactiva")));
+        fila.appendChild(texto("span", esp.label + " · " + esp.code + (esp.enabled ? " — activa" : " — inactiva")));
         if (puede("catalog.manage")) {
           fila.appendChild(boton(esp.enabled ? "Desactivar" : "Activar", "boton boton--secundario", function () {
             pedir("POST", "/api/catalog/specialties/" + esp.code + (esp.enabled ? "/disable" : "/enable")).then(function () { cargarEspecialidades(); });
           }));
         }
-        contenedor.appendChild(fila);
+        lista.appendChild(fila);
       });
+      contenedor.appendChild(lista);
     });
+  }
+
+  // El código de una especialidad viaja en rutas y en la plantilla: se deriva
+  // del nombre en minúsculas, sin acentos ni signos, y se puede corregir a mano.
+  function codigoDeEspecialidad(nombre) {
+    var base = (nombre || "").toLowerCase();
+    if (base.normalize) { base = base.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+    base = base.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!/^[a-z]/.test(base)) { base = "esp_" + base; }
+    return base.slice(0, 40);
   }
 
   function actualizarOdontologiaHabilitada(especialidades) {

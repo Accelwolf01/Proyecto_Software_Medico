@@ -57,6 +57,11 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 
 	if in.Mode == "server" {
 		// Modo servidor: crear superadministrador, generar clave de máquina
+		// Sin perfil explícito se asume medicina general: el consultorio médico es
+		// el caso base y una especialidad extra se habilita después, no al revés.
+		if in.Profile == "" {
+			in.Profile = "medical"
+		}
 		if in.Profile != "dental" && in.Profile != "medical" && in.Profile != "mixed" {
 			writeError(w, http.StatusBadRequest, "perfil inválido: debe ser 'dental', 'medical' o 'mixed'")
 			return
