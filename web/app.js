@@ -265,7 +265,7 @@
         }
         return respuesta.json().then(
           function (datos) { return { ok: respuesta.ok, estado: respuesta.status, datos: datos }; },
-          function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+          function () { return respuestaNoJSON(respuesta.status); }
         );
       }).catch(function (err) {
         actualizarEstadoConexion(false);
@@ -273,22 +273,19 @@
       });
     }
 
-    // Para subir archivos (multipart) - no encolable por complejidad
-    function enviarArchivo(ruta, datos) {
-      return fetch(ruta, { method: "POST", body: datos, credentials: "same-origin", headers: { Accept: "application/json" } })
-        .then(function (respuesta) {
-          actualizarEstadoConexion(true);
-          if (respuesta.status === 204) {
-            return { ok: respuesta.ok, estado: respuesta.status, datos: {} };
-          }
-          return respuesta.json().then(
-            function (cuerpo) { return { ok: respuesta.ok, estado: respuesta.status, datos: cuerpo }; },
-            function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
-          );
-        }).catch(function (err) {
-          actualizarEstadoConexion(false);
-          return { ok: false, estado: 0, datos: { error: "Sin conexión: " + err.message } };
-        });
+    // Una respuesta que no es JSON casi nunca viene del servidor de la API:
+    // suele ser una página vieja servida por el service worker. Se informa el
+    // código real en lugar de devolver un objeto vacío que el formulario no
+    // puede explicar.
+    function respuestaNoJSON(estado) {
+      return {
+        ok: false,
+        estado: estado,
+        datos: {
+          error: "El servidor respondió algo distinto de JSON (HTTP " + estado + "). " +
+            "Si el sistema se acaba de actualizar, recargue con Ctrl+Shift+R."
+        }
+      };
     }
 
     // Exponer para UI
@@ -310,7 +307,7 @@
         }
         return respuesta.json().then(
           function (cuerpo) { return { ok: respuesta.ok, estado: respuesta.status, datos: cuerpo }; },
-          function () { return { ok: respuesta.ok, estado: respuesta.status, datos: {} }; }
+          function () { return respuestaNoJSON(respuesta.status); }
         );
       }).catch(function (err) {
         actualizarEstadoConexion(false);
