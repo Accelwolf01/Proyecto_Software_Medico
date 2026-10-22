@@ -1,0 +1,42 @@
+<# 
+.SYNOPSIS
+    Configura la regla de Firewall de Windows para permitir conexiones entrantes al puerto 8080 (TCP).
+    Diseñado para ejecutarse durante la instalación del Sistema de Consultorios.
+#>
+
+param()
+
+$RuleName = "Sistema de Consultorios - Puerto 8080 (TCP)"
+$Port = 8080
+$Protocol = "TCP"
+$Profile = "Domain,Private,Public"
+$Action = "Allow"
+$Direction = "Inbound"
+$Program = "C:\Program Files\Sistema de Consultorios\consultorios.exe"
+$Description = "Permite conexiones de clientes en red local al servidor de consultorios (puerto 8080)."
+
+Write-Host "Configurando regla de firewall: $RuleName" -ForegroundColor Cyan
+
+# Verificar si ya existe la regla
+$ExistingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
+
+if ($ExistingRule) {
+    Write-Host "La regla ya existe. Actualizando..." -ForegroundColor Yellow
+    Set-NetFirewallRule -DisplayName $RuleName -Enabled True -Action $Action -Direction $Direction -Protocol $Protocol -LocalPort $Port -Profile $Profile -Program $Program -Description $Description
+} else {
+    Write-Host "Creando nueva regla..." -ForegroundColor Green
+    New-NetFirewallRule -DisplayName $RuleName -Enabled True -Action $Action -Direction $Direction -Protocol $Protocol -LocalPort $Port -Profile $Profile -Program $Program -Description $Description
+}
+
+if ($?) {
+    Write-Host "Regla de firewall configurada correctamente." -ForegroundColor Green
+    Write-Host "  Puerto: $Port/$Protocol" -ForegroundColor Gray
+    Write-Host "  Perfiles: $Profile" -ForegroundColor Gray
+    Write-Host "  Programa: $Program" -ForegroundColor Gray
+    exit 0
+} else {
+    Write-Host "ERROR: No se pudo configurar la regla de firewall." -ForegroundColor Red
+    Write-Host "Ejecute PowerShell como administrador e intente manualmente:" -ForegroundColor Yellow
+    Write-Host "  New-NetFirewallRule -DisplayName '$RuleName' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Domain,Private,Public" -ForegroundColor Gray
+    exit 1
+}

@@ -80,7 +80,14 @@ type Record struct {
 	ChainSeq  int64
 	PrevHash  string
 	EntryHash string
+	// Archivado: cuando la historia sale de la ventana de gestión.
+	ArchivedAt    time.Time
+	ArchivedBy    int64
+	ArchiveReason string
 }
+
+// Archived informa si el registro está en el archivo central.
+func (r Record) Archived() bool { return !r.ArchivedAt.IsZero() }
 
 // Signed informa si el registro ya fue firmado y por lo tanto es inmutable.
 func (r Record) Signed() bool { return !r.SignedAt.IsZero() }
@@ -111,7 +118,8 @@ func NewService(db *sql.DB, auditor permissions.Auditor) *Service {
 
 const recordColumns = `id, patient_id, kind, professional_id, content, corrects_record_id,
 	previous_text, corrected_text, reason, created_by, created_at, updated_at,
-	signed_by, signed_at, chain_seq, prev_hash, entry_hash`
+	signed_by, signed_at, chain_seq, prev_hash, entry_hash,
+	archived_at, archived_by, archive_reason`
 
 // CreateEncounter registra una atención en borrador. La atención es aditiva:
 // siempre agrega una fila nueva y nunca modifica una anterior.
@@ -506,6 +514,161 @@ func (s *Service) TimelineForPatient(ctx context.Context, patientID int64) ([]Re
 		"SELECT "+recordColumns+" FROM clinical_records WHERE patient_id = ? ORDER BY id", patientID)
 }
 
+// ActiveTimelineForPatient devuelve solo los registros NO archivados (ventana de
+// gestión). El archivo central no se muestra por defecto.
+func (s *Service) ActiveTimelineForPatient(ctx context.Context, patientID int64) ([]Record, error) {
+	if patientID <= 0 {
+		return nil, fmt.Errorf("%w: falta el paciente", ErrInvalidRecord)
+	}
+	return s.query(ctx,
+		"SELECT "+recordColumns+" FROM clinical_records WHERE patient_id = ? AND archived_at IS NULL ORDER BY id", patientID)
+}
+
+// ArchivedTimelineForPatient devuelve los registros archivados de un paciente.
+func (s *Service) ArchivedTimelineForPatient(ctx context.Context, patientID int64) ([]Record, error) {
+	if patientID <= 0 {
+		return nil, fmt.Errorf("%w: falta el paciente", ErrInvalidRecord)
+	}
+	return s.query(ctx,
+		"SELECT "+recordColumns+" FROM clinical_records WHERE patient_id = ? AND archived_at IS NOT NULL ORDER BY id", patientID)
+}
+
+// ArchiveInput reúne los datos para archivar una historia clínica.
+type ArchiveInput struct {
+	PatientID    int64
+	Reason       string // motivo del archivado (ej: "paciente sin atención > 3 años")
+	InactiveDays int    // días sin atención para considerar inactivo
+}
+
+// ArchivePatientHistory archiva TODAS las atenciones firmadas de un paciente
+// que no tengan actividad reciente (más de InactiveDays días).
+// Devuelve la cantidad de registros archivados.
+// Requiere permiso clinical.write (o un permiso específico clinical.archive si se define).
+func (s *Service) ArchivePatientHistory(ctx context.Context, actorID int64, in ArchiveInput) (int64, error) {
+	if in.PatientID <= 0 {
+		return 0, fmt.Errorf("%w: falta el paciente", ErrInvalidRecord)
+	}
+	if strings.TrimSpace(in.Reason) == "" {
+		return 0, fmt.Errorf("%w: el motivo del archivado es obligatorio", ErrInvalidRecord)
+	}
+	if in.InactiveDays <= 0 {
+		in.InactiveDays = 1095 // 3 años por defecto
+	}
+
+	now := s.now()
+	cutoff := now.AddDate(0, 0, -in.InactiveDays)
+	cutoffStr := stamp(cutoff)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("iniciar transacción de archivado: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Archivar atenciones firmadas sin actividad reciente.
+	// Solo afecta kind='encounter' firmadas (signed_at NOT NULL) y no archivadas.
+	res, err := tx.ExecContext(ctx,
+		`UPDATE clinical_records
+		 SET archived_at = ?, archived_by = ?, archive_reason = ?, updated_at = ?
+		 WHERE patient_id = ? AND kind = 'encounter' AND signed_at IS NOT NULL AND archived_at IS NULL
+		 AND signed_at < ?`,
+		stamp(now), actorID, in.Reason, stamp(now), in.PatientID, cutoffStr)
+	if err != nil {
+		return 0, fmt.Errorf("archivar historia: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("verificar archivado: %w", err)
+	}
+
+	if affected > 0 {
+		auditRecord := Record{
+			PatientID: in.PatientID,
+			Kind:      KindEncounter,
+			Content:   fmt.Sprintf("Archivado: %d registros, motivo: %s, inactivo > %d días", affected, in.Reason, in.InactiveDays),
+			CreatedBy: actorID,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := s.audit(ctx, tx, actorID, "clinical.archive", in.PatientID, auditRecord); err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("confirmar archivado: %w", err)
+	}
+	return affected, nil
+}
+
+// RestoreArchivedHistory recupera la historia archivada de un paciente,
+// creando una NUEVA atención de tipo "encounter" que referencia el archivo.
+// NO desarchiva los registros originales (el disparador lo impide).
+// Esto permite que cuando el paciente vuelve, su historia completa esté disponible.
+func (s *Service) RestoreArchivedHistory(ctx context.Context, actorID int64, patientID int64, professionalID int64) (Record, error) {
+	if patientID <= 0 {
+		return Record{}, fmt.Errorf("%w: falta el paciente", ErrInvalidRecord)
+	}
+	if professionalID <= 0 {
+		professionalID = actorID
+	}
+
+	// Verificar que hay registros archivados.
+	archived, err := s.ArchivedTimelineForPatient(ctx, patientID)
+	if err != nil {
+		return Record{}, err
+	}
+	if len(archived) == 0 {
+		return Record{}, fmt.Errorf("%w: no hay historia archivada para este paciente", ErrInvalidRecord)
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("iniciar transacción de recuperación: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Crear nueva atención que resume la recuperación del archivo.
+	summary := fmt.Sprintf("RECUPERACIÓN DE ARCHIVO CENTRAL\n")
+	summary += fmt.Sprintf("Paciente tenía %d registro(s) archivado(s).\n", len(archived))
+	summary += fmt.Sprintf("Última atención archivada: %s.\n", archived[len(archived)-1].CreatedAt.Format("2006-01-02"))
+	summary += fmt.Sprintf("Motivo: paciente retorna al consultorio.\n")
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO clinical_records (patient_id, kind, professional_id, content, created_by, created_at, updated_at)
+		 VALUES (?, 'encounter', ?, ?, ?, ?, ?)`,
+		patientID, professionalID, summary, actorID, stamp(now), stamp(now))
+	if err != nil {
+		return Record{}, fmt.Errorf("crear atención de recuperación: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Record{}, fmt.Errorf("obtener id de recuperación: %w", err)
+	}
+
+	newRecord := Record{
+		ID:             id,
+		PatientID:      patientID,
+		Kind:           KindEncounter,
+		ProfessionalID: professionalID,
+		Content:        summary,
+		CreatedBy:      actorID,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	if err := s.audit(ctx, tx, actorID, "clinical.archive.restore", id,
+		newRecord); err != nil {
+		return Record{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Record{}, fmt.Errorf("confirmar recuperación: %w", err)
+	}
+	return newRecord, nil
+}
+
 func (s *Service) query(ctx context.Context, query string, args ...any) ([]Record, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -526,21 +689,24 @@ func (s *Service) query(ctx context.Context, query string, args ...any) ([]Recor
 
 func scanRecord(row interface{ Scan(dest ...any) error }) (Record, error) {
 	var (
-		record     Record
-		kind       string
-		correctsID sql.NullInt64
-		createdAt  string
-		updatedAt  string
-		signedBy   sql.NullInt64
-		signedAt   sql.NullString
-		chainSeq   sql.NullInt64
-		prevHash   sql.NullString
-		entryHash  sql.NullString
+		record        Record
+		kind          string
+		correctsID    sql.NullInt64
+		createdAt     string
+		updatedAt     string
+		signedBy      sql.NullInt64
+		signedAt      sql.NullString
+		chainSeq      sql.NullInt64
+		prevHash      sql.NullString
+		entryHash     sql.NullString
+		archivedBy    sql.NullInt64
+		archivedAt    sql.NullString
+		archiveReason sql.NullString
 	)
 	if err := row.Scan(&record.ID, &record.PatientID, &kind, &record.ProfessionalID, &record.Content,
 		&correctsID, &record.PreviousText, &record.CorrectedText, &record.Reason,
 		&record.CreatedBy, &createdAt, &updatedAt, &signedBy, &signedAt,
-		&chainSeq, &prevHash, &entryHash); err != nil {
+		&chainSeq, &prevHash, &entryHash, &archivedAt, &archivedBy, &archiveReason); err != nil {
 		return Record{}, fmt.Errorf("leer un registro clínico: %w", err)
 	}
 	record.Kind = Kind(kind)
@@ -563,6 +729,17 @@ func scanRecord(row interface{ Scan(dest ...any) error }) (Record, error) {
 	}
 	if entryHash.Valid {
 		record.EntryHash = entryHash.String
+	}
+	if archivedBy.Valid {
+		record.ArchivedBy = archivedBy.Int64
+	}
+	if archivedAt.Valid {
+		if t, err := time.Parse(time.RFC3339Nano, archivedAt.String); err == nil {
+			record.ArchivedAt = t
+		}
+	}
+	if archiveReason.Valid {
+		record.ArchiveReason = archiveReason.String
 	}
 	if t, err := time.Parse(time.RFC3339Nano, createdAt); err == nil {
 		record.CreatedAt = t

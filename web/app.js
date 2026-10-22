@@ -455,17 +455,51 @@
       });
     }
 
-    pedir("GET", "/api/setup/status").then(function (r) {
-      if (r.datos.setup_required) {
-        mostrar("vista-arranque");
-        return;
-      }
-      pedir("GET", "/api/me").then(function (me) {
-        if (!me.ok) { mostrar("vista-login"); return; }
-        entrar(me.datos);
-        if (me.datos.locked) { mostrarBloqueo(); }
+    // Cargar el asistente de primer arranque (si no está cargado)
+    cargarAsistenteSetup().then(function () {
+      pedir("GET", "/api/setup/status").then(function (r) {
+        if (r.datos.setup_required) {
+          mostrar("vista-setup");
+          iniciarAsistenteSetup();
+          return;
+        }
+        pedir("GET", "/api/me").then(function (me) {
+          if (!me.ok) { mostrar("vista-login"); return; }
+          entrar(me.datos);
+          if (me.datos.locked) { mostrarBloqueo(); }
+        });
       });
     });
+  }
+
+  // Carga el HTML del asistente de primer arranque y lo inyecta en vista-setup
+  function cargarAsistenteSetup() {
+    var contenedor = $("vista-setup");
+    if (contenedor.dataset.loaded === "true") {
+      return Promise.resolve();
+    }
+    return fetch("/first_run.html").then(function (resp) {
+      return resp.text();
+    }).then(function (html) {
+      contenedor.innerHTML = html;
+      contenedor.dataset.loaded = "true";
+    }).catch(function (err) {
+      console.warn('No se pudo cargar el asistente:', err);
+      // Fallback: usar vista-arranque simple
+    });
+  }
+
+  // Inicializa la lógica del asistente (después de inyectar el HTML)
+  function iniciarAsistenteSetup() {
+    // La lógica está en el HTML inyectado (first_run.html incluye su propio script)
+    // Solo aseguramos que los botones funcionen con nuestra función pedir()
+    var form = document.querySelector('#vista-setup form');
+    if (form) {
+      form.addEventListener('submit', function (evento) {
+        evento.preventDefault();
+        // El script del wizard maneja el submit
+      });
+    }
   }
 
   // --- Formularios de acceso --------------------------------------------

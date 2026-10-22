@@ -25,8 +25,8 @@ func (s *server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // setupRequest es el cuerpo del arranque inicial.
 type setupRequest struct {
-	Mode     string `json:"mode"`     // "server" | "client"
-	Profile  string `json:"profile"`  // "dental" | "medical" | "mixed"
+	Mode     string `json:"mode"`    // "server" | "client"
+	Profile  string `json:"profile"` // "dental" | "medical" | "mixed"
 	FullName string `json:"full_name"`
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -126,9 +126,9 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"mode":          "client",
+		"mode":           "client",
 		"server_address": in.ServerAddress,
-		"paired":        true,
+		"paired":         true,
 	})
 }
 

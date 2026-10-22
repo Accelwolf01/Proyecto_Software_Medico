@@ -114,7 +114,7 @@ func ProductCapabilities() []Definition {
 		{Key: PermPatientsDataAuthorization, Module: ModulePatients, Description: "Registrar y revocar la autorización de tratamiento de datos"},
 		{Key: PermPatientsThirdParty, Module: ModulePatients, Description: "Registrar y revocar la autorización de acceso de terceros"},
 		{Key: PermPatientsAdministrativeCorrection, Module: ModulePatients, Description: "Corregir los datos administrativos de un paciente a solicitud del titular"},
-	{Key: PermPatientsDeceased, Module: ModulePatients, Description: "Registrar el fallecimiento del titular"},
+		{Key: PermPatientsDeceased, Module: ModulePatients, Description: "Registrar el fallecimiento del titular"},
 
 		{Key: PermCatalogRead, Module: ModuleCatalog, Description: "Ver la parametrización del consultorio"},
 		{Key: PermCatalogManage, Module: ModuleCatalog, Description: "Administrar campos y especialidades"},

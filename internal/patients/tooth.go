@@ -32,8 +32,8 @@ func validToothCode(code string) bool {
 	if len(code) != 2 {
 		return false
 	}
-	q := code[0] - '0' // cuadrante 1..4
-	t := code[1] - '0' // diente dentro del cuadrante
+	q := code[0] - '0'    // cuadrante 1..4
+	t := code[1] - '0'    // diente dentro del cuadrante
 	if q == 1 || q == 2 { // permanente por cuadrante: 1-8
 		return t >= 1 && t <= 8
 	}
@@ -58,12 +58,12 @@ var (
 // Tooth es el registro inmutable de la existencia de un diente en el odontograma.
 // Una vez registrado no se edita ni se elimina; para dejarlo sin vigencia se resuelve.
 type Tooth struct {
-	ID            int64
-	PatientID     int64
-	Code          string // Notación FDI universal (dos dígitos).
-	RecordedBy    int64
-	CreatedAt     time.Time
-	ResolvedAt    time.Time
+	ID         int64
+	PatientID  int64
+	Code       string // Notación FDI universal (dos dígitos).
+	RecordedBy int64
+	CreatedAt  time.Time
+	ResolvedAt time.Time
 }
 
 // Resolved informa si el diente dejó de considerarse vigente.
@@ -71,24 +71,24 @@ func (t Tooth) Resolved() bool { return !t.ResolvedAt.IsZero() }
 
 // ToothResolution es el registro inmutable de la resolución de un diente.
 type ToothResolution struct {
-	ID          int64
-	ToothID     int64
-	PatientID   int64
-	Reason      string
-	ResolvedBy  int64
-	ResolvedAt  time.Time
+	ID         int64
+	ToothID    int64
+	PatientID  int64
+	Reason     string
+	ResolvedBy int64
+	ResolvedAt time.Time
 }
 
 // SurfaceFinding es el hallazgo clínico de una superficie de un diente. Un mismo
 // diente puede tener varios, uno por cada cara afectada; ninguno se edita ni se
 // elimina: cuando deja de ser vigente se resuelve.
 type SurfaceFinding struct {
-	ID          int64
-	PatientID   int64
-	ToothID     int64
-	Surface     string // Clave del catálogo tooth_surface.
-	Description string
-	Detail      string
+	ID            int64
+	PatientID     int64
+	ToothID       int64
+	Surface       string // Clave del catálogo tooth_surface.
+	Description   string
+	Detail        string
 	RecordedBy    int64
 	CreatedAt     time.Time
 	ResolvedAt    time.Time
@@ -100,12 +100,12 @@ func (f SurfaceFinding) Resolved() bool { return !f.ResolvedAt.IsZero() }
 
 // SurfaceFindingResolution es el registro inmutable de la resolución de un hallazgo.
 type SurfaceFindingResolution struct {
-	ID          int64
-	FindingID   int64
-	PatientID   int64
-	Reason      string
-	ResolvedBy  int64
-	ResolvedAt  time.Time
+	ID         int64
+	FindingID  int64
+	PatientID  int64
+	Reason     string
+	ResolvedBy int64
+	ResolvedAt time.Time
 }
 
 // ToothInput reúne los datos para registrar la existencia de un diente.
@@ -118,8 +118,8 @@ type ToothInput struct {
 type SurfaceFindingInput struct {
 	ToothID     int64
 	Surface     string
-	Description  string
-	Detail       string
+	Description string
+	Detail      string
 }
 
 // DentalProcedure es un procedimiento del catálogo odontológico.
@@ -134,13 +134,13 @@ type DentalProcedure struct {
 
 // DentalProcedureTemplateItem es un procedimiento dentro de la plantilla de una especialidad.
 type DentalProcedureTemplateItem struct {
-	ProcedureCode string
-	Label         string
-	Description   string
+	ProcedureCode      string
+	Label              string
+	Description        string
 	ApplicableSurfaces []string
-	Position      int
-	Required      bool
-	Enabled       bool
+	Position           int
+	Required           bool
+	Enabled            bool
 }
 
 // procedureValid verifica que el código exista en dental_procedure y que la
@@ -577,9 +577,9 @@ func (s *Service) surfaceExists(ctx context.Context, key string) bool {
 
 func scanTooth(row interface{ Scan(dest ...any) error }) (Tooth, error) {
 	var (
-		tooth         Tooth
-		createdAt     string
-		resolvedAt    sql.NullString
+		tooth      Tooth
+		createdAt  string
+		resolvedAt sql.NullString
 	)
 	if err := row.Scan(&tooth.ID, &tooth.PatientID, &tooth.Code, &tooth.RecordedBy, &createdAt, &resolvedAt); err != nil {
 		return Tooth{}, fmt.Errorf("leer un diente: %w", err)
@@ -593,8 +593,8 @@ func scanTooth(row interface{ Scan(dest ...any) error }) (Tooth, error) {
 
 func scanFinding(row interface{ Scan(dest ...any) error }) (SurfaceFinding, error) {
 	var (
-		finding SurfaceFinding
-		createdAt string
+		finding    SurfaceFinding
+		createdAt  string
 		resolvedAt sql.NullString
 		findReason sql.NullString
 	)

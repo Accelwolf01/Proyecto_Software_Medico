@@ -200,10 +200,10 @@ type toothRequest struct {
 
 // surfaceFindingRequest es el cuerpo para registrar un hallazgo de superficie.
 type surfaceFindingRequest struct {
-	ToothID    int64  `json:"tooth_id"`
-	Surface    string `json:"surface"`
+	ToothID     int64  `json:"tooth_id"`
+	Surface     string `json:"surface"`
 	Description string `json:"description"`
-	Detail     string `json:"detail"`
+	Detail      string `json:"detail"`
 }
 
 // resolveRequest es el cuerpo para resolver un diente o hallazgo.
@@ -916,74 +916,74 @@ func thirdPartyJSON(items []patients.ThirdPartyAuthorization) []map[string]any {
 
 func toothJSON(t patients.Tooth) map[string]any {
 	return map[string]any{
-		"id":            t.ID,
-		"patient_id":    t.PatientID,
-		"code":          t.Code,
-		"recorded_by":   t.RecordedBy,
-		"created_at":    formatTime(t.CreatedAt),
-		"resolved":      t.Resolved(),
-		"resolved_at":   formatTime(t.ResolvedAt),
+		"id":          t.ID,
+		"patient_id":  t.PatientID,
+		"code":        t.Code,
+		"recorded_by": t.RecordedBy,
+		"created_at":  formatTime(t.CreatedAt),
+		"resolved":    t.Resolved(),
+		"resolved_at": formatTime(t.ResolvedAt),
 	}
 }
 
 func toothResolutionJSON(r patients.ToothResolution) map[string]any {
 	return map[string]any{
-		"id":            r.ID,
-		"tooth_id":      r.ToothID,
-		"patient_id":    r.PatientID,
-		"reason":        r.Reason,
-		"resolved_by":   r.ResolvedBy,
-		"resolved_at":   formatTime(r.ResolvedAt),
+		"id":          r.ID,
+		"tooth_id":    r.ToothID,
+		"patient_id":  r.PatientID,
+		"reason":      r.Reason,
+		"resolved_by": r.ResolvedBy,
+		"resolved_at": formatTime(r.ResolvedAt),
 	}
 }
 
 func surfaceFindingJSON(f patients.SurfaceFinding) map[string]any {
 	return map[string]any{
-		"id":            f.ID,
-		"patient_id":    f.PatientID,
-		"tooth_id":      f.ToothID,
-		"surface":       f.Surface,
-		"description":   f.Description,
-		"detail":        f.Detail,
-		"recorded_by":   f.RecordedBy,
-		"created_at":    formatTime(f.CreatedAt),
-		"resolved":      f.Resolved(),
-		"resolved_at":   formatTime(f.ResolvedAt),
+		"id":             f.ID,
+		"patient_id":     f.PatientID,
+		"tooth_id":       f.ToothID,
+		"surface":        f.Surface,
+		"description":    f.Description,
+		"detail":         f.Detail,
+		"recorded_by":    f.RecordedBy,
+		"created_at":     formatTime(f.CreatedAt),
+		"resolved":       f.Resolved(),
+		"resolved_at":    formatTime(f.ResolvedAt),
 		"resolve_reason": f.ResolveReason,
 	}
 }
 
 func surfaceFindingResolutionJSON(r patients.SurfaceFindingResolution) map[string]any {
 	return map[string]any{
-		"id":            r.ID,
-		"finding_id":    r.FindingID,
-		"patient_id":    r.PatientID,
-		"reason":        r.Reason,
-		"resolved_by":   r.ResolvedBy,
-		"resolved_at":   formatTime(r.ResolvedAt),
+		"id":          r.ID,
+		"finding_id":  r.FindingID,
+		"patient_id":  r.PatientID,
+		"reason":      r.Reason,
+		"resolved_by": r.ResolvedBy,
+		"resolved_at": formatTime(r.ResolvedAt),
 	}
 }
 
 func dentalProcedureJSON(p patients.DentalProcedure) map[string]any {
 	return map[string]any{
-		"code":                 p.Code,
-		"label":                p.Label,
-		"description":          p.Description,
-		"applicable_surfaces":  p.ApplicableSurfaces,
-		"enabled":              p.Enabled,
-		"position":             p.Position,
+		"code":                p.Code,
+		"label":               p.Label,
+		"description":         p.Description,
+		"applicable_surfaces": p.ApplicableSurfaces,
+		"enabled":             p.Enabled,
+		"position":            p.Position,
 	}
 }
 
 func dentalProcedureTemplateItemJSON(it patients.DentalProcedureTemplateItem) map[string]any {
 	return map[string]any{
-		"procedure_code":        it.ProcedureCode,
-		"label":                 it.Label,
-		"description":           it.Description,
-		"applicable_surfaces":   it.ApplicableSurfaces,
-		"position":              it.Position,
-		"required":              it.Required,
-		"enabled":               it.Enabled,
+		"procedure_code":      it.ProcedureCode,
+		"label":               it.Label,
+		"description":         it.Description,
+		"applicable_surfaces": it.ApplicableSurfaces,
+		"position":            it.Position,
+		"required":            it.Required,
+		"enabled":             it.Enabled,
 	}
 }
 

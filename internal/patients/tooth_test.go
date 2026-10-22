@@ -142,26 +142,26 @@ func TestAddSurfaceFindingRejectsBadInputAndDuplicates(t *testing.T) {
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceMesial, Description: "",
+		ToothID: 1, Surface: patients.SurfaceMesial, Description: "",
 	}); !errors.Is(err, patients.ErrInvalidTooth) {
 		t.Errorf("un código de procedimiento vacío no debería aceptarse: %v", err)
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: "posterior", Description: "filling",
+		ToothID: 1, Surface: "posterior", Description: "filling",
 	}); !errors.Is(err, patients.ErrSurfaceUnknown) {
 		t.Errorf("una superficie fuera del catálogo dental no debería aceptarse: %v", err)
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "filling",
+		ToothID: 1, Surface: patients.SurfaceOcclusal, Description: "filling",
 	}); err != nil {
 		t.Fatalf("registrar el hallazgo oclusal: %v", err)
 	}
 
 	// Una cara de un diente no puede tener dos hallazgos.
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceOcclusal, Description: "crown",
+		ToothID: 1, Surface: patients.SurfaceOcclusal, Description: "crown",
 	}); !errors.Is(err, patients.ErrSurfaceFindingAlreadyExists) {
 		t.Errorf("esperaba rechazo por hallazgo duplicado en esa cara, obtuvo %v", err)
 	}
@@ -171,7 +171,7 @@ func TestAddSurfaceFindingRejectsBadInputAndDuplicates(t *testing.T) {
 	}
 
 	if _, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     2, Surface: patients.SurfaceOcclusal, Description: "filling",
+		ToothID: 2, Surface: patients.SurfaceOcclusal, Description: "filling",
 	}); err != nil {
 		t.Errorf("esa cara pertenece a un diente distinto y sí debería registrarse: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestResolveSurfaceFindingKeepsRecordButHidesFromCurrent(t *testing.T) {
 		t.Fatalf("registrar el diente 36: %v", err)
 	}
 	finding, err := svc.AddSurfaceFinding(ctx, actor, patients.SurfaceFindingInput{
-		ToothID:     1, Surface: patients.SurfaceMesial, Description: "filling",
+		ToothID: 1, Surface: patients.SurfaceMesial, Description: "filling",
 	})
 	if err != nil {
 		t.Fatalf("registrar el hallazgo mesial: %v", err)

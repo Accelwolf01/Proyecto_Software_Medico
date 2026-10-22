@@ -1,0 +1,365 @@
+<!-- Asistente de primer arranque (se inyecta en #vista-setup) -->
+<div class="setup-wizard" role="dialog" aria-labelledby="wizard-title" aria-modal="true">
+    <div class="wizard-container">
+        <div class="header">
+            <h1 id="wizard-title">Sistema de Consultorios</h1>
+            <p>Configuración inicial del servidor</p>
+        </div>
+        
+        <div class="steps">
+            <div class="step" data-step="1">
+                <div class="step-circle">1</div>
+                <span class="step-label">Modo</span>
+            </div>
+            <div class="step" data-step="2">
+                <div class="step-circle">2</div>
+                <span class="step-label">Perfil</span>
+            </div>
+            <div class="step" data-step="3">
+                <div class="step-circle">3</div>
+                <span class="step-label">Administrador</span>
+            </div>
+        </div>
+        
+        <div class="content">
+            <!-- Paso 1: Modo -->
+            <div class="panel active" data-panel="1">
+                <h2>¿Cómo quiere usar esta máquina?</h2>
+                <p class="subtitle">Esta elección determina el rol de esta computadora.</p>
+                
+                <div class="info-box">
+                    <span class="icon">ℹ️</span>
+                    <div class="text">
+                        <strong>Servidor:</strong> Guarda la base de datos y atiende a los clientes.<br>
+                        <strong>Cliente:</strong> Se conecta a un servidor existente en la red local.
+                    </div>
+                </div>
+                
+                <div class="radio-group">
+                    <div class="radio-option selected" data-value="server">
+                        <input type="radio" name="mode" value="server" checked>
+                        <div class="icon">🖥️</div>
+                        <div class="title">Servidor</div>
+                        <div class="desc">Esta máquina guarda los datos</div>
+                    </div>
+                    <div class="radio-option" data-value="client">
+                        <input type="radio" name="mode" value="client">
+                        <div class="icon">💻</div>
+                        <div class="title">Cliente</div>
+                        <div class="desc">Se conecta a otro servidor</div>
+                    </div>
+                </div>
+                
+                <div class="form-group" id="client-fields" style="display:none;">
+                    <label>Dirección del servidor</label>
+                    <input type="text" id="server_address" placeholder="https://192.168.1.100:8080" autocomplete="off">
+                    <div class="error-msg" id="err-server_address">Ingrese la dirección del servidor (ej: https://192.168.1.100:8080)</div>
+                </div>
+                <div class="form-group" id="client-key-field" style="display:none;">
+                    <label>Clave de emparejamiento</label>
+                    <input type="text" id="server_key" placeholder="Clave de 64 caracteres" autocomplete="off">
+                    <div class="error-msg" id="err-server_key">Ingrese la clave de emparejamiento que le dio el administrador del servidor</div>
+                </div>
+            </div>
+            
+            <!-- Paso 2: Perfil (solo servidor) -->
+            <div class="panel" data-panel="2" id="panel-profile" style="display:none;">
+                <h2>Tipo de consultorio</h2>
+                <p class="subtitle">El perfil crea los roles y permisos estándar automáticamente.</p>
+                
+                <div class="radio-group">
+                    <div class="radio-option selected" data-value="mixed">
+                        <input type="radio" name="profile" value="mixed" checked>
+                        <div class="icon">🏥</div>
+                        <div class="title">Mixto</div>
+                        <div class="desc">Médico + Odontológico</div>
+                    </div>
+                    <div class="radio-option" data-value="medical">
+                        <input type="radio" name="profile" value="medical">
+                        <div class="icon">🩺</div>
+                        <div class="title">Médico</div>
+                        <div class="desc">Solo medicina general</div>
+                    </div>
+                    <div class="radio-option" data-value="dental">
+                        <input type="radio" name="profile" value="dental">
+                        <div class="icon">🦷</div>
+                        <div class="title">Odontológico</div>
+                        <div class="desc">Solo odontología</div>
+                    </div>
+                </div>
+                
+                <div class="info-box">
+                    <span class="icon">✨</span>
+                    <div class="text">
+                        Se crearán automáticamente los roles: <strong>Administrador</strong>, <strong>Médico</strong>, <strong>Odontólogo</strong>, <strong>Secretaría</strong> con sus permisos correspondientes. Podrá personalizarlos después.
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Paso 3: Administrador -->
+            <div class="panel" data-panel="3" id="panel-admin" style="display:none;">
+                <h2>Datos del administrador</h2>
+                <p class="subtitle">Esta persona tendrá acceso total al sistema.</p>
+                
+                <div class="form-group">
+                    <label>Nombre completo *</label>
+                    <input type="text" id="admin_fullname" placeholder="Dr. Juan Pérez" autocomplete="name">
+                    <div class="error-msg" id="err-admin_fullname">El nombre completo es obligatorio</div>
+                </div>
+                <div class="form-group">
+                    <label>Usuario *</label>
+                    <input type="text" id="admin_username" placeholder="juan.perez" autocomplete="username">
+                    <div class="error-msg" id="err-admin_username">El usuario es obligatorio (solo letras, números, punto, guión)</div>
+                </div>
+                <div class="form-group">
+                    <label>Contraseña *</label>
+                    <input type="password" id="admin_password" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+                    <div class="error-msg" id="err-admin_password">Mínimo 8 caracteres</div>
+                </div>
+                <div class="form-group">
+                    <label>Confirmar contraseña *</label>
+                    <input type="password" id="admin_password2" placeholder="Repita la contraseña" autocomplete="new-password">
+                    <div class="error-msg" id="err-admin_password2">Las contraseñas no coinciden</div>
+                </div>
+                <div class="form-group">
+                    <label>Tipo de documento</label>
+                    <select id="admin_doc_type">
+                        <option value="CC">Cédula de Ciudadanía (CC)</option>
+                        <option value="TI">Tarjeta de Identidad (TI)</option>
+                        <option value="CE">Cédula de Extranjería (CE)</option>
+                        <option value="PA">Pasaporte (PA)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Número de documento</label>
+                    <input type="text" id="admin_doc_number" placeholder="1234567890" autocomplete="off">
+                </div>
+            </div>
+            
+            <!-- Panel éxito -->
+            <div class="panel" data-panel="4" id="panel-success" style="display:none;">
+                <div class="success-state">
+                    <div class="icon">✅</div>
+                    <h2>¡Configuración completada!</h2>
+                    <p>El servidor está listo y funcionando.</p>
+                    
+                    <div class="machine-key-box" id="machine-key-box" style="display:none;">
+                        <h3>🔐 Clave del servidor (guárdela)</h3>
+                        <div class="key" id="machine-key-display"></div>
+                        <div class="actions">
+                            <button class="btn-copy" onclick="copyMachineKey()">Copiar al portapapeles</button>
+                        </div>
+                        <p style="margin-top:12px;font-size:0.8rem;color:#166534;">
+                            Esta clave permite emparejar clientes. Guárdela en lugar seguro. No se volverá a mostrar.
+                        </p>
+                    </div>
+                    
+                    <div class="next-steps">
+                        <h3>Próximos pasos:</h3>
+                        <ol>
+                            <li>Anote la <strong>clave del servidor</strong> (arriba) para configurar clientes.</li>
+                            <li>En cada máquina cliente, ejecute el instalador y elija <strong>"Cliente"</strong>.</li>
+                            <li>Ingrese la dirección: <code>https://<IP_DEL_SERVIDOR>:8080</code> y la clave.</li>
+                            <li>Inicie sesión con el usuario administrador que acaba de crear.</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="btn-group">
+            <button class="btn btn-secondary" id="btn-prev" onclick="prevStep()" style="display:none;">Atrás</button>
+            <button class="btn btn-primary" id="btn-next" onclick="nextStep()">Siguiente</button>
+            <button class="btn btn-primary" id="btn-finish" onclick="finish()" style="display:none;">Finalizar</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    'use strict';
+    
+    let currentStep = 1;
+    const totalSteps = 3;
+    const config = { mode: 'server', profile: 'mixed' };
+    
+    const stepElements = document.querySelectorAll('.step');
+    const panels = document.querySelectorAll('.panel');
+    const btnPrev = document.getElementById('btn-prev');
+    const btnNext = document.getElementById('btn-next');
+    const btnFinish = document.getElementById('btn-finish');
+    
+    // Inicializar radio options
+    document.querySelectorAll('.radio-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+            const group = opt.closest('.radio-group');
+            group.querySelectorAll('.radio-option').forEach(o => o.classList.remove('selected'));
+            opt.classList.add('selected');
+            opt.querySelector('input').checked = true;
+            
+            const value = opt.dataset.value;
+            const name = opt.querySelector('input').name;
+            config[name] = value;
+            
+            // Mostrar/ocultar campos de cliente
+            if (name === 'mode') {
+                const clientFields = document.getElementById('client-fields');
+                const clientKeyField = document.getElementById('client-key-field');
+                const panelProfile = document.getElementById('panel-profile');
+                if (value === 'client') {
+                    clientFields.style.display = 'block';
+                    clientKeyField.style.display = 'block';
+                    panelProfile.style.display = 'none';
+                    config.profile = null;
+                } else {
+                    clientFields.style.display = 'none';
+                    clientKeyField.style.display = 'none';
+                    panelProfile.style.display = 'block';
+                }
+                updateSteps();
+            }
+        });
+    });
+    
+    function updateSteps() {
+        stepElements.forEach((el, i) => {
+            const stepNum = i + 1;
+            el.classList.remove('active', 'completed');
+            if (stepNum < currentStep) el.classList.add('completed');
+            else if (stepNum === currentStep) el.classList.add('active');
+        });
+        
+        panels.forEach(p => p.classList.remove('active'));
+        document.querySelector('.panel[data-panel="' + currentStep + '"]')?.classList.add('active');
+        
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const btnFinish = document.getElementById('btn-finish');
+        
+        btnPrev.style.display = currentStep > 1 ? 'inline-flex' : 'none';
+        
+        if (currentStep === totalSteps) {
+            btnNext.style.display = 'none';
+            btnFinish.style.display = 'inline-flex';
+        } else if (currentStep === 1 && config.mode === 'client') {
+            btnNext.style.display = 'none';
+            btnFinish.style.display = 'inline-flex';
+        } else {
+            btnNext.style.display = 'inline-flex';
+            btnFinish.style.display = 'none';
+        }
+    }
+    
+    function validateStep(step) {
+        let valid = true;
+        const clearErrors = () => document.querySelectorAll('.error-msg').forEach(e => e.classList.remove('visible'));
+        clearErrors();
+        
+        if (step === 1) {
+            if (config.mode === 'client') {
+                const addr = document.getElementById('server_address').value.trim();
+                const key = document.getElementById('server_key').value.trim();
+                if (!addr) { showError('err-server_address'); valid = false; }
+                if (!key) { showError('err-server_key'); valid = false; }
+                if (addr && !addr.match(/^https?:\/\/.+/)) { showError('err-server_address', 'Use http:// o https://'); valid = false; }
+            }
+        } else if (step === 2) {
+            // Perfil siempre válido (radio seleccionado por defecto)
+        } else if (step === 3) {
+            const fn = document.getElementById('admin_fullname').value.trim();
+            const un = document.getElementById('admin_username').value.trim();
+            const pw = document.getElementById('admin_password').value;
+            const pw2 = document.getElementById('admin_password2').value;
+            
+            if (!fn) { showError('err-admin_fullname'); valid = false; }
+            if (!un || !/^[a-zA-Z0-9._-]+$/.test(un)) { showError('err-admin_username'); valid = false; }
+            if (!pw || pw.length < 8) { showError('err-admin_password'); valid = false; }
+            if (pw !== pw2) { showError('err-admin_password2'); valid = false; }
+            
+            config.admin_fullname = fn;
+            config.admin_username = un;
+            config.admin_password = pw;
+            config.admin_doc_type = document.getElementById('admin_doc_type').value;
+            config.admin_doc_number = document.getElementById('admin_doc_number').value.trim();
+        }
+        return valid;
+    }
+    
+    function showError(id, customMsg) {
+        const el = document.getElementById(id);
+        if (customMsg) el.textContent = customMsg;
+        el.classList.add('visible');
+        el.previousElementSibling?.classList.add('error');
+    }
+    
+    function nextStep() {
+        if (!validateStep(currentStep)) return;
+        
+        if (currentStep === 1 && config.mode === 'client') {
+            currentStep = 4;
+        } else if (currentStep < totalSteps) {
+            currentStep++;
+        } else {
+            currentStep = 4;
+        }
+        updateSteps();
+    }
+    
+    function prevStep() {
+        if (currentStep > 1) {
+            currentStep--;
+            updateSteps();
+        }
+    }
+    
+    async function finish() {
+        if (currentStep < 4 && !validateStep(currentStep)) return;
+        
+        const btnFinish = document.getElementById('btn-finish');
+        btnFinish.disabled = true;
+        btnFinish.textContent = 'Configurando...';
+        
+        try {
+            const response = await fetch('/api/setup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify(config)
+            });
+            
+            const data = await response.json();
+            
+            if (!response.ok) {
+                throw new Error(data.error || 'Error en la configuración');
+            }
+            
+            currentStep = 4;
+            updateSteps();
+            
+            if (config.mode === 'server' && data.machine_key) {
+                document.getElementById('machine-key-box').style.display = 'block';
+                document.getElementById('machine-key-display').textContent = data.machine_key;
+            }
+            
+        } catch (err) {
+            btnFinish.disabled = false;
+            btnFinish.textContent = 'Finalizar';
+            alert('Error: ' + err.message);
+        }
+    }
+    
+    function copyMachineKey() {
+        const key = document.getElementById('machine-key-display').textContent;
+        navigator.clipboard.writeText(key).then(() => {
+            const btn = document.querySelector('.btn-copy');
+            const original = btn.textContent;
+            btn.textContent = '¡Copiado!';
+            btn.style.background = '#059669';
+            setTimeout(() => { btn.textContent = original; btn.style.background = '#10b981'; }, 2000);
+        });
+    }
+    
+    // Inicializar
+    updateSteps();
+})();
+</script>

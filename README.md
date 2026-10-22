@@ -23,14 +23,13 @@ La medida recomendada está a cargo del dueño del consultorio: activar el
 (BitLocker en Windows, LUKS en Linux). Esa es la única protección real del
 archivo en reposo en esta versión.
 
-Los **respaldos** sí salen cifrados con la llave del consultorio, de modo que un
-archivo de respaldo copiado fuera del consultorio es ilegible sin esa llave. La
-base viva y el respaldo no comparten ese tratamiento.
+Los **respaldos NO están cifrados** en la v1 (ver [ADR 0033](docs/adr/0033-respaldos-sin-cifrado.md)). El archivo de respaldo contiene la base de datos completa, los adjuntos y los documentos emitidos en claro, con sumas de verificación SHA-256 para detectar corrupción. Su protección depende de la **custodia física** del medio donde se guarde: un respaldo copiado a una carpeta sincronizada en la nube (OneDrive, Google Drive, Dropbox, etc.) deja las historias clínicas legibles en la nube. El producto advierte esto explícitamente en la interfaz y en la documentación.
 
 La decisión y sus consecuencias están documentadas en
-[ADR 0021](docs/adr/0021-sin-cifrado-de-la-base-viva.md). El cifrado de la base
-viva queda diferido, no descartado: el acceso a datos se mantiene preparado para
-añadirlo más adelante sin reescribir la aplicación.
+[ADR 0021](docs/adr/0021-sin-cifrado-de-la-base-viva.md) (base viva) y
+[ADR 0033](docs/adr/0033-respaldos-sin-cifrado.md) (respaldos). El cifrado de la base
+viva y de los respaldos queda diferido, no descartado: el acceso a datos se
+mantiene preparado para añadirlo más adelante sin reescribir la aplicación.
 
 ## Si se pierde la contraseña del administrador
 

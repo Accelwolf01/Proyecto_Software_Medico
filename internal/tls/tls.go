@@ -19,20 +19,20 @@ import (
 
 // CertPaths contiene las rutas de los archivos de certificados.
 type CertPaths struct {
-	CARoot      string // ca.pem (certificado de la CA)
-	CAKey       string // ca-key.pem (clave privada de la CA)
-	ServerCert  string // server.pem (certificado del servidor)
-	ServerKey   string // server-key.pem (clave del servidor)
+	CARoot     string // ca.pem (certificado de la CA)
+	CAKey      string // ca-key.pem (clave privada de la CA)
+	ServerCert string // server.pem (certificado del servidor)
+	ServerKey  string // server-key.pem (clave del servidor)
 }
 
 // EnsureCerts genera la CA y el certificado del servidor si no existen.
 // Devuelve las rutas y un *tls.Config listo para usar en http.Server.
 func EnsureCerts(dataDir string, hostnames ...string) (*CertPaths, error) {
 	paths := &CertPaths{
-		CARoot:      filepath.Join(dataDir, "ca.pem"),
-		CAKey:       filepath.Join(dataDir, "ca-key.pem"),
-		ServerCert:  filepath.Join(dataDir, "server.pem"),
-		ServerKey:   filepath.Join(dataDir, "server-key.pem"),
+		CARoot:     filepath.Join(dataDir, "ca.pem"),
+		CAKey:      filepath.Join(dataDir, "ca-key.pem"),
+		ServerCert: filepath.Join(dataDir, "server.pem"),
+		ServerKey:  filepath.Join(dataDir, "server-key.pem"),
 	}
 
 	// Si ya existen, cargar y validar
@@ -190,12 +190,12 @@ func createServerCert(caCert *x509.Certificate, caKey *rsa.PrivateKey, hostnames
 			OrganizationalUnit: []string{"Server"},
 			CommonName:         "consultorio.local",
 		},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().AddDate(2, 0, 0), // 2 años
-		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  ips,
-		DNSNames:     dnsNames,
+		NotBefore:   time.Now(),
+		NotAfter:    time.Now().AddDate(2, 0, 0), // 2 años
+		KeyUsage:    x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: ips,
+		DNSNames:    dnsNames,
 	}
 
 	certDER, err := x509.CreateCertificate(rand.Reader, template, caCert, &serverKey.PublicKey, caKey)

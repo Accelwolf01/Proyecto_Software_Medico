@@ -1,0 +1,54 @@
+Sistema de Consultorios Médicos - Instalador
+=============================================
+
+Este instalador configurará el Sistema de Consultorios en su computadora.
+
+¿Qué hace este instalador?
+--------------------------
+• Instala el programa "consultorios.exe" en la carpeta elegida
+• Crea la estructura de directorios para datos (pacientes, historia clínica, respaldos)
+• Opcionalmente: instala el servicio de Windows para inicio automático
+• Opcionalmente: configura la regla de Firewall para el puerto 8080
+• Al finalizar, abre el asistente de primer arranque en el navegador
+
+Requisitos previos
+------------------
+• Windows 10/11 (64 bits)
+• Permisos de administrador (para instalar servicio y configurar firewall)
+• Red local funcional (para modo cliente/servidor)
+
+IMPORTANTE - ANTES DE INSTALAR
+------------------------------
+1. Si ya tiene una instalación previa, el instalador le preguntará si desea
+   conservar los datos existentes (pacientes, historia clínica, respaldos).
+
+2. Para modo SERVIDOR: esta máquina será la que guarde la base de datos.
+   Debe estar encendida y conectada a la red para que los clientes funcionen.
+
+3. Para modo CLIENTE: necesitará la dirección del servidor (ej: https://192.168.1.50:8080)
+   y la clave de emparejamiento que le dará el administrador del servidor.
+
+4. Los respaldos NO están cifrados. Contienen historias clínicas legibles.
+   Su protección depende de la custodia física del disco donde se guarden.
+   NO use carpetas sincronizadas en la nube (OneDrive, Google Drive, Dropbox).
+
+Después de la instalación
+-------------------------
+1. Se abrirá el navegador con el asistente de 3 pasos:
+   - Paso 1: Elegir modo (Servidor / Cliente)
+   - Paso 2: Elegir perfil (Médico / Odontológico / Mixto) - solo servidor
+   - Paso 3: Crear el usuario administrador
+
+2. Al finalizar como SERVIDOR, se mostrará una CLAVE DE MÁQUINA.
+   Guárdela en lugar seguro: la necesitará para emparejar clientes.
+
+3. Para agregar clientes: instale el programa en otras máquinas de la red,
+   elija "Cliente" e ingrese la dirección del servidor + la clave.
+
+Soporte y documentación
+-----------------------
+• Manual de respaldo y restauración: docs/procedimiento-respaldo-restauracion.md
+• Decisiones de arquitectura: docs/adr/
+• Hoja de ruta del proyecto: odd/tasks/sistema-consultorios-v1.md
+
+¿Duda? Consulte la documentación antes de continuar.

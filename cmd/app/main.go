@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/appointments"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/audit"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/backup"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/client"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
@@ -62,11 +64,35 @@ func main() {
 		return
 	}
 
+	// Comando de restauración desde respaldo (T8.3)
+	if len(os.Args) > 1 && os.Args[1] == "restore" {
+		if err := runRestore(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("no se pudo restaurar el respaldo: %v", err)
+		}
+		return
+	}
+
+	// Comando de promoción cliente → servidor (T8.4): restaura backup y arranca como servidor.
+	if len(os.Args) > 1 && os.Args[1] == "promote" {
+		if err := runPromote(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("no se pudo promover a servidor: %v", err)
+		}
+		return
+	}
+
 	// El rescate del administrador es un subcomando, no una opción del servidor:
 	// tiene que poder ejecutarse con el servidor detenido y sin arrancar nada más.
 	if len(os.Args) > 1 && os.Args[1] == recoveryCommand {
 		if err := runRecovery(ctx, os.Args[2:]); err != nil {
 			log.Fatalf("no se pudo rescatar al administrador: %v", err)
+		}
+		return
+	}
+
+	// Comando de limpieza de mantenimiento (T8.11): purga sesiones expiradas, temp files.
+	if len(os.Args) > 1 && os.Args[1] == "cleanup" {
+		if err := runCleanup(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("limpieza falló: %v", err)
 		}
 		return
 	}
@@ -155,6 +181,26 @@ func run(ctx context.Context) error {
 	deliverySvc := documents.NewDeliveryService(db, writer)
 	historySvc := historycopy.NewService(db, abs, patientSvc, clinicalSvc, attachmentSvc, writer)
 
+	// Servicio de respaldo (T8.2 - a demanda, T8.3 - restore flow, T8.7 - copia externa)
+	backupsDir := filepath.Join(abs, "backups")
+	backupSvc := server.NewBackupService(abs, backupsDir)
+
+	// Cargar configuración de copia externa guardada en system_config (T8.7).
+	var extCfgJSON string
+	_ = db.QueryRowContext(ctx, `SELECT value FROM system_config WHERE key = 'backup_external_copy_config'`).Scan(&extCfgJSON)
+	if extCfgJSON != "" {
+		var extCfg backup.ExternalCopyConfig
+		if err := json.Unmarshal([]byte(extCfgJSON), &extCfg); err == nil {
+			backupSvc.SetExternalCopyConfig(&extCfg)
+			if extCfg.Enabled {
+				log.Printf("Copia externa automática habilitada: %s", extCfg.DestPath)
+				if extCfg.WarnIfCloud && backup.IsCloudSyncPath(extCfg.DestPath) {
+					log.Printf("ADVERTENCIA: El destino externo parece carpeta sincronizada en nube. Los respaldos NO están cifrados.")
+				}
+			}
+		}
+	}
+
 	// La inmutabilidad no solo se impide, se comprueba (art. 18). Al arrancar se
 	// verifican el encadenamiento de la bitácora y el de los registros clínicos
 	// firmados. No se aborta a propósito: un consultorio no puede quedar
@@ -181,8 +227,8 @@ func run(ctx context.Context) error {
 	}
 
 	srv := &http.Server{
-		Addr:      *addr,
-		Handler:   server.New(server.Options{
+		Addr: *addr,
+		Handler: server.New(server.Options{
 			DB:                server.DBPinger{DB: db},
 			Static:            web.FS,
 			Version:           version.Version,
@@ -202,6 +248,7 @@ func run(ctx context.Context) error {
 			Issuing:           issuingSvc,
 			Deliveries:        deliverySvc,
 			HistoryDeliveries: historySvc,
+			Backup:            backupSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
