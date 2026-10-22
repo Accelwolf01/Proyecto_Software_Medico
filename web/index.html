@@ -13,26 +13,139 @@
       <p class="subtitulo" role="status">Comprobando el estado del servidor…</p>
     </section>
 
-    <section id="vista-arranque" class="tarjeta oculto">
-      <h1 class="titulo">Configuración inicial</h1>
-      <p class="subtitulo">Todavía no existe ninguna cuenta. Cree el primer superadministrador para empezar.</p>
-      <form id="form-arranque" class="formulario" novalidate>
-        <label>Nombre completo
-          <input name="full_name" autocomplete="name" required>
-        </label>
-        <label>Nombre de usuario
-          <input name="username" autocomplete="username" required>
-        </label>
-        <label>Contraseña
-          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
-        </label>
-        <button type="submit">Crear superadministrador</button>
-        <p class="aviso aviso--error" data-error="form-arranque" role="alert"></p>
-      </form>
-    </section>
+    <!-- Asistente de configuración inicial (T9.3). Tres pasos para el equipo
+         servidor; el cliente elige modo y se empareja en un solo paso. -->
+    <section id="vista-setup" class="tarjeta oculto">
+      <div class="wizard-container">
+        <div class="header">
+          <h1>Configuración inicial</h1>
+          <p>Todavía no existe ninguna cuenta. Este asistente prepara el equipo.</p>
+        </div>
 
-    <!-- Vista de asistente completo (primer arranque guiado) -->
-    <section id="vista-setup" class="oculto"></section>
+        <div class="steps" id="setup-pasos">
+          <div class="step" data-step="1">
+            <div class="step-circle">1</div>
+            <span class="step-label">Modo</span>
+          </div>
+          <div class="step" data-step="2">
+            <div class="step-circle">2</div>
+            <span class="step-label">Perfil</span>
+          </div>
+          <div class="step" data-step="3">
+            <div class="step-circle">3</div>
+            <span class="step-label">Administrador</span>
+          </div>
+        </div>
+
+        <form id="form-setup" class="content" novalidate>
+          <div class="panel active" data-panel="1">
+            <h2>¿Cómo se va a usar este equipo?</h2>
+            <p class="subtitle">El servidor guarda los datos; el cliente se conecta a un servidor que ya existe.</p>
+
+            <div class="radio-group" id="setup-modos">
+              <label class="radio-option selected" data-value="server">
+                <input type="radio" name="mode" value="server" checked>
+                <span class="icon" aria-hidden="true">🖥️</span>
+                <span class="title">Servidor</span>
+                <span class="desc">Este equipo guarda la base de datos</span>
+              </label>
+              <label class="radio-option" data-value="client">
+                <input type="radio" name="mode" value="client">
+                <span class="icon" aria-hidden="true">💻</span>
+                <span class="title">Cliente</span>
+                <span class="desc">Se conecta a otro servidor</span>
+              </label>
+            </div>
+
+            <div id="setup-campos-cliente" class="oculto">
+              <div class="form-group">
+                <label for="setup-direccion">Dirección del servidor</label>
+                <input id="setup-direccion" name="server_address" placeholder="https://192.168.1.50:8080" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label for="setup-clave-servidor">Clave de emparejamiento</label>
+                <input id="setup-clave-servidor" name="server_key" placeholder="La clave que le dio el administrador del servidor" autocomplete="off">
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="2">
+            <h2>Tipo de consultorio</h2>
+            <p class="subtitle">El perfil habilita las especialidades que correspondan. Se puede cambiar después.</p>
+
+            <div class="radio-group" id="setup-perfiles">
+              <label class="radio-option selected" data-value="mixed">
+                <input type="radio" name="profile" value="mixed" checked>
+                <span class="icon" aria-hidden="true">🏥</span>
+                <span class="title">Mixto</span>
+                <span class="desc">Medicina y odontología</span>
+              </label>
+              <label class="radio-option" data-value="medical">
+                <input type="radio" name="profile" value="medical">
+                <span class="icon" aria-hidden="true">🩺</span>
+                <span class="title">Médico</span>
+                <span class="desc">Solo medicina</span>
+              </label>
+              <label class="radio-option" data-value="dental">
+                <input type="radio" name="profile" value="dental">
+                <span class="icon" aria-hidden="true">🦷</span>
+                <span class="title">Odontológico</span>
+                <span class="desc">Solo odontología</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="3">
+            <h2>Cuenta del administrador</h2>
+            <p class="subtitle">Esta cuenta tiene acceso total. Las demás cuentas se crean después, dentro del sistema.</p>
+
+            <div class="form-group">
+              <label for="setup-nombre">Nombre completo</label>
+              <input id="setup-nombre" name="full_name" autocomplete="name">
+            </div>
+            <div class="form-group">
+              <label for="setup-usuario">Usuario</label>
+              <input id="setup-usuario" name="username" autocomplete="username">
+            </div>
+            <div class="form-group">
+              <label for="setup-clave">Contraseña</label>
+              <input id="setup-clave" name="password" type="password" autocomplete="new-password" minlength="8">
+            </div>
+            <div class="form-group">
+              <label for="setup-clave-2">Repetir la contraseña</label>
+              <input id="setup-clave-2" name="password_confirm" type="password" autocomplete="new-password" minlength="8">
+            </div>
+          </div>
+
+          <div class="panel" data-panel="fin" id="setup-fin">
+            <div class="success-state">
+              <div class="icon" aria-hidden="true">✅</div>
+              <h2 id="setup-fin-titulo">Configuración completada</h2>
+              <p id="setup-fin-texto"></p>
+
+              <div class="machine-key-box oculto" id="setup-clave-bloque">
+                <h3>Clave del servidor</h3>
+                <div class="key" id="setup-clave-servidor-valor"></div>
+                <div class="actions">
+                  <button class="btn-copy" type="button" id="setup-copiar-clave">Copiar la clave</button>
+                </div>
+                <p class="subtitle">Guárdela en lugar seguro: la necesitan los equipos cliente para emparejarse y no se vuelve a mostrar.</p>
+              </div>
+
+              <button class="btn btn-primary" type="button" id="setup-entrar">Empezar a usar el sistema</button>
+            </div>
+          </div>
+
+          <p class="aviso aviso--error" data-error="form-setup" role="alert"></p>
+
+          <div class="btn-group">
+            <button class="btn btn-secondary oculto" type="button" id="setup-atras">Atrás</button>
+            <button class="btn btn-primary" type="button" id="setup-siguiente">Siguiente</button>
+            <button class="btn btn-primary oculto" type="submit" id="setup-finalizar">Finalizar</button>
+          </div>
+        </form>
+      </div>
+    </section>
 
     <section id="vista-login" class="tarjeta oculto">
       <h1 class="titulo">Iniciar sesión</h1>

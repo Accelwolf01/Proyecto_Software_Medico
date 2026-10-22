@@ -51,7 +51,6 @@ Source: "installer\service_install.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "installer\service_uninstall.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "installer\firewall_add.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "installer\firewall_remove.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "installer\first_run.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Iniciar servidor de consultorios"

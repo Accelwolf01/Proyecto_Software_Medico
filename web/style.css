@@ -235,7 +235,7 @@ body.app-abierta .lienzo {
 .bloqueo-nombre {
   margin: 0 0 1.25rem;
   font-size: 1.05rem;
-  font-weight: 650.
+  font-weight: 650;
 }
 
 .separador {
@@ -314,7 +314,7 @@ body.app-abierta .lienzo {
   gap: 0.5rem;
   color: var(--color-text);
   font-size: 0.85rem;
-  font-weight: 550.
+  font-weight: 550;
 }
 
 .formulario .casilla input {
@@ -438,7 +438,7 @@ body.app-abierta .lienzo {
   height: 100vh;
   padding: 1.4rem 1rem 1rem;
   background: linear-gradient(180deg, var(--color-surface), var(--color-surface-2));
-  border-right: 1px solid var(--color-border).
+  border-right: 1px solid var(--color-border);
 }
 
 .marca-bloque {
@@ -476,86 +476,86 @@ body.app-abierta .lienzo {
 
 .marca-icono::after {
   width: 4px;
-  height: 16px.
+  height: 16px;
 }
 
 .marca-texto {
   display: grid;
-  line-height: 1.15.
+  line-height: 1.15;
 }
 
 .marca {
   font-size: 0.98rem;
-  font-weight: 700.
-  letter-spacing: -0.01em.
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .marca-sub {
   color: var(--color-muted);
-  font-size: 0.72rem.
-  font-weight: 550.
-  letter-spacing: 0.02em.
+  font-size: 0.72rem;
+  font-weight: 550;
+  letter-spacing: 0.02em;
 }
 
 .pestanas {
   display: flex;
-  flex: 1.
-  flex-direction: column.
-  gap: 0.18rem.
-  min-height: 0.
-  overflow-y: auto.
-  padding: 0.15rem.
+  flex: 1;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.15rem;
 }
 
 .pestana {
-  position: relative.
-  display: flex.
-  align-items: center.
-  gap: 0.65rem.
-  width: 100%.
-  padding: 0.58rem 0.7rem.
-  color: var(--color-muted).
-  background: transparent.
-  border: none.
-  border-radius: var(--radio-sm).
-  font: inherit.
-  font-size: 0.87rem.
-  font-weight: 550.
-  text-align: left.
-  cursor: pointer.
-  transition: background-color 120ms ease, color 120ms ease.
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.58rem 0.7rem;
+  color: var(--color-muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.87rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .pestana::before {
-  content: "".
-  flex: none.
-  width: 18px.
-  height: 18px.
-  background-color: currentColor.
-  -webkit-mask-image: var(--icono).
-  mask-image: var(--icono).
-  -webkit-mask-repeat: no-repeat.
-  mask-repeat: no-repeat.
-  -webkit-mask-position: center.
-  mask-position: center.
-  -webkit-mask-size: contain.
-  mask-size: contain.
-  opacity: 0.85.
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background-color: currentColor;
+  -webkit-mask-image: var(--icono);
+  mask-image: var(--icono);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  opacity: 0.85;
 }
 
 .pestana:hover {
-  color: var(--color-text).
-  background: var(--color-hover).
+  color: var(--color-text);
+  background: var(--color-hover);
 }
 
 .pestana.activa {
-  color: var(--color-accent).
-  background: var(--color-accent-soft).
-  font-weight: 650.
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-weight: 650;
 }
 
 .pestana.activa::before {
-  opacity: 1.
+  opacity: 1;
 }
 
 .pestana[data-seccion="patients"] {
@@ -599,1005 +599,1005 @@ body.app-abierta .lienzo {
 }
 
 .usuario-bloque {
-  display: grid.
-  gap: 0.55rem.
-  padding-top: 0.9rem.
-  border-top: 1px solid var(--color-border).
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .usuario {
-  display: flex.
-  align-items: center.
-  gap: 0.6rem.
-  min-width: 0.
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
 }
 
 .avatar {
-  flex: none.
-  width: 32px.
-  height: 32px.
-  border-radius: 50%.
-  background-color: var(--color-accent-soft).
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23236f89' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M5 20a7 7 0 0 1 14 0'/%3E%3C/svg%3E").
-  background-repeat: no-repeat.
-  background-position: center.
-  background-size: 18px.
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--color-accent-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23236f89' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M5 20a7 7 0 0 1 14 0'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 18px;
 }
 
 .usuario-datos {
-  display: grid.
-  min-width: 0.
-  line-height: 1.2.
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
 }
 
 .usuario-etiqueta {
-  color: var(--color-muted).
-  font-size: 0.68rem.
-  font-weight: 600.
-  letter-spacing: 0.04em.
-  text-transform: uppercase.
+  color: var(--color-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 #usuario-nombre {
-  overflow: hidden.
-  font-size: 0.84rem.
-  font-weight: 650.
-  text-overflow: ellipsis.
-  white-space: nowrap.
+  overflow: hidden;
+  font-size: 0.84rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .usuario-acciones {
-  display: flex.
-  gap: 0.25rem.
+  display: flex;
+  gap: 0.25rem;
 }
 
 .app-contenido {
-  min-width: 0.
-  padding: 2.25rem clamp(1.25rem, 4vw, 3rem) 4rem.
+  min-width: 0;
+  padding: 2.25rem clamp(1.25rem, 4vw, 3rem) 4rem;
 }
 
 .contenido {
-  width: 100%.
-  max-width: 72rem.
-  margin: 0 auto.
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
 }
 
 .seccion-titulo {
-  margin: 0 0 1.5rem.
-  font-size: 1.65rem.
-  line-height: 1.2.
+  margin: 0 0 1.5rem;
+  font-size: 1.65rem;
+  line-height: 1.2;
 }
 
 /* --- Tablas --- */
 
 .tabla {
-  width: 100%.
-  overflow: hidden.
-  text-align: left.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-collapse: separate.
-  border-spacing: 0.
-  border-radius: var(--radio-lg).
-  box-shadow: var(--sombra-tarjeta).
-  font-size: 0.9rem.
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-tarjeta);
+  font-size: 0.9rem;
 }
 
 .tabla th {
-  padding: 0.7rem 1rem.
-  color: var(--color-muted).
-  background: var(--color-surface-2).
-  border-bottom: 1px solid var(--color-border).
-  font-size: 0.7rem.
-  font-weight: 700.
-  letter-spacing: 0.06em.
-  text-transform: uppercase.
-  white-space: nowrap.
+  padding: 0.7rem 1rem;
+  color: var(--color-muted);
+  background: var(--color-surface-2);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .tabla td {
-  padding: 0.85rem 1rem.
-  border-bottom: 1px solid var(--color-border).
-  vertical-align: middle.
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
 }
 
 .tabla tbody tr:last-child td {
-  border-bottom: none.
+  border-bottom: none;
 }
 
 .tabla tbody tr {
-  transition: background-color 100ms ease.
+  transition: background-color 100ms ease;
 }
 
 .tabla tbody tr:hover {
-  background: var(--color-hover).
+  background: var(--color-hover);
 }
 
 .tabla a {
-  color: var(--color-accent).
-  font-weight: 600.
-  text-decoration: none.
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .tabla a:hover {
-  text-decoration: underline.
+  text-decoration: underline;
 }
 
 .panel .tabla {
-  border: none.
-  border-radius: 0.
-  box-shadow: none.
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .panel .tabla th {
-  background: transparent.
-  padding-left: 0.
+  background: transparent;
+  padding-left: 0;
 }
 
 .panel .tabla td {
-  padding-left: 0.
+  padding-left: 0;
 }
 
 .panel .tabla th:last-child,
 .panel .tabla td:last-child {
-  padding-right: 0.
+  padding-right: 0;
 }
 
 .acciones {
-  display: flex.
-  flex-wrap: wrap.
-  gap: 0.4rem.
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 /* --- Paneles y bloques --- */
 
 .panel {
-  margin-top: 1.5rem.
-  padding: 1.5rem.
-  text-align: left.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-lg).
-  box-shadow: var(--sombra-tarjeta).
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  text-align: left;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-tarjeta);
 }
 
 .panel h3 {
-  margin-bottom: 0.35rem.
-  font-size: 1.15rem.
+  margin-bottom: 0.35rem;
+  font-size: 1.15rem;
 }
 
 .panel h4 {
-  margin: 1.4rem 0 0.55rem.
-  font-size: 0.98rem.
+  margin: 1.4rem 0 0.55rem;
+  font-size: 0.98rem;
 }
 
 .panel > p {
-  color: var(--color-muted).
-  font-size: 0.88rem.
+  color: var(--color-muted);
+  font-size: 0.88rem;
 }
 
 .panel-ficha {
-  max-width: 60rem.
-  margin: 1.75rem auto 0.
+  max-width: 60rem;
+  margin: 1.75rem auto 0;
 }
 
 .panel-ficha .formulario {
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)).
-  align-items: start.
-  max-width: none.
-  margin: 0.
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: start;
+  max-width: none;
+  margin: 0;
 }
 
 .panel-ficha .formulario > button,
 .panel-ficha .formulario > .aviso {
-  grid-column: 1 / -1.
+  grid-column: 1 / -1;
 }
 
 .panel-historia .formulario--atencion {
-  max-width: 42rem.
-  margin: 0.
+  max-width: 42rem;
+  margin: 0;
 }
 
 .lista-permisos {
-  display: grid.
-  gap: 0.35rem.
-  margin: 0 0 1rem.
-  padding: 0.
-  list-style: none.
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
 }
 
 .lista-permisos li {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 1rem.
-  padding: 0.45rem 0.7rem.
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .grupo-permisos {
-  display: grid.
-  gap: 0.35rem.
-  margin: 0 0 1rem.
-  padding: 0.85rem.
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
 }
 
 .grupo-permisos legend {
-  padding: 0 0.35rem.
-  color: var(--color-accent).
-  font-size: 0.82rem.
-  font-weight: 700.
+  padding: 0 0.35rem;
+  color: var(--color-accent);
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .barra-filtros {
-  display: flex.
-  flex-wrap: wrap.
-  gap: 0.5rem.
-  margin-bottom: 1rem.
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
 }
 
 .barra-filtros .boton {
-  display: inline-flex.
-  text-decoration: none.
+  display: inline-flex;
+  text-decoration: none;
 }
 
 .barra-busqueda {
-  display: flex.
-  flex-wrap: wrap.
-  gap: 0.5rem.
-  margin-bottom: 1.25rem.
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
 }
 
 .barra-busqueda input[type="search"] {
-  flex: 1 1 16rem.
-  min-height: 2.65rem.
-  padding: 0.55rem 0.9rem.
-  color: var(--color-text).
-  background: var(--color-surface).
-  border: 1px solid var(--color-border-strong).
-  border-radius: var(--radio-md).
-  font: inherit.
-  font-size: 0.92rem.
+  flex: 1 1 16rem;
+  min-height: 2.65rem;
+  padding: 0.55rem 0.9rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radio-md);
+  font: inherit;
+  font-size: 0.92rem;
 }
 
 .barra-busqueda input[type="search"]:focus {
-  outline: none.
-  border-color: var(--color-accent).
-  box-shadow: 0 0 0 3px var(--color-accent-ring).
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
 }
 
 .autorizacion {
-  margin: 0.5rem 0.
-  padding: 0.65rem 0.8rem.
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .aviso-privacidad {
-  margin-top: 1.5rem.
-  padding-top: 1rem.
-  border-top: 1px solid var(--color-border).
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .aviso-vigente,
 .entregas-aviso {
-  margin-bottom: 1rem.
+  margin-bottom: 1rem;
 }
 
 .aviso-texto {
-  margin: 0.5rem 0.
-  padding: 0.5rem 0.75rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .aviso-texto summary {
-  cursor: pointer.
-  color: var(--color-muted).
+  cursor: pointer;
+  color: var(--color-muted);
 }
 
 .aviso-texto pre {
-  margin: 0.5rem 0 0.
-  white-space: pre-wrap.
-  word-break: break-word.
-  font-family: inherit.
-  font-size: 0.9rem.
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 0.9rem;
 }
 
 .formulario-aviso .formulario {
-  margin-top: 0.5rem.
+  margin-top: 0.5rem;
 }
 
 .entrega-aviso {
-  margin: 0.5rem 0.
-  padding: 0.65rem 0.8rem.
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .entrega-aviso p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 .copia-historia {
-  margin-top: 1.5rem.
-  padding-top: 1rem.
-  border-top: 1px solid var(--color-border).
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .formulario-copia,
 .copias-historia {
-  margin-bottom: 1rem.
+  margin-bottom: 1rem;
 }
 
 .copias-historia h5,
 .formulario-copia h5 {
-  margin: 0.75rem 0 0.25rem.
+  margin: 0.75rem 0 0.25rem;
 }
 
 .entrega-copia {
-  margin: 0.5rem 0.
-  padding: 0.65rem 0.8rem.
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .entrega-copia p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 .entrega-copia .boton {
-  margin-top: 0.4rem.
+  margin-top: 0.4rem;
 }
 
 .especialidad {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 0.5rem.
-  padding: 0.5rem 0.
-  border-bottom: 1px solid var(--color-border).
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
 }
 
 /* --- Historia clínica --- */
 
 .historia-linea {
-  display: grid.
-  gap: 0.9rem.
-  margin: 1.1rem 0.
+  display: grid;
+  gap: 0.9rem;
+  margin: 1.1rem 0;
 }
 
 .historia-entrada {
-  padding: 1rem 1.1rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
+  padding: 1rem 1.1rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
 }
 
 .historia-entrada:hover {
-  border-color: var(--color-border-strong).
+  border-color: var(--color-border-strong);
 }
 
 .historia-entrada__cabecera {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 0.6rem.
-  margin-bottom: 0.55rem.
-  color: var(--color-muted).
-  font-size: 0.78rem.
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+  color: var(--color-muted);
+  font-size: 0.78rem;
 }
 
 .historia-texto {
-  margin: 0 0 0.6rem.
-  font-size: 0.92rem.
-  line-height: 1.6.
-  white-space: pre-wrap.
+  margin: 0 0 0.6rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 .insignia {
-  display: inline-flex.
-  align-items: center.
-  padding: 0.18rem 0.6rem.
-  border-radius: 999px.
-  font-size: 0.7rem.
-  font-weight: 700.
-  letter-spacing: 0.02em.
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .insignia--firmada {
-  color: var(--color-ok).
-  background: var(--color-ok-soft).
+  color: var(--color-ok);
+  background: var(--color-ok-soft);
 }
 
 .insignia--borrador {
-  color: var(--color-fail).
-  background: var(--color-fail-soft).
+  color: var(--color-fail);
+  background: var(--color-fail-soft);
 }
 
 .insignia--aclaracion {
-  color: var(--color-accent).
-  background: var(--color-accent-soft).
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 .historia-aclaracion {
-  margin-top: 0.8rem.
-  margin-left: 1.1rem.
-  padding: 0.7rem 0.85rem.
-  background: var(--color-surface).
-  border-left: 3px solid var(--color-accent).
-  border-radius: 0 var(--radio-sm) var(--radio-sm) 0.
+  margin-top: 0.8rem;
+  margin-left: 1.1rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--color-surface);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 0 var(--radio-sm) var(--radio-sm) 0;
 }
 
 .historia-aclaracion p {
-  margin: 0.2rem 0.
-  white-space: pre-wrap.
+  margin: 0.2rem 0;
+  white-space: pre-wrap;
 }
 
 .historia-aclaracion__titulo {
-  color: var(--color-accent).
-  font-weight: 700.
+  color: var(--color-accent);
+  font-weight: 700;
 }
 
 .formulario--aclaracion {
-  max-width: none.
-  margin-top: 0.8rem.
+  max-width: none;
+  margin-top: 0.8rem;
 }
 
 /* --- Alergias y antecedentes --- */
 
 .antecedentes {
-  margin: 0 0 1.25rem.
-  padding: 1rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
 }
 
 .alergias-vigentes {
-  display: grid.
-  gap: 0.5rem.
-  margin: 0.5rem 0 1rem.
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
 }
 
 .alergia {
-  padding: 0.7rem 0.85rem.
-  background: var(--color-fail-soft).
-  border: 1px solid var(--color-fail-border).
-  border-left: 4px solid var(--color-fail).
-  border-radius: var(--radio-sm).
+  padding: 0.7rem 0.85rem;
+  background: var(--color-fail-soft);
+  border: 1px solid var(--color-fail-border);
+  border-left: 4px solid var(--color-fail);
+  border-radius: var(--radio-sm);
 }
 
 .alergia p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 .alergia__sustancia {
-  color: var(--color-fail).
-  font-weight: 700.
+  color: var(--color-fail);
+  font-weight: 700;
 }
 
 .alergias-vigentes__vacio {
-  margin: 0.
-  color: var(--color-muted).
+  margin: 0;
+  color: var(--color-muted);
 }
 
 .antecedentes-vigentes {
-  display: grid.
-  gap: 0.35rem.
-  margin-bottom: 0.75rem.
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
 }
 
 .antecedentes h5 {
-  margin: 0.9rem 0 0.4rem.
-  color: var(--color-muted).
-  font-size: 0.74rem.
-  font-weight: 700.
-  letter-spacing: 0.05em.
-  text-transform: uppercase.
+  margin: 0.9rem 0 0.4rem;
+  color: var(--color-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .antecedente {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 0.5rem.
-  padding: 0.45rem 0.55rem.
-  border-bottom: 1px solid var(--color-border).
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .antecedente:last-child {
-  border-bottom: none.
+  border-bottom: none;
 }
 
 .antecedente p {
-  margin: 0.
+  margin: 0;
 }
 
 .antecedentes-historial {
-  margin-top: 0.5rem.
+  margin-top: 0.5rem;
 }
 
 .antecedentes-historial summary {
-  color: var(--color-muted).
-  font-size: 0.84rem.
-  font-weight: 600.
-  cursor: pointer.
+  color: var(--color-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* --- Adjuntos de la atención --- */
 
 .adjuntos {
-  margin-top: 0.7rem.
-  padding-top: 0.6rem.
-  border-top: 1px dashed var(--color-border).
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--color-border);
 }
 
 .adjuntos h5 {
-  margin: 0 0 0.35rem.
-  color: var(--color-muted).
-  font-size: 0.74rem.
-  font-weight: 700.
-  letter-spacing: 0.05em.
-  text-transform: uppercase.
+  margin: 0 0 0.35rem;
+  color: var(--color-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .adjuntos__lista {
-  display: grid.
-  gap: 0.2rem.
-  margin-bottom: 0.5rem.
+  display: grid;
+  gap: 0.2rem;
+  margin-bottom: 0.5rem;
 }
 
 .adjunto {
-  display: flex.
-  flex-wrap: wrap.
-  align-items: baseline.
-  gap: 0.4rem.
-  font-size: 0.86rem.
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.86rem;
 }
 
 .formulario--adjunto {
-  display: flex.
-  flex-wrap: wrap.
-  align-items: end.
-  gap: 0.6rem.
-  max-width: none.
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  max-width: none;
 }
 
 .formulario--adjunto label {
-  display: grid.
-  gap: 0.3rem.
-  color: var(--color-muted).
-  font-size: 0.8rem.
-  font-weight: 650.
+  display: grid;
+  gap: 0.3rem;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  font-weight: 650;
 }
 
 .formulario--adjunto input[type="file"] {
-  font: inherit.
+  font: inherit;
 }
 
 /* --- Plantillas de atención y documentos --- */
 
 .plantilla-campos {
-  display: grid.
-  gap: 1rem.
+  display: grid;
+  gap: 1rem;
 }
 
 .barra-plantilla {
-  margin: 0.4rem 0 0.5rem.
+  margin: 0.4rem 0 0.5rem;
 }
 
 .barra-plantilla select {
-  min-width: 18rem.
-  min-height: 2.65rem.
-  padding: 0.55rem 0.8rem.
-  color: var(--color-text).
-  background: var(--color-surface).
-  border: 1px solid var(--color-border-strong).
-  border-radius: var(--radio-md).
-  font: inherit.
+  min-width: 18rem;
+  min-height: 2.65rem;
+  padding: 0.55rem 0.8rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radio-md);
+  font: inherit;
 }
 
 .tabla--plantilla input,
 .tabla--plantilla select {
-  width: 100%.
-  padding: 0.4rem 0.5rem.
-  color: var(--color-text).
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
-  font: inherit.
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font: inherit;
 }
 
 .tabla--plantilla td {
-  vertical-align: top.
+  vertical-align: top;
 }
 
 .version-cabecera {
-  display: flex.
-  flex-wrap: wrap.
-  align-items: baseline.
-  gap: 0.35rem 0.9rem.
-  margin: 0.6rem 0.
-  padding: 0.7rem 0.85rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-left: 3px solid var(--color-accent).
-  border-radius: 0 var(--radio-sm) var(--radio-sm) 0.
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.9rem;
+  margin: 0.6rem 0;
+  padding: 0.7rem 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 0 var(--radio-sm) var(--radio-sm) 0;
 }
 
 .version-cabecera strong {
-  font-size: 1rem.
+  font-size: 1rem;
 }
 
 .version-hash {
-  overflow-wrap: anywhere.
-  color: var(--color-muted).
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace.
-  font-size: 0.74rem.
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
 }
 
 .version-cuerpo {
-  margin: 0.6rem 0.
-  padding: 1rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
-  font-family: inherit.
-  font-size: 0.92rem.
-  line-height: 1.6.
-  white-space: pre-wrap.
-  overflow-wrap: anywhere.
+  margin: 0.6rem 0;
+  padding: 1rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .formulario--plantilla textarea {
-  min-height: 12rem.
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace.
-  font-size: 0.87rem.
-  line-height: 1.55.
+  min-height: 12rem;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.87rem;
+  line-height: 1.55;
 }
 
 .versiones {
-  display: grid.
-  gap: 0.5rem.
-  margin-top: 0.75rem.
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
 .version {
-  padding: 0.7rem 0.85rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  padding: 0.7rem 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .version p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 .version .boton {
-  margin-top: 0.4rem.
+  margin-top: 0.4rem;
 }
 
 .formulario--documento {
-  max-width: 46rem.
+  max-width: 46rem;
 }
 
 .formulario--documento textarea {
-  min-height: 3.4rem.
-  padding: 0.55rem 0.8rem.
-  color: var(--color-text).
-  background: var(--color-surface).
-  border: 1px solid var(--color-border-strong).
-  border-radius: var(--radio-md).
-  font: inherit.
-  resize: vertical.
+  min-height: 3.4rem;
+  padding: 0.55rem 0.8rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radio-md);
+  font: inherit;
+  resize: vertical;
 }
 
 .campos-emision {
-  display: grid.
-  gap: 0.6rem.
+  display: grid;
+  gap: 0.6rem;
 }
 
 .resultados-paciente {
-  display: grid.
-  gap: 0.35rem.
+  display: grid;
+  gap: 0.35rem;
 }
 
 .resultado-paciente {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 1rem.
-  padding: 0.55rem 0.75rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
 }
 
 .resultado-documento {
-  margin-top: 0.75rem.
-  padding: 0.9rem.
-  background: var(--color-accent-soft).
-  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent).
-  border-radius: var(--radio-md).
+  margin-top: 0.75rem;
+  padding: 0.9rem;
+  background: var(--color-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  border-radius: var(--radio-md);
 }
 
 .resultado-documento .boton {
-  display: inline-flex.
-  margin-top: 0.4rem.
-  text-decoration: none.
+  display: inline-flex;
+  margin-top: 0.4rem;
+  text-decoration: none;
 }
 
 .detalle-documento {
-  margin-top: 0.75rem.
+  margin-top: 0.75rem;
 }
 
 .tabla a.boton {
-  text-decoration: none.
+  text-decoration: none;
 }
 
 /* --- Rectificación administrativa --- */
 
 .rectificacion {
-  margin-top: 1.25rem.
-  padding: 1rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
+  margin-top: 1.25rem;
+  padding: 1rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
 }
 
 .rectificacion h4 {
-  margin: 0 0 0.35rem.
+  margin: 0 0 0.35rem;
 }
 
 .rectificacion-historial {
-  display: grid.
-  gap: 0.5rem.
-  margin: 0.5rem 0 1rem.
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
 }
 
 .correccion {
-  padding: 0.7rem 0.85rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-left: 3px solid var(--color-accent).
-  border-radius: 0 var(--radio-sm) var(--radio-sm) 0.
+  padding: 0.7rem 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 0 var(--radio-sm) var(--radio-sm) 0;
 }
 
 .correccion p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 .correccion__cabecera {
-  font-weight: 700.
+  font-weight: 700;
 }
 
 .correccion__cambios {
-  margin: 0.35rem 0 0.
-  padding-left: 1.1rem.
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
 }
 
 .correccion__cambios li {
-  margin: 0.1rem 0.
+  margin: 0.1rem 0;
 }
 
 .formulario--correccion {
-  max-width: none.
+  max-width: none;
 }
 
 /* --- Agenda --- */
 
 .agenda {
-  display: flex.
-  flex-direction: column.
-  gap: 0.85rem.
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
 }
 
 .agenda-rotulo {
-  margin: 0.
-  font-size: 1.02rem.
-  font-weight: 650.
-  text-transform: capitalize.
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  text-transform: capitalize;
 }
 
 .agenda-nota {
-  margin: 0.
+  margin: 0;
 }
 
 .barra-agenda {
-  display: flex.
-  flex-wrap: wrap.
-  align-items: center.
-  gap: 0.55rem.
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
 }
 
 .barra-agenda__grupo {
-  display: flex.
-  align-items: center.
-  gap: 0.3rem.
-  padding: 0.2rem 0.35rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: 999px.
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.35rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
 }
 
 .barra-agenda__grupo input[type="date"] {
-  min-width: 9.5rem.
-  padding: 0.35rem 0.25rem.
-  background: transparent.
-  border: none.
+  min-width: 9.5rem;
+  padding: 0.35rem 0.25rem;
+  background: transparent;
+  border: none;
 }
 
 .barra-agenda__acciones {
-  display: flex.
-  flex-wrap: wrap.
-  gap: 0.4rem.
-  margin-left: auto.
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
 }
 
 .boton--icono {
-  min-width: 2.15rem.
-  padding: 0.35rem 0.5rem.
-  font-size: 1.1rem.
-  line-height: 1.
+  min-width: 2.15rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 1.1rem;
+  line-height: 1;
 }
 
 .segmentado {
-  display: inline-flex.
-  padding: 0.2rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: 999px.
+  display: inline-flex;
+  padding: 0.2rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
 }
 
 .segmentado__opcion {
-  padding: 0.38rem 0.8rem.
-  color: var(--color-muted).
-  background: transparent.
-  border: none.
-  border-radius: 999px.
-  font: inherit.
-  font-size: 0.84rem.
-  font-weight: 650.
-  cursor: pointer.
+  padding: 0.38rem 0.8rem;
+  color: var(--color-muted);
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .segmentado__opcion.activa {
-  color: var(--color-accent).
-  background: var(--color-surface).
-  box-shadow: var(--sombra-xs).
+  color: var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: var(--sombra-xs);
 }
 
 .barra-agenda select {
-  min-height: 2.35rem.
-  padding: 0.35rem 0.65rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
-  font: inherit.
-  font-size: 0.86rem.
+  min-height: 2.35rem;
+  padding: 0.35rem 0.65rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.86rem;
 }
 
 /* Calendario: una columna por día, con la disponibilidad como banda de fondo
    y las citas encima. La hora visible se calcula con los datos del período. */
 
 .calendario {
-  display: flex.
-  gap: 0.5rem.
-  padding: 0.9rem 0.9rem 1rem.
-  overflow: auto.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-lg).
-  box-shadow: var(--sombra-tarjeta).
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.9rem 0.9rem 1rem;
+  overflow: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-tarjeta);
 }
 
 .calendario__eje {
-  flex: 0 0 3.3rem.
+  flex: 0 0 3.3rem;
 }
 
 .calendario__eje-cabecera,
 .calendario__dia-cabecera {
-  height: 2.7rem.
+  height: 2.7rem;
 }
 
 .calendario__eje-cuerpo {
-  position: relative.
+  position: relative;
 }
 
 .calendario__hora {
-  position: absolute.
-  right: 0.45rem.
-  color: var(--color-muted).
-  font-size: 0.7rem.
-  font-variant-numeric: tabular-nums.
-  transform: translateY(-50%).
+  position: absolute;
+  right: 0.45rem;
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
 }
 
 .calendario__columnas {
-  display: grid.
-  flex: 1.
-  min-width: 0.
+  display: grid;
+  flex: 1;
+  min-width: 0;
 }
 
 /* Vista de semana: una columna por día. La versión móvil la sobrescribe con un
    ancho mínimo fijo (ver el media query de abajo). */
 .calendario--semana .calendario__columnas {
-  grid-template-columns: repeat(7, minmax(0, 1fr)).
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
 .calendario__dia {
-  min-width: 0.
-  border-left: 1px solid var(--color-border).
+  min-width: 0;
+  border-left: 1px solid var(--color-border);
 }
 
 .calendario__dia:last-child {
-  border-right: 1px solid var(--color-border).
+  border-right: 1px solid var(--color-border);
 }
 
 .calendario__dia-cabecera {
-  position: sticky.
-  top: 0.
-  z-index: 5.
-  display: flex.
-  align-items: center.
-  justify-content: center.
-  gap: 0.35rem.
-  background: var(--color-surface).
-  border-bottom: 1px solid var(--color-border).
-  font-size: 0.78rem.
-  text-transform: capitalize.
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.78rem;
+  text-transform: capitalize;
 }
 
 .calendario__dia-cabecera--hoy {
-  color: var(--color-accent).
-  background: var(--color-accent-soft).
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 .calendario__dia-nombre {
-  color: var(--color-muted).
-  font-size: 0.72rem.
-  font-weight: 650.
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
 }
 
 .calendario__dia-cabecera--hoy .calendario__dia-nombre {
-  color: var(--color-accent).
+  color: var(--color-accent);
 }
 
 .calendario__dia-numero {
-  font-size: 1rem.
-  font-weight: 700.
-  font-variant-numeric: tabular-nums.
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .calendario__cuerpo {
-  position: relative.
-  cursor: pointer.
+  position: relative;
+  cursor: pointer;
 }
 
 .calendario__linea {
-  position: absolute.
-  right: 0.
-  left: 0.
-  border-top: 1px dashed var(--color-border).
-  pointer-events: none.
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--color-border);
+  pointer-events: none;
 }
 
 .bloque-disponible {
-  position: absolute.
-  right: 2px.
-  left: 2px.
-  z-index: 1.
-  display: flex.
-  align-items: flex-start.
-  justify-content: space-between.
-  gap: 0.2rem.
-  padding: 0.2rem 0.35rem.
-  overflow: hidden.
+  position: absolute;
+  right: 2px;
+  left: 2px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.2rem;
+  padding: 0.2rem 0.35rem;
+  overflow: hidden;
   background:
     repeating-linear-gradient(
       -45deg,
@@ -1605,153 +1605,153 @@ body.app-abierta .lienzo {
       color-mix(in srgb, var(--color-disponible-bg) 88%, transparent) 6px,
       color-mix(in srgb, var(--color-disponible) 9%, var(--color-disponible-bg)) 6px,
       color-mix(in srgb, var(--color-disponible) 9%, var(--color-disponible-bg)) 12px
-    ).
-  border-left: 3px solid color-mix(in srgb, var(--color-disponible) 55%, transparent).
-  border-radius: var(--radio-sm).
+    );
+  border-left: 3px solid color-mix(in srgb, var(--color-disponible) 55%, transparent);
+  border-radius: var(--radio-sm);
 }
 
 .bloque-disponible__texto {
-  display: flex.
-  flex-direction: column.
-  gap: 0.05rem.
-  min-width: 0.
-  color: var(--color-disponible).
-  font-size: 0.68rem.
-  line-height: 1.2.
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+  color: var(--color-disponible);
+  font-size: 0.68rem;
+  line-height: 1.2;
 }
 
 .bloque-disponible__hora {
-  font-variant-numeric: tabular-nums.
-  font-weight: 700.
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .bloque-disponible__prof,
 .bloque-disponible__nota {
-  overflow: hidden.
-  color: var(--color-muted).
-  white-space: nowrap.
-  text-overflow: ellipsis.
+  overflow: hidden;
+  color: var(--color-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .bloque-disponible__cerrar {
-  flex: 0 0 auto.
-  width: 1.25rem.
-  height: 1.25rem.
-  padding: 0.
-  color: var(--color-disponible).
-  background: color-mix(in srgb, var(--color-surface) 75%, transparent).
-  border: 1px solid color-mix(in srgb, var(--color-disponible) 35%, transparent).
-  border-radius: 999px.
-  font: inherit.
-  font-size: 0.85rem.
-  line-height: 1.
-  cursor: pointer.
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  color: var(--color-disponible);
+  background: color-mix(in srgb, var(--color-surface) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-disponible) 35%, transparent);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .bloque-disponible__cerrar:hover {
-  background: var(--color-surface).
+  background: var(--color-surface);
 }
 
 .evento {
-  position: absolute.
-  z-index: 2.
-  display: flex.
-  flex-direction: column.
-  gap: 0.05rem.
-  padding: 0.25rem 0.4rem.
-  overflow: hidden.
-  color: var(--color-cita-pendiente-texto).
-  text-align: left.
-  background: var(--color-cita-pendiente-bg).
-  border: none.
-  border-left: 4px solid var(--color-cita-pendiente).
-  border-radius: var(--radio-sm).
-  box-shadow: var(--sombra-xs).
-  font: inherit.
-  line-height: 1.2.
-  cursor: pointer.
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.25rem 0.4rem;
+  overflow: hidden;
+  color: var(--color-cita-pendiente-texto);
+  text-align: left;
+  background: var(--color-cita-pendiente-bg);
+  border: none;
+  border-left: 4px solid var(--color-cita-pendiente);
+  border-radius: var(--radio-sm);
+  box-shadow: var(--sombra-xs);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
 }
 
 .evento:hover {
-  filter: brightness(0.98).
-  box-shadow: var(--sombra-tarjeta).
+  filter: brightness(0.98);
+  box-shadow: var(--sombra-tarjeta);
 }
 
 .evento--arrived {
-  color: var(--color-cita-llego-texto).
-  background: var(--color-cita-llego-bg).
-  border-left-color: var(--color-cita-llego).
+  color: var(--color-cita-llego-texto);
+  background: var(--color-cita-llego-bg);
+  border-left-color: var(--color-cita-llego);
 }
 
 .evento--no_show {
-  color: var(--color-cita-ausente-texto).
-  background: var(--color-cita-ausente-bg).
-  border-left-color: var(--color-cita-ausente).
+  color: var(--color-cita-ausente-texto);
+  background: var(--color-cita-ausente-bg);
+  border-left-color: var(--color-cita-ausente);
 }
 
 .evento--cancelled {
-  color: var(--color-cita-cancelada-texto).
-  background: var(--color-cita-cancelada-bg).
-  border-left-color: var(--color-cita-cancelada).
-  opacity: 0.8.
+  color: var(--color-cita-cancelada-texto);
+  background: var(--color-cita-cancelada-bg);
+  border-left-color: var(--color-cita-cancelada);
+  opacity: 0.8;
 }
 
 .evento--cancelled .evento__paciente {
-  text-decoration: line-through.
+  text-decoration: line-through;
 }
 
 .evento--completed {
-  color: var(--color-cita-atendida).
-  background: var(--color-cita-atendida-bg).
-  border-left-color: var(--color-cita-atendida).
+  color: var(--color-cita-atendida);
+  background: var(--color-cita-atendida-bg);
+  border-left-color: var(--color-cita-atendida);
 }
 
 .evento__hora {
-  overflow: hidden.
-  font-size: 0.66rem.
-  font-variant-numeric: tabular-nums.
-  opacity: 0.9.
-  white-space: nowrap.
-  text-overflow: ellipsis.
+  overflow: hidden;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .evento__paciente {
-  overflow: hidden.
-  font-size: 0.78rem.
-  font-weight: 700.
-  white-space: nowrap.
-  text-overflow: ellipsis.
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .evento__prof {
-  overflow: hidden.
-  font-size: 0.66rem.
-  opacity: 0.8.
-  white-space: nowrap.
-  text-overflow: ellipsis.
+  overflow: hidden;
+  font-size: 0.66rem;
+  opacity: 0.8;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .evento--corto {
-  flex-direction: row.
-  align-items: baseline.
-  gap: 0.35rem.
-  padding: 0.12rem 0.35rem.
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.12rem 0.35rem;
 }
 
 .evento--corto .evento__hora {
-  font-size: 0.62rem.
+  font-size: 0.62rem;
 }
 
 .evento--corto .evento__paciente {
-  font-size: 0.71rem.
+  font-size: 0.71rem;
 }
 
 .ficha-cita__estado {
-  display: flex.
-  flex-wrap: wrap.
-  align-items: center.
-  gap: 0.6rem.
-  margin: 0.2rem 0 0.7rem.
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.2rem 0 0.7rem;
 }
 
 .cita__estado--scheduled,
@@ -1759,388 +1759,388 @@ body.app-abierta .lienzo {
 .cita__estado--cancelled,
 .cita__estado--no_show,
 .cita__estado--completed {
-  padding: 0.18rem 0.55rem.
-  border-radius: 999px.
-  font-size: 0.7rem.
-  font-weight: 700.
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 
 .cita__estado--scheduled {
-  color: var(--color-cita-pendiente-texto).
-  background: var(--color-cita-pendiente-bg).
+  color: var(--color-cita-pendiente-texto);
+  background: var(--color-cita-pendiente-bg);
 }
 
 .cita__estado--arrived {
-  color: var(--color-cita-llego-texto).
-  background: var(--color-cita-llego-bg).
+  color: var(--color-cita-llego-texto);
+  background: var(--color-cita-llego-bg);
 }
 
 .cita__estado--cancelled {
-  color: var(--color-cita-cancelada-texto).
-  background: var(--color-cita-cancelada-bg).
+  color: var(--color-cita-cancelada-texto);
+  background: var(--color-cita-cancelada-bg);
 }
 
 .cita__estado--no_show {
-  color: var(--color-cita-ausente-texto).
-  background: var(--color-cita-ausente-bg).
+  color: var(--color-cita-ausente-texto);
+  background: var(--color-cita-ausente-bg);
 }
 
 .cita__estado--completed {
-  color: var(--color-cita-atendida).
-  background: var(--color-cita-atendida-bg).
+  color: var(--color-cita-atendida);
+  background: var(--color-cita-atendida-bg);
 }
 
 .cita-evento {
-  padding: 0.5rem 0.
-  border-bottom: 1px dashed var(--color-border).
+  padding: 0.5rem 0;
+  border-bottom: 1px dashed var(--color-border);
 }
 
 .cita-evento:last-child {
-  border-bottom: none.
+  border-bottom: none;
 }
 
 .cita-evento p {
-  margin: 0.2rem 0.
+  margin: 0.2rem 0;
 }
 
 /* --- Adaptación a pantallas chicas --- */
 
 @media (max-width: 980px) {
   .app-shell {
-    display: block.
+    display: block;
   }
 
   .barra-lateral {
-    position: sticky.
-    top: 0.
-    z-index: 30.
-    display: grid.
-    grid-template-columns: minmax(0, 1fr) auto.
-    gap: 0.7rem 0.8rem.
-    height: auto.
-    padding: 0.75rem 1rem.
-    background: color-mix(in srgb, var(--color-surface) 94%, transparent).
-    border-right: none.
-    border-bottom: 1px solid var(--color-border).
-    backdrop-filter: blur(12px).
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.7rem 0.8rem;
+    height: auto;
+    padding: 0.75rem 1rem;
+    background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+    backdrop-filter: blur(12px);
   }
 
   .marca-bloque {
-    padding: 0.
+    padding: 0;
   }
 
   .marca-icono {
-    width: 32px.
-    height: 32px.
-    border-radius: 10px.
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
   }
 
   .usuario-bloque {
-    grid-column: 2.
-    grid-row: 1.
-    display: flex.
-    align-items: center.
-    justify-content: flex-end.
-    gap: 0.5rem.
-    padding-top: 0.
-    border-top: none.
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding-top: 0;
+    border-top: none;
   }
 
   .usuario-datos,
   .avatar {
-    display: none.
+    display: none;
   }
 
   .usuario-acciones {
-    gap: 0.15rem.
+    gap: 0.15rem;
   }
 
   .usuario-acciones .boton {
-    min-height: 2rem.
-    padding: 0.3rem 0.55rem.
-    font-size: 0.78rem.
+    min-height: 2rem;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.78rem;
   }
 
   .pestanas {
-    grid-column: 1 / -1.
-    grid-row: 2.
-    flex: none.
-    flex-direction: row.
-    gap: 0.2rem.
-    overflow-x: auto.
-    overflow-y: hidden.
-    padding: 0 0 0.1rem.
-    scrollbar-width: none.
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex: none;
+    flex-direction: row;
+    gap: 0.2rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 0 0.1rem;
+    scrollbar-width: none;
   }
 
   .pestanas::-webkit-scrollbar {
-    display: none.
+    display: none;
   }
 
   .pestana {
-    width: auto.
-    flex: none.
-    padding: 0.48rem 0.65rem.
-    white-space: nowrap.
-    font-size: 0.81rem.
+    width: auto;
+    flex: none;
+    padding: 0.48rem 0.65rem;
+    white-space: nowrap;
+    font-size: 0.81rem;
   }
 
   .pestana::before {
-    width: 16px.
-    height: 16px.
+    width: 16px;
+    height: 16px;
   }
 
   .app-contenido {
-    padding: 1.5rem 1rem 3rem.
+    padding: 1.5rem 1rem 3rem;
   }
 
   .seccion-titulo {
-    font-size: 1.4rem.
+    font-size: 1.4rem;
   }
 
   .panel {
-    padding: 1.15rem.
+    padding: 1.15rem;
   }
 
   .tabla th,
   .tabla td {
-    padding: 0.7rem 0.75rem.
+    padding: 0.7rem 0.75rem;
   }
 
   .barra-agenda__acciones {
-    margin-left: 0.
+    margin-left: 0;
   }
 
   .calendario {
-    padding: 0.75rem 0.6rem 0.9rem.
+    padding: 0.75rem 0.6rem 0.9rem;
   }
 
   .calendario--semana .calendario__columnas {
-    grid-template-columns: repeat(7, minmax(9rem, 1fr)) !important.
+    grid-template-columns: repeat(7, minmax(9rem, 1fr)) !important;
   }
 }
 
 @media (max-width: 560px) {
   .tarjeta {
-    padding: 1.9rem 1.4rem.
+    padding: 1.9rem 1.4rem;
   }
 
   .marca-sub {
-    display: none.
+    display: none;
   }
 
   .pestanas {
-    flex-wrap: wrap.
-    overflow: visible.
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .pestana {
-    padding: 0.4rem 0.5rem.
-    font-size: 0.78rem.
+    padding: 0.4rem 0.5rem;
+    font-size: 0.78rem;
   }
 
   .formulario--en-linea,
   .panel-ficha .formulario {
-    grid-template-columns: 1fr.
+    grid-template-columns: 1fr;
   }
 
   .barra-plantilla select {
-    width: 100%.
-    min-width: 0.
+    width: 100%;
+    min-width: 0;
   }
 
   .tabla {
-    font-size: 0.83rem.
+    font-size: 0.83rem;
   }
 
   .barra-agenda {
-    align-items: stretch.
+    align-items: stretch;
   }
 
   .barra-agenda__grupo {
-    width: 100%.
-    justify-content: space-between.
+    width: 100%;
+    justify-content: space-between;
   }
 
   .barra-agenda__grupo input[type="date"] {
-    flex: 1.
-    min-width: 0.
+    flex: 1;
+    min-width: 0;
   }
 
   .segmentado {
-    flex: 1.
+    flex: 1;
   }
 
   .segmentado__opcion {
-    flex: 1.
+    flex: 1;
   }
 
   .barra-agenda select,
   .barra-agenda__acciones {
-    width: 100%.
+    width: 100%;
   }
 
   .barra-agenda__acciones .boton {
-    flex: 1.
+    flex: 1;
   }
 
   .calendario {
-    border-radius: var(--radio-md).
+    border-radius: var(--radio-md);
   }
 }
 
 /* --- Odontograma (FDI) --- */
 
 .odonto-leyenda {
-  display: flex.
-  flex-wrap: wrap.
-  gap: 0.5rem 1rem.
-  margin: 0.5rem 0 1rem.
-  padding: 0.75rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
-  font-size: 0.8rem.
-  color: var(--color-muted).
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+  font-size: 0.8rem;
+  color: var(--color-muted);
 }
 
 .odonto-leyenda__item {
-  display: inline-flex.
-  align-items: center.
-  gap: 0.35rem.
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .odonto-chart {
-  display: grid.
-  gap: 1.25rem.
-  margin-bottom: 1.5rem.
+  display: grid;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
 }
 
 .odonto-cuadrante {
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-lg).
-  padding: 1rem.
-  box-shadow: var(--sombra-tarjeta).
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-lg);
+  padding: 1rem;
+  box-shadow: var(--sombra-tarjeta);
 }
 
 .odonto-cuadrante__titulo {
-  margin: 0 0 0.75rem.
-  color: var(--color-muted).
-  font-size: 0.85rem.
-  font-weight: 650.
-  text-transform: uppercase.
-  letter-spacing: 0.04em.
+  margin: 0 0 0.75rem;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .odonto-fila {
-  display: flex.
-  gap: 0.5rem.
-  flex-wrap: wrap.
-  justify-content: center.
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .odonto-diente {
-  position: relative.
-  display: inline-flex.
-  align-items: center.
-  justify-content: center.
-  width: 2.8rem.
-  height: 2.8rem.
-  min-width: 2.8rem.
-  border: 2px solid var(--color-border).
-  border-radius: var(--radio-md).
-  background: var(--color-surface-2).
-  color: var(--color-muted).
-  font-size: 0.78rem.
-  font-weight: 650.
-  font-variant-numeric: tabular-nums.
-  cursor: pointer.
-  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease, box-shadow 120ms ease.
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  min-width: 2.8rem;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radio-md);
+  background: var(--color-surface-2);
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease, box-shadow 120ms ease;
 }
 
 .odonto-diente:hover {
-  border-color: var(--color-accent).
-  box-shadow: 0 0 0 3px var(--color-accent-ring).
-  transform: scale(1.05).
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
+  transform: scale(1.05);
 }
 
 .odonto-diente:focus-visible {
-  outline: none.
-  border-color: var(--color-accent).
-  box-shadow: 0 0 0 3px var(--color-accent-ring).
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
 }
 
 .odonto-diente--presente {
-  border-color: var(--color-accent).
-  background: var(--color-accent-soft).
-  color: var(--color-accent).
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }
 
 .odonto-diente--presente:hover {
-  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface)).
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
 }
 
 .odonto-diente--resuelto {
-  opacity: 0.55.
-  border-style: dashed.
-  background: var(--color-surface-2).
-  color: var(--color-muted).
+  opacity: 0.55;
+  border-style: dashed;
+  background: var(--color-surface-2);
+  color: var(--color-muted);
 }
 
 .odonto-detalle {
-  margin-top: 1rem.
-  padding: 1rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-lg).
-  box-shadow: var(--sombra-tarjeta).
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-tarjeta);
 }
 
 .odonto-detalle__sec {
-  display: grid.
-  gap: 0.75rem.
+  display: grid;
+  gap: 0.75rem;
 }
 
 .odonto-detalle__sec h4 {
-  margin: 0.
-  font-size: 1.05rem.
+  margin: 0;
+  font-size: 1.05rem;
 }
 
 .odonto-hallazgos {
-  display: grid.
-  gap: 0.5rem.
-  margin: 0.
-  padding: 0.
-  list-style: none.
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .odonto-hallazgo__cab {
-  margin: 0 0 0.25rem.
-  font-weight: 650.
-  color: var(--color-text).
+  margin: 0 0 0.25rem;
+  font-weight: 650;
+  color: var(--color-text);
 }
 
 .odonto-hallazgos li {
-  padding: 0.75rem.
-  background: var(--color-surface-2).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-md).
+  padding: 0.75rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
 }
 
 .odonto-hallazgos li p {
-  margin: 0.15rem 0.
+  margin: 0.15rem 0;
 }
 
 @media (max-width: 560px) {
   .odonto-fila {
-    gap: 0.35rem.
+    gap: 0.35rem;
   }
   .odonto-diente {
-    width: 2.4rem.
-    height: 2.4rem.
-    min-width: 2.4rem.
-    font-size: 0.7rem.
+    width: 2.4rem;
+    height: 2.4rem;
+    min-width: 2.4rem;
+    font-size: 0.7rem;
   }
 }
 
@@ -2187,17 +2187,17 @@ body.app-abierta .lienzo {
 
 .indicador-conexion.conectado {
   color: var(--color-ok);
-  background: var(--color-ok-soft).
+  background: var(--color-ok-soft);
 }
 
 .indicador-conexion.desconectado {
-  color: var(--color-fail).
-  background: var(--color-fail-soft).
-  animation: parpadeo 1.5s infinite.
+  color: var(--color-fail);
+  background: var(--color-fail-soft);
+  animation: parpadeo 1.5s infinite;
 }
 
 .indicador-conexion.desconectado .badge-cola {
-  background: var(--color-fail).
+  background: var(--color-fail);
 }
 
 @keyframes parpadeo {
@@ -2209,12 +2209,12 @@ body.app-abierta .lienzo {
 
 body.offline .panel,
 body.offline .tarjeta {
-  opacity: 0.85.
+  opacity: 0.85;
 }
 
 body.offline .boton:not(.boton--fantasma) {
-  opacity: 0.7.
-  cursor: not-allowed.
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2222,109 +2222,109 @@ body.offline .boton:not(.boton--fantasma) {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important.
+    transition-duration: 0.01ms !important;
   }
 }
 
 /* --- Badge cola offline --- */
 
 .badge-cola {
-  display: inline-flex.
-  align-items: center.
-  justify-content: center.
-  min-width: 1.25rem.
-  height: 1.25rem.
-  padding: 0 0.35rem.
-  font-size: 0.6rem.
-  font-weight: 700.
-  color: var(--color-on-accent).
-  background: var(--color-fail).
-  border-radius: 999px.
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--color-on-accent);
+  background: var(--color-fail);
+  border-radius: 999px;
 }
 
 /* --- Panel acciones pendientes (offline) --- */
 
 .acciones-pendientes {
-  margin-top: 1rem.
-  padding: 1rem.
-  background: var(--color-fail-soft).
-  border: 1px solid var(--color-fail-border).
-  border-radius: var(--radio-md).
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--color-fail-soft);
+  border: 1px solid var(--color-fail-border);
+  border-radius: var(--radio-md);
 }
 
 .acciones-pendientes h4 {
-  margin: 0 0 0.5rem.
-  color: var(--color-fail).
+  margin: 0 0 0.5rem;
+  color: var(--color-fail);
 }
 
 .acciones-pendientes .lista {
-  display: grid.
-  gap: 0.35rem.
-  margin: 0.
-  padding: 0.
-  list-style: none.
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .acciones-pendientes .lista li {
-  display: flex.
-  align-items: center.
-  justify-content: space-between.
-  gap: 0.5rem.
-  padding: 0.4rem 0.5rem.
-  background: var(--color-surface).
-  border: 1px solid var(--color-border).
-  border-radius: var(--radio-sm).
-  font-size: 0.82rem.
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font-size: 0.82rem;
 }
 
 .acciones-pendientes .lista .info {
-  display: flex.
-  flex-direction: column.
-  gap: 0.1rem.
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
 }
 
 .acciones-pendientes .lista .metodo {
-  font-weight: 650.
-  text-transform: uppercase.
-  font-size: 0.7rem.
-  color: var(--color-muted).
+  font-weight: 650;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  color: var(--color-muted);
 }
 
 .acciones-pendientes .lista .ruta {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace.
-  font-size: 0.75rem.
-  color: var(--color-text).
-  overflow: hidden.
-  text-overflow: ellipsis.
-  white-space: nowrap.
-  max-width: 20rem.
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 20rem;
 }
 
 .acciones-pendientes .lista .reintentos {
-  font-size: 0.7rem.
-  color: var(--color-muted).
+  font-size: 0.7rem;
+  color: var(--color-muted);
 }
 
 .acciones-pendientes .btn-reintentar {
-  min-height: 2rem.
-  padding: 0.3rem 0.6rem.
-  font-size: 0.75rem.
+  min-height: 2rem;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.75rem;
 }
 
 /* --- Service Worker registration --- */
 
 .sw-actualizando {
-  position: fixed.
-  bottom: 1rem.
-  right: 1rem.
-  z-index: 1000.
-  padding: 0.75rem 1rem.
-  background: var(--color-accent).
-  color: var(--color-on-accent).
-  border-radius: var(--radio-md).
-  box-shadow: var(--sombra-flotante).
-  font-size: 0.85rem.
-  animation: slideIn 0.3s ease.
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  z-index: 1000;
+  padding: 0.75rem 1rem;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  border-radius: var(--radio-md);
+  box-shadow: var(--sombra-flotante);
+  font-size: 0.85rem;
+  animation: slideIn 0.3s ease;
 }
 
 @keyframes slideIn {
@@ -2350,7 +2350,7 @@ body.offline .boton:not(.boton--fantasma) {
 }
 
 .wizard-container .header {
-  background: linear-gradient(135deg, var(--color-accent) 0%, #1a5b71 100%);
+  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-hover) 100%);
   color: var(--color-on-accent);
   padding: 2rem 1.5rem;
   text-align: center;
@@ -2725,6 +2725,12 @@ body.offline .boton:not(.boton--fantasma) {
 
 .wizard-container .btn-secondary:hover {
   background: var(--color-hover);
+}
+
+/* Gana sobre `display: flex`/`inline-flex` de los botones y las tarjetas del
+   asistente: el ocultamiento no debe depender del orden de las reglas. */
+.wizard-container .oculto {
+  display: none;
 }
 
 @media (max-width: 480px) {

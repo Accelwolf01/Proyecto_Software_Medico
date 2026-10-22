@@ -289,7 +289,6 @@
           actualizarEstadoConexion(false);
           return { ok: false, estado: 0, datos: { error: "Sin conexión: " + err.message } };
         });
-      );
     }
 
     // Exponer para UI
@@ -326,7 +325,7 @@
   // --- Utilidades de pantalla -------------------------------------------
 
   function mostrar(idVista) {
-    ["vista-carga", "vista-arranque", "vista-login", "vista-bloqueo", "vista-app"].forEach(function (id) {
+    ["vista-carga", "vista-setup", "vista-login", "vista-bloqueo", "vista-app"].forEach(function (id) {
       $(id).classList.toggle("oculto", id !== idVista);
     });
     // La aplicación usa más ancho que las pantallas de acceso; el cuerpo se
@@ -455,62 +454,226 @@
       });
     }
 
-    // Cargar el asistente de primer arranque (si no está cargado)
-    cargarAsistenteSetup().then(function () {
-      pedir("GET", "/api/setup/status").then(function (r) {
-        if (r.datos.setup_required) {
-          mostrar("vista-setup");
-          iniciarAsistenteSetup();
-          return;
-        }
-        pedir("GET", "/api/me").then(function (me) {
-          if (!me.ok) { mostrar("vista-login"); return; }
-          entrar(me.datos);
-          if (me.datos.locked) { mostrarBloqueo(); }
-        });
+    pedir("GET", "/api/setup/status").then(function (r) {
+      if (r.datos.setup_required) {
+        reiniciarSetup();
+        mostrar("vista-setup");
+        return;
+      }
+      pedir("GET", "/api/me").then(function (me) {
+        if (!me.ok) { mostrar("vista-login"); return; }
+        entrar(me.datos);
+        if (me.datos.locked) { mostrarBloqueo(); }
       });
     });
   }
 
-  // Carga el HTML del asistente de primer arranque y lo inyecta en vista-setup
-  function cargarAsistenteSetup() {
-    var contenedor = $("vista-setup");
-    if (contenedor.dataset.loaded === "true") {
-      return Promise.resolve();
+  // --- Asistente de configuración inicial (T9.3) ------------------------
+  //
+  // El equipo servidor recorre tres pasos (modo, perfil y administrador); el
+  // cliente elige modo y se empareja en el mismo paso. El perfil lo aplica el
+  // servidor: acá solo se elige y se muestra lo que va a pasar.
+
+  var setup = { paso: 1, modo: "server", resultado: null };
+
+  function reiniciarSetup() {
+    setup.paso = 1;
+    setup.modo = "server";
+    setup.resultado = null;
+    var formulario = $("form-setup");
+    if (formulario) { formulario.reset(); }
+    aviso("form-setup", "");
+    sincronizarSetup();
+  }
+
+  function esSetupCliente() {
+    return setup.modo === "client";
+  }
+
+  function sincronizarSetup() {
+    var paso = setup.paso;
+    var ultimo = esSetupCliente() ? 1 : 3;
+    var terminado = setup.resultado !== null;
+
+    Array.prototype.forEach.call(document.querySelectorAll("#setup-pasos .step"), function (marca) {
+      var numero = Number(marca.getAttribute("data-step"));
+      marca.classList.toggle("active", numero === paso);
+      marca.classList.toggle("completed", numero < paso);
+    });
+    $("setup-pasos").classList.toggle("oculto", esSetupCliente());
+
+    Array.prototype.forEach.call(document.querySelectorAll("#form-setup .panel"), function (panel) {
+      var numero = panel.getAttribute("data-panel");
+      panel.classList.toggle("active", !terminado && numero === String(paso));
+    });
+    $("setup-fin").classList.toggle("active", terminado);
+
+    $("setup-campos-cliente").classList.toggle("oculto", !esSetupCliente());
+    $("setup-atras").classList.toggle("oculto", terminado || esSetupCliente() || paso <= 1);
+    $("setup-siguiente").classList.toggle("oculto", terminado || esSetupCliente() || paso >= ultimo);
+    $("setup-finalizar").classList.toggle("oculto", terminado || paso < ultimo);
+  }
+
+  function valoresSetup() {
+    var salida = {};
+    Array.prototype.forEach.call($("form-setup").elements, function (campo) {
+      if (!campo.name) { return; }
+      salida[campo.name] = campo.value.trim();
+    });
+    return salida;
+  }
+
+  function validarPasoSetup() {
+    aviso("form-setup", "");
+    var valores = valoresSetup();
+
+    if (esSetupCliente()) {
+      if (!valores.server_address) {
+        aviso("form-setup", "Escriba la dirección del servidor. Por ejemplo: https://192.168.1.50:8080");
+        return false;
+      }
+      if (!/^https?:\/\/\S+$/.test(valores.server_address)) {
+        aviso("form-setup", "La dirección del servidor tiene que empezar con http:// o https://");
+        return false;
+      }
+      if (!valores.server_key) {
+        aviso("form-setup", "Escriba la clave que le dio el administrador del servidor.");
+        return false;
+      }
+      return true;
     }
-    return fetch("/first_run.html").then(function (resp) {
-      return resp.text();
-    }).then(function (html) {
-      contenedor.innerHTML = html;
-      contenedor.dataset.loaded = "true";
-    }).catch(function (err) {
-      console.warn('No se pudo cargar el asistente:', err);
-      // Fallback: usar vista-arranque simple
+
+    if (setup.paso === 3) {
+      if (!valores.full_name) {
+        aviso("form-setup", "El nombre completo es obligatorio.");
+        return false;
+      }
+      if (!/^[A-Za-z0-9._-]+$/.test(valores.username)) {
+        aviso("form-setup", "El usuario solo admite letras, números, punto, guion y guion bajo.");
+        return false;
+      }
+      if (valores.password.length < 8) {
+        aviso("form-setup", "La contraseña necesita al menos 8 caracteres.");
+        return false;
+      }
+      if (valores.password !== valores.password_confirm) {
+        aviso("form-setup", "Las dos contraseñas no coinciden.");
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function enviarSetup() {
+    if (!validarPasoSetup()) { return; }
+    var valores = valoresSetup();
+    var cuerpo = { mode: setup.modo };
+
+    if (esSetupCliente()) {
+      cuerpo.server_address = valores.server_address;
+      cuerpo.server_key = valores.server_key;
+    } else {
+      cuerpo.profile = valores.profile || "mixed";
+      cuerpo.full_name = valores.full_name;
+      cuerpo.username = valores.username;
+      cuerpo.password = valores.password;
+    }
+
+    var boton = $("setup-finalizar");
+    boton.disabled = true;
+    boton.textContent = "Configurando…";
+    pedir("POST", "/api/setup", cuerpo).then(function (r) {
+      boton.disabled = false;
+      boton.textContent = "Finalizar";
+      if (!r.ok) {
+        aviso("form-setup", r.datos.error || "No se pudo completar la configuración.");
+        return;
+      }
+      mostrarFinSetup(r.datos);
     });
   }
 
-  // Inicializa la lógica del asistente (después de inyectar el HTML)
-  function iniciarAsistenteSetup() {
-    // La lógica está en el HTML inyectado (first_run.html incluye su propio script)
-    // Solo aseguramos que los botones funcionen con nuestra función pedir()
-    var form = document.querySelector('#vista-setup form');
-    if (form) {
-      form.addEventListener('submit', function (evento) {
-        evento.preventDefault();
-        // El script del wizard maneja el submit
-      });
-    }
+  function mostrarFinSetup(datos) {
+    setup.resultado = datos;
+    var esCliente = esSetupCliente();
+
+    $("setup-fin-titulo").textContent = esCliente ? "Equipo emparejado" : "Configuración completada";
+    $("setup-fin-texto").textContent = esCliente
+      ? "Este equipo quedó configurado como cliente de " + (datos.server_address || "el servidor") + "."
+      : "El servidor está listo y ya tiene su cuenta de administrador.";
+    $("setup-clave-bloque").classList.toggle("oculto", esCliente || !datos.machine_key);
+    $("setup-clave-servidor-valor").textContent = datos.machine_key || "";
+    $("setup-entrar").textContent = esCliente ? "Cerrar" : "Empezar a usar el sistema";
+    sincronizarSetup();
   }
 
-  // --- Formularios de acceso --------------------------------------------
+  $("setup-modos").addEventListener("change", function (evento) {
+    if (evento.target.name !== "mode") { return; }
+    setup.modo = evento.target.value;
+    marcarOpcion(this, evento.target);
+    // El cliente no recorre los pasos de perfil y administrador: vuelve al
+    // primero para que los campos de emparejamiento queden a la vista.
+    if (setup.paso > 1) { setup.paso = 1; }
+    sincronizarSetup();
+  });
 
-  $("form-arranque").addEventListener("submit", function (evento) {
+  $("setup-perfiles").addEventListener("change", function (evento) {
+    if (evento.target.name !== "profile") { return; }
+    marcarOpcion(this, evento.target);
+  });
+
+  function marcarOpcion(grupo, elegido) {
+    Array.prototype.forEach.call(grupo.querySelectorAll(".radio-option"), function (opcion) {
+      opcion.classList.toggle("selected", opcion.querySelector("input") === elegido);
+    });
+  }
+
+  $("setup-siguiente").addEventListener("click", function () {
+    if (!validarPasoSetup()) { return; }
+    if (setup.paso < 3) {
+      setup.paso++;
+      sincronizarSetup();
+    }
+  });
+
+  $("setup-atras").addEventListener("click", function () {
+    if (setup.paso > 1) {
+      setup.paso--;
+      sincronizarSetup();
+    }
+  });
+
+  $("form-setup").addEventListener("submit", function (evento) {
     evento.preventDefault();
-    aviso("form-arranque", "");
-    pedir("POST", "/api/setup", leer(this)).then(function (r) {
-      if (r.ok) { entrar(r.datos); } else { aviso("form-arranque", r.datos.error || "No se pudo completar la configuración."); }
+    if (setup.resultado !== null) { return; }
+    var ultimo = esSetupCliente() ? 1 : 3;
+    if (setup.paso < ultimo) {
+      if (validarPasoSetup()) {
+        setup.paso++;
+        sincronizarSetup();
+      }
+      return;
+    }
+    enviarSetup();
+  });
+
+  $("setup-entrar").addEventListener("click", function () {
+    if (esSetupCliente()) {
+      window.location.reload();
+      return;
+    }
+    if (setup.resultado) { entrar(setup.resultado); }
+  });
+
+  $("setup-copiar-clave").addEventListener("click", function () {
+    var clave = $("setup-clave-servidor-valor").textContent;
+    if (!navigator.clipboard) { return; }
+    navigator.clipboard.writeText(clave).then(function () {
+      $("setup-copiar-clave").textContent = "Copiada";
     });
   });
+
+  // --- Formularios de acceso --------------------------------------------
 
   $("form-login").addEventListener("submit", function (evento) {
     evento.preventDefault();
