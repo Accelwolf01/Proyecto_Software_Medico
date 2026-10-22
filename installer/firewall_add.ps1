@@ -25,6 +25,14 @@ $Description = "Permite conexiones de clientes en red local al servidor de consu
 
 Write-Host "Configurando regla de firewall: $RuleName" -ForegroundColor Cyan
 
+# Al reinstalar en otro puerto quedan reglas viejas abiertas. Se quitan todas las
+# de este producto para que sobreviva solo la del puerto actual: una regla
+# abierta que ya nadie usa es superficie de ataque que no se ve en la pantalla
+# del instalador.
+Get-NetFirewallRule -DisplayName 'Sistema de Consultorios - Puerto *' -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -ne $RuleName } |
+    Remove-NetFirewallRule -ErrorAction SilentlyContinue
+
 # Verificar si ya existe la regla
 $ExistingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
 

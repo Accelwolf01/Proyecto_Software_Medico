@@ -97,7 +97,7 @@ go test ./internal/backup -v  # tests de backup/restore
 - **CGO**: WebView nativo requiere `CGO_ENABLED=1` + MinGW-w64 + WebView2 Runtime. Sin CGO → fallback a navegador.
 - **Bloqueo de archivos**: En tests, usa directorios separados (`t.TempDir()` separado para BD origen) para evitar "file in use".
 - **Rutas**: Usa `filepath.Join` + `filepath.ToSlash` para paths en ZIP/manifest.
-- **SQLite WAL**: Archivos `-wal` y `-shm` deben copiarse junto con `.db` para copia consistente.
+- **SQLite WAL**: Copiar `.db` + `-wal` no sirve para respaldar: el ZIP solo lleva el `.db` y queda vacío. Usa `VACUUM INTO` (ver `internal/backup/snapshotDB`) y borra la copia con sus `-wal`/`-shm`.
 
 ## Referencias clave
 
