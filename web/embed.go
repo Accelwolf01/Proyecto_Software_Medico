@@ -9,5 +9,5 @@ import "embed"
 
 // FS expone los archivos del cascarón para servirlos en la raíz del sitio.
 //
-//go:embed index.html style.css app.js
+//go:embed index.html style.css app.js sw.js
 var FS embed.FS
