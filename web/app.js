@@ -427,6 +427,13 @@
     return sesion.permisos.indexOf(clave) !== -1;
   }
 
+  // La inicial del avatar: la primera letra del nombre, sin importar cómo esté
+  // escrito. Sin nombre no se inventa una letra.
+  function inicialDe(nombre) {
+    var limpio = (nombre || "").trim();
+    return limpio ? limpio.charAt(0).toUpperCase() : "";
+  }
+
   // --- Arranque ----------------------------------------------------------
 
   function iniciar() {
@@ -696,6 +703,8 @@
     sesion.permisos = datos.permissions || [];
     sesion.navegacion = datos.navigation || [];
     $("usuario-nombre").textContent = sesion.usuario ? sesion.usuario.full_name : "";
+    var inicial = $("usuario-inicial");
+    if (inicial) { inicial.textContent = inicialDe(sesion.usuario ? sesion.usuario.full_name : ""); }
     mostrar("vista-app");
     pintarPestanas();
     if (sesion.navegacion.length > 0) {

@@ -194,20 +194,28 @@
           <nav id="pestanas" class="pestanas" aria-label="Secciones"></nav>
           <div class="usuario-bloque">
             <div class="usuario">
-              <span class="avatar" aria-hidden="true"></span>
+              <span class="avatar" aria-hidden="true"><span id="usuario-inicial"></span></span>
               <span class="usuario-datos">
-                <span class="usuario-etiqueta">Sesión activa</span>
                 <span id="usuario-nombre"></span>
+                <span id="indicador-conexion" class="indicador-conexion conectado" aria-live="polite">
+                  <span class="indicador-texto">Conectado</span>
+                  <span id="badge-cola" class="badge-cola" aria-label="Acciones pendientes"></span>
+                </span>
               </span>
             </div>
             <div class="usuario-acciones">
-              <span id="indicador-conexion" class="indicador-conexion conectado" aria-live="polite">
-                <span class="indicador-texto">Conectado</span>
-                <span id="badge-cola" class="badge-cola" aria-label="Acciones pendientes"></span>
-              </span>
-              <button id="boton-pin" class="boton boton--fantasma" type="button">Mi PIN</button>
-              <button id="boton-bloquear" class="boton boton--fantasma" type="button">Bloquear</button>
-              <button id="boton-salir" class="boton boton--fantasma" type="button">Salir</button>
+              <button id="boton-pin" class="accion-usuario" type="button" data-icono="pin" title="Cambiar mi PIN">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Mi PIN</span>
+              </button>
+              <button id="boton-bloquear" class="accion-usuario" type="button" data-icono="bloquear" title="Bloquear la sesión">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Bloquear</span>
+              </button>
+              <button id="boton-salir" class="accion-usuario" type="button" data-icono="salir" title="Cerrar sesión">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Salir</span>
+              </button>
             </div>
           </div>
         </aside>

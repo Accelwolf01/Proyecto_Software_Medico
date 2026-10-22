@@ -598,57 +598,119 @@ body.app-abierta .lienzo {
   --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M2 20a7 7 0 0 1 14 0'/%3E%3Cpath d='M16 4a3 3 0 0 1 0 6M17 14a6 6 0 0 1 5 6'/%3E%3C/svg%3E");
 }
 
+/* --- Sesión activa (pie de la barra lateral) ---
+   Una tarjeta, no una fila al aire: identidad, estado y acciones forman una sola
+   pieza. Las acciones son mosaicos con ícono y etiqueta para que entren tres en
+   216px sin apretarse ni competir con el estado de conexión. */
+
 .usuario-bloque {
   display: grid;
   gap: 0.55rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--color-border);
+  padding: 0.7rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-xs);
 }
 
 .usuario {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.55rem;
   min-width: 0;
 }
 
 .avatar {
   flex: none;
-  width: 32px;
-  height: 32px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #2b7f9a, #1c5f76);
   border-radius: 50%;
-  background-color: var(--color-accent-soft);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23236f89' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M5 20a7 7 0 0 1 14 0'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 18px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 
 .usuario-datos {
   display: grid;
+  gap: 0.12rem;
   min-width: 0;
-  line-height: 1.2;
-}
-
-.usuario-etiqueta {
-  color: var(--color-muted);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  line-height: 1.25;
 }
 
 #usuario-nombre {
   overflow: hidden;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .usuario-acciones {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 0.25rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.accion-usuario {
+  display: grid;
+  justify-items: center;
+  gap: 0.22rem;
+  padding: 0.42rem 0.25rem;
+  color: var(--color-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.accion-usuario:hover {
+  color: var(--color-text);
+  background: var(--color-hover);
+  border-color: var(--color-border);
+}
+
+.accion-usuario:focus-visible {
+  outline: 2px solid var(--color-accent-ring);
+  outline-offset: 1px;
+}
+
+.accion-usuario__icono {
+  width: 17px;
+  height: 17px;
+  background-color: currentColor;
+  -webkit-mask-image: var(--icono);
+  mask-image: var(--icono);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.accion-usuario[data-icono="pin"] {
+  --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7.5' cy='16' r='3.5'/%3E%3Cpath d='M10 13.5 20 3.5'/%3E%3Cpath d='m16 7.5 2.5 2.5'/%3E%3C/svg%3E");
+}
+
+.accion-usuario[data-icono="bloquear"] {
+  --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='10' width='16' height='10.5' rx='2.2'/%3E%3Cpath d='M8 10V7.2a4 4 0 0 1 8 0V10'/%3E%3C/svg%3E");
+}
+
+.accion-usuario[data-icono="salir"] {
+  --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 21H5.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 16.5 4.5-4.5L16 7.5'/%3E%3Cpath d='M20.5 12H9.5'/%3E%3C/svg%3E");
 }
 
 .app-contenido {
@@ -1840,25 +1902,40 @@ body.app-abierta .lienzo {
     grid-row: 1;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 0.5rem;
+    gap: 0.45rem;
+    padding: 0.22rem 0.28rem 0.22rem 0.34rem;
+    border-radius: 999px;
+  }
+
+  .usuario-acciones {
+    display: flex;
+    gap: 0.1rem;
     padding-top: 0;
     border-top: none;
   }
 
-  .usuario-datos,
-  .avatar {
+  .accion-usuario {
+    width: 2.1rem;
+    height: 2.1rem;
+    padding: 0;
+    place-items: center;
+  }
+
+  .accion-usuario__texto {
     display: none;
   }
 
-  .usuario-acciones {
-    gap: 0.15rem;
+  .accion-usuario__icono {
+    width: 15px;
+    height: 15px;
   }
 
-  .usuario-acciones .boton {
-    min-height: 2rem;
-    padding: 0.3rem 0.55rem;
-    font-size: 0.78rem;
+  .usuario-datos {
+    gap: 0;
+  }
+
+  #usuario-nombre {
+    font-size: 0.8rem;
   }
 
   .pestanas {
@@ -1926,6 +2003,12 @@ body.app-abierta .lienzo {
   }
 
   .marca-sub {
+    display: none;
+  }
+
+  /* En pantallas angostas queda el avatar y los tres íconos: el nombre ya está
+     en la ficha y repetirlo empuja la barra hasta cortar las secciones. */
+  .usuario-datos {
     display: none;
   }
 
@@ -2149,20 +2232,20 @@ body.app-abierta .lienzo {
 .indicador-conexion {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.7rem;
-  font-weight: 650;
-  border-radius: 999px;
+  gap: 0.3rem;
+  padding: 0;
+  color: var(--color-muted);
+  font-size: 0.69rem;
+  font-weight: 600;
   white-space: nowrap;
-  transition: background-color 200ms ease, color 200ms ease;
+  transition: color 200ms ease;
 }
 
 .indicador-conexion::before {
   content: "";
   display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 0.42rem;
+  height: 0.42rem;
   border-radius: 50%;
   background: currentColor;
 }
@@ -2172,7 +2255,6 @@ body.app-abierta .lienzo {
 }
 
 .indicador-conexion .badge-cola {
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 1.25rem;
@@ -2187,12 +2269,10 @@ body.app-abierta .lienzo {
 
 .indicador-conexion.conectado {
   color: var(--color-ok);
-  background: var(--color-ok-soft);
 }
 
 .indicador-conexion.desconectado {
   color: var(--color-fail);
-  background: var(--color-fail-soft);
   animation: parpadeo 1.5s infinite;
 }
 
@@ -2228,8 +2308,10 @@ body.offline .boton:not(.boton--fantasma) {
 
 /* --- Badge cola offline --- */
 
+/* Nace oculto: la cola vacía no debe dejar un punto rojo en la sesión. El
+   script lo muestra con display inline-flex cuando hay acciones pendientes. */
 .badge-cola {
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   min-width: 1.25rem;
