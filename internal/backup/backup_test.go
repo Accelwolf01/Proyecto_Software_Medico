@@ -1,9 +1,12 @@
 package backup
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,5 +326,83 @@ func TestBackupRestore(t *testing.T) {
 	restoredAttachment := filepath.Join(restoreDir, "data", "attachments", "ab", "testhash")
 	if _, err := os.Stat(restoredAttachment); err != nil {
 		t.Errorf("adjunto no restaurado: %v", err)
+	}
+}
+
+// TestBackupIncludesDataStillInWAL comprueba que el respaldo incluya las
+// transacciones confirmadas que todavía viven en el -wal.
+//
+// Es el caso normal de un consultorio: el respaldo se pide con el servidor
+// corriendo y la base abierta. Copiar el archivo .db a mano dejaba un ZIP con
+// una base de 4 KB sin ninguna tabla, que igual pasaba la verificación porque el
+// checksum se comparaba contra sí mismo.
+func TestBackupIncludesDataStillInWAL(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test.db")
+
+	db, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("abrir BD: %v", err)
+	}
+	defer db.Close()
+	if err := migrate.Run(ctx, db, migrations.FS); err != nil {
+		t.Fatalf("migrar BD: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO system_config (key, value) VALUES ('prueba_wal', 'presente')`); err != nil {
+		t.Fatalf("insertar dato: %v", err)
+	}
+
+	cfg := DefaultConfig(dbPath, tmpDir, filepath.Join(tmpDir, "backups"), 1)
+	info, err := Create(ctx, cfg)
+	if err != nil {
+		t.Fatalf("crear respaldo: %v", err)
+	}
+
+	// Extraer consultorios.db del ZIP y leerlo como lo haría una restauración.
+	zipPath := filepath.Join(cfg.OutputDir, "backup_"+info.ID+".zip")
+	lector, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatalf("abrir ZIP: %v", err)
+	}
+	defer lector.Close()
+
+	var contenido []byte
+	for _, archivo := range lector.File {
+		if archivo.Name != "consultorios.db" {
+			continue
+		}
+		rc, err := archivo.Open()
+		if err != nil {
+			t.Fatalf("abrir consultorios.db del ZIP: %v", err)
+		}
+		contenido, err = io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatalf("leer consultorios.db del ZIP: %v", err)
+		}
+	}
+	if contenido == nil {
+		t.Fatal("el ZIP no contiene consultorios.db")
+	}
+
+	extraida := filepath.Join(tmpDir, "extraida.db")
+	if err := os.WriteFile(extraida, contenido, 0o600); err != nil {
+		t.Fatalf("escribir base extraída: %v", err)
+	}
+
+	restaurada, err := sql.Open("sqlite", "file:"+extraida+"?mode=ro")
+	if err != nil {
+		t.Fatalf("abrir base extraída: %v", err)
+	}
+	defer restaurada.Close()
+
+	var valor string
+	if err := restaurada.QueryRow(`SELECT value FROM system_config WHERE key = 'prueba_wal'`).Scan(&valor); err != nil {
+		t.Fatalf("el respaldo no conserva las tablas ni los datos: %v", err)
+	}
+	if valor != "presente" {
+		t.Errorf("valor recuperado = %q, se esperaba %q", valor, "presente")
 	}
 }

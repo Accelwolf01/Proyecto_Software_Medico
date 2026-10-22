@@ -69,7 +69,7 @@ func (s *server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 	externalResult := backup.ExternalCopyResult{Copied: false}
 	if backupSvc.ExternalCopyConfig != nil && backupSvc.ExternalCopyConfig.Enabled {
 		zipPath := filepath.Join(backupSvc.BackupsDir, "backup_"+info.ID+".zip")
-		manifestPath := filepath.Join(backupSvc.BackupsDir, info.ID+"_manifest.json")
+		manifestPath := manifestPathFor(backupSvc.BackupsDir, info.ID)
 		externalResult = backup.CopyToExternal(zipPath, manifestPath, backupSvc.ExternalCopyConfig)
 		if externalResult.Error != "" {
 			s.auditEvent(r, rc.user.ID, "backup.external_copy_failed", "backup", info.ID,
@@ -143,7 +143,7 @@ func (s *server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 		if len(name) > 11 && name[:7] == "backup_" && name[len(name)-4:] == ".zip" {
 			info, _ := entry.Info()
 			backupID := name[7 : len(name)-4] // quitar "backup_" y ".zip"
-			manifestPath := filepath.Join(backupSvc.BackupsDir, backupID+"_manifest.json")
+			manifestPath := manifestPathFor(backupSvc.BackupsDir, backupID)
 			hasManifest := false
 			if _, err := os.Stat(manifestPath); err == nil {
 				hasManifest = true
@@ -169,6 +169,15 @@ func (s *server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
+}
+
+// manifestPathFor arma la ruta del manifiesto tal como lo escribe backup.Create:
+// backup_<id>_manifest.json, junto a backup_<id>.zip. La lista, la verificación,
+// la restauración y la copia externa tienen que usar esta misma función: cuando
+// cada una armaba el nombre a mano, tres de las cuatro miraban un archivo que no
+// existía.
+func manifestPathFor(backupsDir, id string) string {
+	return filepath.Join(backupsDir, "backup_"+id+"_manifest.json")
 }
 
 // restoreRequest es el cuerpo de la petición de restauración.
@@ -206,7 +215,7 @@ func (s *server) handleRestore(w http.ResponseWriter, r *http.Request) {
 
 	// Verificar que el archivo de respaldo existe.
 	zipPath := filepath.Join(backupSvc.BackupsDir, "backup_"+in.BackupID+".zip")
-	manifestPath := filepath.Join(backupSvc.BackupsDir, in.BackupID+"_manifest.json")
+	manifestPath := manifestPathFor(backupSvc.BackupsDir, in.BackupID)
 
 	if _, err := os.Stat(zipPath); err != nil {
 		writeError(w, http.StatusNotFound, "archivo de respaldo no encontrado")
@@ -401,7 +410,7 @@ func (s *server) handleVerifyBackupOnly(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	manifestPath := filepath.Join(backupSvc.BackupsDir, backupID+"_manifest.json")
+	manifestPath := manifestPathFor(backupSvc.BackupsDir, backupID)
 	if _, err := os.Stat(manifestPath); err != nil {
 		writeError(w, http.StatusNotFound, "manifest del respaldo no encontrado")
 		return

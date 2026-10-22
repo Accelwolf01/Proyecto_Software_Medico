@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 // BackupInfo contiene los metadatos de un respaldo.
@@ -126,26 +129,21 @@ func Create(ctx context.Context, cfg Config) (BackupInfo, error) {
 	backupName := fmt.Sprintf("backup_%s.zip", backupID)
 	outputPath := filepath.Join(cfg.OutputDir, backupName)
 
-	// Calcular checksum de la base de datos antes de copiar (para consistencia).
-	dbSHA256, err := fileSHA256(cfg.DBPath)
-	if err != nil {
-		return BackupInfo{}, fmt.Errorf("calcular checksum de la base de datos: %w", err)
-	}
-
-	// Copiar la base de datos de forma consistente (usando backup API de SQLite).
+	// La base vive en modo WAL: el archivo .db por sí solo puede no contener las
+	// últimas transacciones confirmadas, porque viven en el -wal. Copiar el .db a
+	// mano produce un respaldo que parece válido y está vacío. VACUUM INTO genera
+	// una copia consistente de una sola pieza, con todo el contenido adentro.
 	dbCopyPath := filepath.Join(cfg.OutputDir, fmt.Sprintf("temp_db_%s.db", backupID))
-	if err := copyDBConsistent(cfg.DBPath, dbCopyPath); err != nil {
+	if err := snapshotDB(ctx, cfg.DBPath, dbCopyPath); err != nil {
 		return BackupInfo{}, fmt.Errorf("copia consistente de la base de datos: %w", err)
 	}
-	defer os.Remove(dbCopyPath)
+	defer removeSnapshot(dbCopyPath)
 
-	// Verificar que la copia es consistente.
-	copySHA256, err := fileSHA256(dbCopyPath)
+	// El checksum se calcula sobre la copia: es el archivo que viaja en el ZIP y
+	// el que la verificación posterior va a comparar.
+	dbSHA256, err := fileSHA256(dbCopyPath)
 	if err != nil {
 		return BackupInfo{}, fmt.Errorf("calcular checksum de la copia de BD: %w", err)
-	}
-	if copySHA256 != dbSHA256 {
-		return BackupInfo{}, fmt.Errorf("checksum de la base de datos no coincide tras la copia (original: %s, copia: %s)", dbSHA256, copySHA256)
 	}
 
 	// Recopilar archivos a incluir.
@@ -197,7 +195,7 @@ func Create(ctx context.Context, cfg Config) (BackupInfo, error) {
 		CreatedBy:        cfg.ActorID,
 		DBPath:           cfg.DBPath,
 		DataDir:          cfg.DataDir,
-		DBSize:           fileSize(cfg.DBPath),
+		DBSize:           fileSize(dbCopyPath),
 		AttachmentsCount: countByPrefix(manifest.Files, "attachments/"),
 		DocumentsCount:   countByPrefix(manifest.Files, "documents/"),
 		TotalSize:        fileSize(zipPath),
@@ -433,34 +431,38 @@ func addToZipBytes(ctx context.Context, zw *zip.Writer, data []byte, destPath st
 	return nil
 }
 
-// copyDBConsistent copia la base de datos SQLite de forma consistente.
-// Como el servidor usa una sola conexión (MaxOpenConns=1) y WAL mode,
-// podemos copiar el archivo .db directamente junto con sus archivos -wal y -shm
-// si existen, asegurando una copia punto-en-el-tiempo.
-func copyDBConsistent(srcPath, dstPath string) error {
-	// Copiar el archivo principal .db
-	if err := copyFile(srcPath, dstPath); err != nil {
-		return fmt.Errorf("copiar BD principal: %w", err)
-	}
+// snapshotDB deja una copia consistente de la base en dstPath.
+//
+// El servidor usa WAL: el archivo .db puede estar casi vacío mientras las
+// transacciones confirmadas viven en el -wal. Copiar el .db y sus hermanos a
+// mano no alcanza, porque el ZIP solo lleva el .db y termina guardando una base
+// sin tablas. VACUUM INTO escribe un archivo único con todo el contenido
+// confirmado, leyéndolo con la propia maquinaria de SQLite.
+func snapshotDB(ctx context.Context, srcPath, dstPath string) error {
+	// Un destino previo haría fallar VACUUM INTO.
+	removeSnapshot(dstPath)
 
-	// Copiar archivos WAL y SHM si existen (para consistencia completa en WAL mode).
-	walSrc := srcPath + "-wal"
-	walDst := dstPath + "-wal"
-	if _, err := os.Stat(walSrc); err == nil {
-		if err := copyFile(walSrc, walDst); err != nil {
-			return fmt.Errorf("copiar WAL: %w", err)
-		}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(srcPath)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return fmt.Errorf("abrir la base para la copia: %w", err)
 	}
+	defer db.Close()
 
-	shmSrc := srcPath + "-shm"
-	shmDst := dstPath + "-shm"
-	if _, err := os.Stat(shmSrc); err == nil {
-		if err := copyFile(shmSrc, shmDst); err != nil {
-			return fmt.Errorf("copiar SHM: %w", err)
-		}
+	// VACUUM INTO no acepta parámetros; la ruta se escapa como literal SQL.
+	destino := strings.ReplaceAll(filepath.ToSlash(dstPath), "'", "''")
+	if _, err := db.ExecContext(ctx, "VACUUM INTO '"+destino+"'"); err != nil {
+		return fmt.Errorf("vacuum into: %w", err)
 	}
-
 	return nil
+}
+
+// removeSnapshot borra la copia temporal y sus hermanos -wal/-shm, que SQLite
+// puede crear al abrirla. Dejarlos atrás significaba dejar datos clínicos
+// sueltos en la carpeta de respaldos, fuera del ciclo de vida del respaldo.
+func removeSnapshot(path string) {
+	for _, sufijo := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(path + sufijo)
+	}
 }
 
 // fileSHA256 calcula el SHA-256 de un archivo.

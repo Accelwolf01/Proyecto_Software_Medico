@@ -726,6 +726,8 @@
     if (clave === "documents") { pintarDocumentos(); return; }
     if (clave === "audit") { pintarAuditoria(); return; }
     if (clave === "appointments") { pintarAgenda(); return; }
+    if (clave === "clinical") { pintarHistoriaClinica(); return; }
+    if (clave === "backup") { pintarRespaldo(); return; }
     pintarPendiente(clave);
   }
 
@@ -740,8 +742,283 @@
     limpiarNodo(cont);
     cont.appendChild(texto("h2", etiqueta, "seccion-titulo"));
     var panel = texto("section", undefined, "panel");
-    panel.appendChild(texto("p", "Este módulo llega en la fase 3. El permiso y la navegación ya existen para que la interfaz no cambie de forma cuando el módulo se conecte.", "subtitulo"));
+    panel.appendChild(texto("p", "Este módulo todavía no está conectado. El permiso y la navegación ya existen para que la interfaz no cambie de forma cuando se conecte.", "subtitulo"));
     cont.appendChild(panel);
+  }
+
+  // --- Historia clínica ---------------------------------------------------
+  //
+  // La historia se abre siempre sobre un paciente: esta pantalla es el índice.
+  // Al elegir uno se usa la misma vista que se abre desde la ficha, para que no
+  // existan dos historias distintas según por dónde se entre.
+
+  function pintarHistoriaClinica() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Historia clínica", "seccion-titulo"));
+    cont.appendChild(texto("p",
+      "Elija un paciente para abrir su historia. Los registros firmados no se editan: una corrección se agrega como nota aclaratoria y el original queda a la vista.",
+      "subtitulo"));
+
+    var barra = texto("div", undefined, "barra-busqueda");
+    var entrada = texto("input");
+    entrada.type = "search";
+    entrada.placeholder = "Buscar por nombre, documento o campo";
+    barra.appendChild(entrada);
+    barra.appendChild(boton("Buscar", "boton boton--secundario", function () { buscar(entrada.value); }));
+    entrada.addEventListener("keydown", function (evento) {
+      if (evento.key === "Enter") { evento.preventDefault(); buscar(entrada.value); }
+    });
+    cont.appendChild(barra);
+
+    var lista = texto("div");
+    lista.id = "lista-historia";
+    cont.appendChild(lista);
+
+    buscar("");
+
+    function buscar(termino) {
+      limpiarNodo(lista);
+      pedir("GET", "/api/patients?q=" + encodeURIComponent(termino || "")).then(function (r) {
+        if (!r.ok) {
+          lista.appendChild(texto("p", r.datos.error || "No se pudo buscar pacientes.", "aviso aviso--error"));
+          return;
+        }
+        var pacientes = r.datos.patients || [];
+        if (pacientes.length === 0) {
+          lista.appendChild(texto("p", "No hay pacientes que coincidan.", "subtitulo"));
+          return;
+        }
+        var tabla = texto("table", undefined, "tabla");
+        var cabeza = texto("thead");
+        var fila = texto("tr");
+        ["Paciente", "Documento", "Nacimiento", "Acciones"].forEach(function (titulo) {
+          fila.appendChild(texto("th", titulo));
+        });
+        cabeza.appendChild(fila);
+        tabla.appendChild(cabeza);
+
+        var cuerpo = texto("tbody");
+        pacientes.forEach(function (paciente) {
+          var filaCuerpo = texto("tr");
+          filaCuerpo.appendChild(texto("td", paciente.full_name));
+          filaCuerpo.appendChild(texto("td", paciente.document_number || "—"));
+          filaCuerpo.appendChild(texto("td", paciente.birth_date ? fechaDia(paciente.birth_date) : "—"));
+          var acciones = texto("td", undefined, "acciones");
+          acciones.appendChild(boton("Abrir historia", "boton boton--secundario", function () {
+            panelHistoria(paciente);
+          }));
+          filaCuerpo.appendChild(acciones);
+          cuerpo.appendChild(filaCuerpo);
+        });
+        tabla.appendChild(cuerpo);
+        lista.appendChild(tabla);
+      });
+    }
+  }
+
+  // --- Respaldo y datos ---------------------------------------------------
+  //
+  // En la v1 los respaldos no están cifrados (DA-4). El aviso va arriba de todo
+  // porque es la condición bajo la cual el dueño custodia el archivo; esconderlo
+  // al final de la pantalla sería vender una seguridad que el sistema no da.
+
+  var AVISO_SIN_CIFRADO =
+    "Los respaldos NO están cifrados: contienen historias clínicas legibles. " +
+    "Su protección depende de dónde guarde el archivo. Use un disco físico bajo llave, no una carpeta sincronizada en la nube.";
+
+  function pintarRespaldo() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Respaldo y datos", "seccion-titulo"));
+    cont.appendChild(texto("p", AVISO_SIN_CIFRADO, "aviso aviso--advertencia"));
+
+    var barra = texto("div", undefined, "barra-busqueda");
+    var crear = boton("Crear respaldo ahora", "boton", function () { crearRespaldo(crear); });
+    barra.appendChild(crear);
+    barra.appendChild(boton("Actualizar", "boton boton--secundario", function () {
+      cargarEstimacion();
+      cargarRespaldos();
+    }));
+    cont.appendChild(barra);
+
+    var avisoPanel = texto("p", undefined, "aviso");
+    avisoPanel.id = "respaldo-aviso";
+    cont.appendChild(avisoPanel);
+
+    var estimacion = texto("section", undefined, "panel");
+    estimacion.id = "respaldo-estimacion";
+    cont.appendChild(estimacion);
+
+    var lista = texto("section", undefined, "panel");
+    lista.id = "respaldo-lista";
+    cont.appendChild(lista);
+
+    cargarEstimacion();
+    cargarRespaldos();
+  }
+
+  function crearRespaldo(botonOrigen) {
+    if (!puede("backup.run")) {
+      mostrarAvisoRespaldo("No tiene permiso para generar respaldos.", true);
+      return;
+    }
+    if (!window.confirm("Se va a generar un respaldo completo, sin cifrar. ¿Continuar?")) { return; }
+    botonOrigen.disabled = true;
+    botonOrigen.textContent = "Generando respaldo…";
+    pedir("POST", "/api/backup", {}).then(function (r) {
+      botonOrigen.disabled = false;
+      botonOrigen.textContent = "Crear respaldo ahora";
+      if (!r.ok) {
+        mostrarAvisoRespaldo(r.datos.error || "No se pudo crear el respaldo.", true);
+        return;
+      }
+      var d = r.datos;
+      var mensaje = "Respaldo creado: " + d.id + " (" + formatoBytes(d.total_size) + ").";
+      if (d.external_copy && d.external_copy.copied) { mensaje += " Copiado al destino externo."; }
+      if (d.external_copy && d.external_copy.error) { mensaje += " Falló la copia externa: " + d.external_copy.error; }
+      mostrarAvisoRespaldo(mensaje, false);
+      cargarRespaldos();
+      cargarEstimacion();
+    });
+  }
+
+  function mostrarAvisoRespaldo(mensaje, esError) {
+    var destino = $("respaldo-aviso");
+    if (!destino) { return; }
+    destino.className = esError ? "aviso aviso--error" : "aviso";
+    destino.textContent = mensaje || "";
+  }
+
+  function cargarRespaldos() {
+    var contenedor = $("respaldo-lista");
+    if (!contenedor) { return; }
+    limpiarNodo(contenedor);
+    contenedor.appendChild(texto("h3", "Respaldos disponibles"));
+    pedir("GET", "/api/backups").then(function (r) {
+      if (!r.ok) {
+        contenedor.appendChild(texto("p", r.datos.error || "No se pudo listar los respaldos.", "aviso aviso--error"));
+        return;
+      }
+      var respaldos = r.datos.backups || [];
+      if (respaldos.length === 0) {
+        contenedor.appendChild(texto("p", "Todavía no hay respaldos generados.", "subtitulo"));
+        return;
+      }
+      var tabla = texto("table", undefined, "tabla");
+      var cabeza = texto("thead");
+      var fila = texto("tr");
+      ["Respaldo", "Fecha", "Tamaño", "Integridad", "Acciones"].forEach(function (titulo) {
+        fila.appendChild(texto("th", titulo));
+      });
+      cabeza.appendChild(fila);
+      tabla.appendChild(cabeza);
+
+      var cuerpo = texto("tbody");
+      respaldos.forEach(function (respaldo) {
+        var filaCuerpo = texto("tr");
+        filaCuerpo.appendChild(texto("td", respaldo.id));
+        filaCuerpo.appendChild(texto("td", fecha(respaldo.created_at)));
+        filaCuerpo.appendChild(texto("td", formatoBytes(respaldo.size)));
+        var estado = texto("td", respaldo.has_manifest ? "Con manifiesto" : "Sin manifiesto");
+        filaCuerpo.appendChild(estado);
+        var acciones = texto("td", undefined, "acciones");
+        acciones.appendChild(boton("Verificar", "boton boton--secundario", function () {
+          verificarRespaldo(respaldo.id, estado);
+        }));
+        acciones.appendChild(boton("Restaurar", "boton boton--secundario", function () {
+          restaurarRespaldo(respaldo.id);
+        }));
+        filaCuerpo.appendChild(acciones);
+        cuerpo.appendChild(filaCuerpo);
+      });
+      tabla.appendChild(cuerpo);
+      contenedor.appendChild(tabla);
+    });
+  }
+
+  function verificarRespaldo(id, celda) {
+    celda.textContent = "Verificando…";
+    pedir("GET", "/api/backups/" + encodeURIComponent(id) + "/verify").then(function (r) {
+      if (!r.ok) {
+        celda.textContent = "Falló: " + (r.datos.error || "error desconocido");
+        return;
+      }
+      celda.textContent = "Verificado";
+    });
+  }
+
+  // La v1 no puede restaurar con el servidor corriendo: la base está abierta. El
+  // servidor devuelve las instrucciones y acá solo se muestran tal cual.
+  function restaurarRespaldo(id) {
+    if (!puede("backup.run")) { return; }
+    if (!window.confirm("Restaurar reemplaza la base de datos actual. ¿Continuar?")) { return; }
+    pedir("POST", "/api/restore", { backup_id: id, confirm: "RESTAURAR" }).then(function (r) {
+      if (!r.ok) {
+        mostrarAvisoRespaldo(r.datos.error || "No se pudo iniciar la restauración.", true);
+        return;
+      }
+      mostrarInstruccionesRestauracion(r.datos);
+    });
+  }
+
+  function mostrarInstruccionesRestauracion(datos) {
+    limpiarPaneles("panel-restauracion");
+    var panel = texto("section", undefined, "panel panel-restauracion");
+    panel.appendChild(texto("h3", "Para restaurar el respaldo " + (datos.backup_id || "")));
+    panel.appendChild(texto("p", datos.warning || "", "aviso aviso--advertencia"));
+    var lista = texto("ol");
+    (datos.instructions || []).forEach(function (linea) {
+      lista.appendChild(texto("li", linea));
+    });
+    panel.appendChild(lista);
+    if (datos.target_data_dir) {
+      panel.appendChild(texto("p", "Carpeta de datos: " + datos.target_data_dir, "subtitulo"));
+    }
+    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    $("contenido").appendChild(panel);
+  }
+
+  function cargarEstimacion() {
+    var contenedor = $("respaldo-estimacion");
+    if (!contenedor) { return; }
+    limpiarNodo(contenedor);
+    contenedor.appendChild(texto("h3", "Espacio en disco"));
+    pedir("GET", "/api/backup/storage-estimate").then(function (r) {
+      if (!r.ok) {
+        contenedor.appendChild(texto("p", r.datos.error || "No se pudo calcular el espacio usado.", "aviso aviso--error"));
+        return;
+      }
+      var e = r.datos;
+      var tabla = texto("table", undefined, "tabla");
+      [
+        ["Base de datos", e.database_size_bytes],
+        ["Adjuntos", e.attachments_size_bytes],
+        ["Documentos", e.documents_size_bytes],
+        ["Respaldos", e.backups_size_bytes],
+        ["Total de datos", e.total_data_size_bytes]
+      ].forEach(function (par) {
+        var fila = texto("tr");
+        fila.appendChild(texto("th", par[0]));
+        fila.appendChild(texto("td", formatoBytes(par[1])));
+        tabla.appendChild(fila);
+      });
+      contenedor.appendChild(tabla);
+
+      if (e.disk_total_bytes) {
+        contenedor.appendChild(texto("p",
+          "Disco: " + formatoBytes(e.disk_free_bytes) + " libres de " + formatoBytes(e.disk_total_bytes) +
+          " (" + (Number(e.disk_used_percent) || 0).toFixed(0) + "% usado).", "subtitulo"));
+      }
+      if (e.project_30_days_bytes) {
+        contenedor.appendChild(texto("p",
+          "Proyección: " + formatoBytes(e.projected_30_days_bytes) + " en 30 días, " +
+          formatoBytes(e.projected_365_days_bytes) + " en un año.", "subtitulo"));
+      }
+      if (e.warning) {
+        contenedor.appendChild(texto("p", e.warning, "aviso aviso--advertencia"));
+      }
+    });
   }
 
   // --- Sección de usuarios ----------------------------------------------
