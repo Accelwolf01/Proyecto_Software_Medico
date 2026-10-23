@@ -2548,6 +2548,11 @@
       listado.filter(function (especialidad) { return especialidad.enabled; }).forEach(function (especialidad) {
         especialidades.appendChild(new Option(especialidad.label, especialidad.code));
       });
+      // Auto-seleccionar Medicina general por defecto si está disponible
+      if (especialidades.querySelector('option[value="medicine"]')) {
+        especialidades.value = "medicine";
+        especialidades.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     });
 
     especialidades.addEventListener("change", function () {
