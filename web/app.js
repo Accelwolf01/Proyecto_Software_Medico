@@ -654,6 +654,12 @@
     $("usuario-nombre").textContent = sesion.usuario ? sesion.usuario.full_name : "";
     var inicial = $("usuario-inicial");
     if (inicial) { inicial.textContent = inicialDe(sesion.usuario ? sesion.usuario.full_name : ""); }
+    // Resetear estado de agenda al cambiar de usuario
+    agenda.profesional = 0;
+    agenda.fecha = "";
+    agenda.modo = "dia";
+    agenda.carga = 0;
+    profesionalesCache = [];
     mostrar("vista-app");
     pintarPestanas();
     if (sesion.navegacion.length > 0) {
@@ -4146,6 +4152,8 @@
 
   var agenda = { fecha: "", modo: "dia", profesional: 0, carga: 0 };
 
+  var profesionalesCache = [];
+
   var ESTADOS_CITA = {
     scheduled: "Agendada",
     arrived: "Llegó",
@@ -4227,16 +4235,29 @@
   }
 
   function rotuloAgenda() {
-    if (agenda.modo === "dia") { return diaLargo(fechaDeISO(agenda.fecha)); }
-    var rango = rangoAgenda();
-    var primero = rango.dias[0];
-    var ultimo = rango.dias[6];
-    var mesPrimero = primero.toLocaleDateString("es", { month: "long" });
-    var mesUltimo = ultimo.toLocaleDateString("es", { month: "long" });
-    if (mesPrimero === mesUltimo) {
-      return primero.getDate() + " – " + ultimo.getDate() + " de " + mesPrimero + " de " + ultimo.getFullYear();
+    var base = "";
+    if (agenda.modo === "dia") {
+      base = diaLargo(fechaDeISO(agenda.fecha));
+    } else {
+      var rango = rangoAgenda();
+      var primero = rango.dias[0];
+      var ultimo = rango.dias[6];
+      var mesPrimero = primero.toLocaleDateString("es", { month: "long" });
+      var mesUltimo = ultimo.toLocaleDateString("es", { month: "long" });
+      if (mesPrimero === mesUltimo) {
+        base = primero.getDate() + " – " + ultimo.getDate() + " de " + mesPrimero + " de " + ultimo.getFullYear();
+      } else {
+        base = primero.getDate() + " " + mesPrimero + " – " + ultimo.getDate() + " " + mesUltimo + " de " + ultimo.getFullYear();
+      }
     }
-    return primero.getDate() + " " + mesPrimero + " – " + ultimo.getDate() + " " + mesUltimo + " de " + ultimo.getFullYear();
+    // Mostrar de qué profesional es la agenda
+    if (agenda.profesional) {
+      var prof = profesionalesCache.find(function (p) { return p.id === agenda.profesional; });
+      if (prof) { base += " · " + prof.full_name; }
+    } else {
+      base += " · Todos los profesionales";
+    }
+    return base;
   }
 
   function profesionalesDeAgenda() {
@@ -4252,10 +4273,13 @@
     if (!agenda.fecha) { agenda.fecha = isoDia(new Date()); }
 
     profesionalesDeAgenda().then(function (profesionales) {
-      // Un profesional arranca en su propia agenda: es la que habilita y la que
-      // le interesa ver. Secretaría y administración arrancan con todos.
+      profesionalesCache = profesionales; // cache para rotuloAgenda
+
+      // Default: si el usuario tiene permission de agenda Y está en la lista de profesionales,
+      // abrir su agenda. Si no está en la lista (ej. superadmin sin especialidad), ver todos.
       if (!agenda.profesional && sesion.usuario && puede("appointments.availability")) {
-        agenda.profesional = sesion.usuario.id;
+        var enLista = profesionales.some(function (p) { return p.id === sesion.usuario.id; });
+        if (enLista) { agenda.profesional = sesion.usuario.id; }
       }
       var existe = profesionales.some(function (p) { return p.id === agenda.profesional; });
       if (!existe) { agenda.profesional = 0; }
