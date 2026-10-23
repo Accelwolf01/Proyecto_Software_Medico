@@ -7,7 +7,7 @@ import (
 )
 
 // TestEncounterTemplateSeedViaAPI comprueba que la plantilla sembrada de una
-// especialidad llega por HTTP con sus cuatro secciones base en orden.
+// especialidad llega por HTTP con las secciones generales en orden.
 func TestEncounterTemplateSeedViaAPI(t *testing.T) {
 	h := newAPI(t)
 	cookie, _ := h.setupSuperadmin(t)
@@ -22,7 +22,11 @@ func TestEncounterTemplateSeedViaAPI(t *testing.T) {
 		t.Errorf("la plantilla no corresponde a medicine: %+v", tmpl)
 	}
 	fields, _ := body["fields"].([]any)
-	want := []string{"motivo_consulta", "hallazgos", "diagnostico", "plan"}
+	want := []string{
+		"motivo_consulta", "enfermedad_actual", "antecedentes", "presion_arterial",
+		"temperatura", "peso_kg", "talla_cm", "examen_fisico", "diagnostico",
+		"plan", "recomendaciones",
+	}
 	if len(fields) != len(want) {
 		t.Fatalf("se esperaban %d secciones, se obtuvieron %d (%s)", len(want), len(fields), get.Body.String())
 	}

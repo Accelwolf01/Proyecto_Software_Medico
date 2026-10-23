@@ -109,8 +109,8 @@ func TestCreateSpecialtyStartsWithGeneralTemplate(t *testing.T) {
 		WHERE t.specialty_code = 'ginecologia'`).Scan(&campos); err != nil {
 		t.Fatalf("contar secciones: %v", err)
 	}
-	if campos != 4 {
-		t.Errorf("la plantilla nueva tiene %d secciones, se esperaban las 4 generales", campos)
+	if campos != 11 {
+		t.Errorf("la plantilla nueva tiene %d secciones, se esperaban las 11 generales", campos)
 	}
 }
 
