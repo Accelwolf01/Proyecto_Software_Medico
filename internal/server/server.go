@@ -188,6 +188,7 @@ func (s *server) routes() {
 
 	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
 	s.mux.HandleFunc("GET /api/me", s.authGuard(accessSession, "", s.handleMe))
+	s.mux.HandleFunc("PUT /api/me/password", s.authGuard(accessSession, "", s.handleChangeOwnPassword))
 	s.mux.HandleFunc("GET /api/permissions", s.authGuard(accessSession, "", s.handleListPermissions))
 
 	s.mux.HandleFunc("GET /api/roles", s.authGuard(accessPermission, permissions.PermRolesRead, s.handleListRoles))

@@ -115,3 +115,69 @@ func TestResetPasswordRequiresUsersUpdate(t *testing.T) {
 		t.Errorf("contraseña vacía: código = %d, se esperaba %d", rec.Code, http.StatusBadRequest)
 	}
 }
+
+// TestUserChangesOwnPassword: el usuario autenticado puede cambiar su propia
+// contraseña usando /api/me/password. Requiere la contraseña actual.
+func TestUserChangesOwnPassword(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	h.createUser(t, admin, "usuario", "Clave-Actual-1", 0)
+	sesion := h.login(t, "usuario", "Clave-Actual-1")
+
+	rec := h.request(t, http.MethodPut, "/api/me/password",
+		`{"old_password":"Clave-Actual-1","new_password":"Clave-Nueva-2"}`, sesion)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cambiar propia contraseña: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// La antigua ya no funciona
+	if rec := h.request(t, http.MethodPost, "/api/login",
+		`{"username":"usuario","password":"Clave-Actual-1"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("la contraseña anterior sigue valiendo: código = %d", rec.Code)
+	}
+	// La nueva sí funciona
+	h.login(t, "usuario", "Clave-Nueva-2")
+}
+
+// TestChangeOwnPasswordRejectsWrongOld: contraseña actual incorrecta falla.
+func TestChangeOwnPasswordRejectsWrongOld(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	h.createUser(t, admin, "usuario", "Clave-Actual-1", 0)
+	sesion := h.login(t, "usuario", "Clave-Actual-1")
+
+	rec := h.request(t, http.MethodPut, "/api/me/password",
+		`{"old_password":"Mala-Clave-0","new_password":"Clave-Nueva-2"}`, sesion)
+	// ErrInvalidCredentials → 401
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("contraseña actual incorrecta: código = %d, se esperaba %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+// TestChangeOwnPasswordRejectsShortNew: la nueva debe cumplir longitud mínima.
+func TestChangeOwnPasswordRejectsShortNew(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	h.createUser(t, admin, "usuario", "Clave-Actual-1", 0)
+	sesion := h.login(t, "usuario", "Clave-Actual-1")
+
+	rec := h.request(t, http.MethodPut, "/api/me/password",
+		`{"old_password":"Clave-Actual-1","new_password":"corta"}`, sesion)
+	// ErrInvalidInput → 422
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("contraseña nueva corta: código = %d, se esperaba %d", rec.Code, http.StatusUnprocessableEntity)
+	}
+}
+
+// TestChangeOwnPasswordRequiresAuth: sin sesión no se puede cambiar.
+func TestChangeOwnPasswordRequiresAuth(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	h.createUser(t, admin, "usuario", "Clave-Actual-1", 0)
+
+	rec := h.request(t, http.MethodPut, "/api/me/password",
+		`{"old_password":"Clave-Actual-1","new_password":"Clave-Nueva-2"}`, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("sin autenticación: código = %d, se esperaba %d", rec.Code, http.StatusUnauthorized)
+	}
+}

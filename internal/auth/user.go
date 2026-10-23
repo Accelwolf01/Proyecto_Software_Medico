@@ -529,6 +529,55 @@ func (s *UserService) SetPassword(ctx context.Context, actorID, userID int64, pa
 	return nil
 }
 
+// ChangePassword permite al usuario cambiar su propia contraseña, verificando
+// la actual. Cierra todas sus sesiones abiertas salvo la que está haciendo el
+// cambio (la cookie actual se renueva tras el login posterior).
+func (s *UserService) ChangePassword(ctx context.Context, userID int64, oldPassword, newPassword PersonCredential) error {
+	if len([]rune(string(newPassword))) < minPasswordLength {
+		return fmt.Errorf("%w: la contraseña debe tener al menos %d caracteres", ErrInvalidInput, minPasswordLength)
+	}
+	user, err := s.ByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	// Verificar contraseña actual
+	ok, err := VerifyPassword(oldPassword, user.passwordHash())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInvalidCredentials
+	}
+	hash, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+
+	now := s.now().UTC().Format(time.RFC3339Nano)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("iniciar la transacción de la contraseña: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", hash, now, userID); err != nil {
+		return fmt.Errorf("actualizar la contraseña: %w", err)
+	}
+	// Cerrar TODAS las sesiones (incluye la actual); el usuario volverá a loguearse.
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE sessions SET closed_at = ? WHERE user_id = ? AND closed_at IS NULL", now, userID); err != nil {
+		return fmt.Errorf("cerrar las sesiones de la cuenta: %w", err)
+	}
+	if err := s.auditUser(ctx, tx, userID, "user.password", audit.HashState(user.auditState()), user); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("confirmar la contraseña: %w", err)
+	}
+	return nil
+}
+
 // auditState es la vista del usuario que se puede auditar: sin contraseña.
 func (u User) auditState() map[string]any {
 	return map[string]any{

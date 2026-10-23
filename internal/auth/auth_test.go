@@ -428,3 +428,84 @@ func TestSetPasswordRejectsShortPassword(t *testing.T) {
 		t.Errorf("contraseña corta: error = %v, se esperaba ErrInvalidInput", err)
 	}
 }
+
+// TestChangePasswordSelfService: el usuario puede cambiar su propia contraseña
+// verificando la actual. La sesión se cierra y la nueva funciona.
+func TestChangePasswordSelfService(t *testing.T) {
+	db := newDB(t)
+	users, rec := newUsers(t, db)
+	sessions := auth.NewSessionService(db, time.Hour)
+	ctx := context.Background()
+
+	user, err := users.Create(ctx, 0, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Usuario", Password: "Clave-Actual-1"})
+	if err != nil {
+		t.Fatalf("crear usuario: %v", err)
+	}
+	// Abrir una sesión
+	token, _, err := sessions.Create(ctx, user.ID, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("crear sesión: %v", err)
+	}
+
+	// Cambiar la contraseña (usuario conoce la actual)
+	if err := users.ChangePassword(ctx, user.ID, "Clave-Actual-1", "Clave-Nueva-2"); err != nil {
+		t.Fatalf("ChangePassword() devolvió error: %v", err)
+	}
+
+	// La antigua ya no funciona
+	if _, err := users.Authenticate(ctx, user.Username, "Clave-Actual-1"); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("la contraseña anterior sigue valiendo: error = %v", err)
+	}
+	// La nueva sí funciona
+	if _, err := users.Authenticate(ctx, user.Username, "Clave-Nueva-2"); err != nil {
+		t.Errorf("la contraseña nueva no funciona: %v", err)
+	}
+	// La sesión se cerró
+	if _, err := sessions.Lookup(ctx, token); !errors.Is(err, auth.ErrSessionInvalid) {
+		t.Errorf("la sesión anterior sigue viva: error = %v", err)
+	}
+
+	// Auditado
+	auditada := false
+	for _, entry := range rec.entries {
+		if entry.Action == "user.password" && entry.EntityID == strconv.FormatInt(user.ID, 10) {
+			auditada = true
+		}
+	}
+	if !auditada {
+		t.Errorf("el cambio no quedó auditado: %+v", rec.entries)
+	}
+}
+
+// TestChangePasswordRejectsWrongOld: contraseña actual incorrecta falla.
+func TestChangePasswordRejectsWrongOld(t *testing.T) {
+	db := newDB(t)
+	users, _ := newUsers(t, db)
+	ctx := context.Background()
+
+	user, err := users.Create(ctx, 0, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Usuario", Password: "Clave-Actual-1"})
+	if err != nil {
+		t.Fatalf("crear usuario: %v", err)
+	}
+	if err := users.ChangePassword(ctx, user.ID, "Mala-Clave-0", "Clave-Nueva-2"); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("contraseña actual incorrecta: error = %v, se esperaba ErrInvalidCredentials", err)
+	}
+}
+
+// TestChangePasswordRejectsShortNew: la nueva debe cumplir longitud mínima.
+func TestChangePasswordRejectsShortNew(t *testing.T) {
+	db := newDB(t)
+	users, _ := newUsers(t, db)
+	ctx := context.Background()
+
+	user, err := users.Create(ctx, 0, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Usuario", Password: "Clave-Actual-1"})
+	if err != nil {
+		t.Fatalf("crear usuario: %v", err)
+	}
+	if err := users.ChangePassword(ctx, user.ID, "Clave-Actual-1", "corta"); !errors.Is(err, auth.ErrInvalidInput) {
+		t.Errorf("contraseña nueva corta: error = %v, se esperaba ErrInvalidInput", err)
+	}
+}

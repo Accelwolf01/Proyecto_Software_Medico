@@ -350,6 +350,31 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+// changeOwnPasswordRequest es el cuerpo para cambiar la propia contraseña.
+type changeOwnPasswordRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+// handleChangeOwnPassword permite al usuario autenticado cambiar su contraseña
+// verificando la actual. Cierra todas sus sesiones; deberá volver a iniciar sesión.
+func (s *server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
+	var in changeOwnPasswordRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if strings.TrimSpace(in.OldPassword) == "" || strings.TrimSpace(in.NewPassword) == "" {
+		writeError(w, http.StatusBadRequest, "ambas contraseñas son obligatorias")
+		return
+	}
+	rc := currentRequest(r)
+	if err := s.opts.Users.ChangePassword(r.Context(), rc.user.ID, auth.PersonCredential(in.OldPassword), auth.PersonCredential(in.NewPassword)); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"changed": true})
+}
+
 // handleListPermissions devuelve el catálogo de capacidades declaradas.
 func (s *server) handleListPermissions(w http.ResponseWriter, r *http.Request) {
 	defs := s.opts.Perms.Registry().All()

@@ -1572,6 +1572,45 @@
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
+  $("boton-password").addEventListener("click", function () {
+    var cont = $("contenido");
+    limpiarPaneles("panel-password");
+    var panel = texto("section", undefined, "panel panel-password");
+    panel.appendChild(texto("h3", "Cambiar mi contraseña"));
+    panel.appendChild(texto("p", "Debes escribir tu contraseña actual y la nueva (mín. 8 caracteres). Se cerrarán todas tus sesiones y deberás volver a iniciar sesión.", "subtitulo"));
+
+    var form = texto("form", undefined, "formulario");
+    form.innerHTML =
+      '<label>Contraseña actual <input name="old_password" type="password" autocomplete="current-password" required></label>' +
+      '<label>Nueva contraseña <input name="new_password" type="password" minlength="8" autocomplete="new-password" required></label>' +
+      '<label>Confirmar nueva <input name="new_password_confirm" type="password" minlength="8" autocomplete="new-password" required></label>' +
+      '<button type="submit">Cambiar contraseña</button>' +
+      '<p class="aviso" data-error="form-password" role="status"></p>';
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      aviso("form-password", "");
+      var datos = leer(form);
+      if (datos.new_password !== datos.new_password_confirm) {
+        aviso("form-password", "Las dos contraseñas nuevas no coinciden.");
+        return;
+      }
+      delete datos.new_password_confirm;
+      pedir("PUT", "/api/me/password", datos).then(function (r) {
+        if (r.ok) {
+          aviso("form-password", "Contraseña cambiada. Vuelve a iniciar sesión.");
+          form.reset();
+          setTimeout(function () { pedir("POST", "/api/logout").then(function () { window.location.reload(); }); }, 1500);
+        } else {
+          aviso("form-password", r.datos.error || "No se pudo cambiar la contraseña.");
+        }
+      });
+    });
+    panel.appendChild(form);
+    piePanel(panel);
+    cont.appendChild(panel);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
   $("boton-bloquear").addEventListener("click", function () {
     pedir("POST", "/api/session/lock").then(function (r) {
       if (r.ok) { mostrarBloqueo(); }
