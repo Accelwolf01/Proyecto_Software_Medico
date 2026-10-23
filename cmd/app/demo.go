@@ -72,6 +72,35 @@ func runDemo(ctx context.Context, args []string) error {
 	clinicalSvc := clinical.NewService(db, writer)
 	prov := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc)
 
+	// Los pacientes de demostración se firman con la cuenta genérica de médico,
+	// así que el comando la asegura igual que el asistente. En una instalación
+	// que ya tenía datos, esto agrega el médico y la secretaría si faltaban, y
+	// muestra las contraseñas una sola vez.
+	enabled, err := catalogSvc.Enabled(ctx)
+	if err != nil {
+		return err
+	}
+	primary := ""
+	for _, especialidad := range enabled {
+		if especialidad.Code == "medicine" {
+			primary = "medicine"
+			break
+		}
+	}
+	if primary == "" && len(enabled) > 0 {
+		primary = enabled[0].Code
+	}
+	structure, err := prov.EnsureStructure(ctx, actorID, primary)
+	if err != nil {
+		return err
+	}
+	for _, account := range structure.Accounts {
+		if account.Created {
+			fmt.Printf("Cuenta creada: %s (%s) — usuario %s, contraseña %s\n",
+				account.FullName, account.Role, account.Username, account.Password)
+		}
+	}
+
 	cargados, err := prov.SeedDemo(ctx, actorID)
 	if err != nil {
 		return err
