@@ -104,8 +104,11 @@ func TestEnsureStructureCreatesRolesAndAccounts(t *testing.T) {
 		if !account.Created {
 			t.Errorf("la cuenta %q debía crearse ahora", account.Username)
 		}
-		if len(account.Password) != 16 {
-			t.Errorf("la contraseña de %q mide %d, se esperaban 16", account.Username, len(account.Password))
+		if len(account.Password) != 8 {
+			t.Errorf("la contraseña de %q mide %d, se esperaban 8 (12345678)", account.Username, len(account.Password))
+		}
+		if account.Password != "12345678" {
+			t.Errorf("la contraseña de %q = %q, se esperaba 12345678", account.Username, account.Password)
 		}
 	}
 

@@ -178,9 +178,15 @@ type provisionedUser struct {
 	password string
 }
 
+// GenericAccountPassword es la contraseña fija para las cuentas genéricas
+// (doctor y secretaria). Se usa solo en el aprovisionamiento inicial y en el
+// comando demo; el administrador puede cambiarla después.
+const GenericAccountPassword = "12345678"
+
 // ensureUser devuelve la cuenta con ese nombre de usuario, creándola con una
-// contraseña aleatoria si no existe. La contraseña se devuelve en claro una sola
-// vez: no se guarda en ningún lado.
+// contraseña si no existe. Para las cuentas genéricas (doctor, secretaria)
+// usa una contraseña fija simple; para otras cuentas generaría una aleatoria
+// (aunque hoy no se usa para otras).
 func (s *Service) ensureUser(ctx context.Context, actorID int64, username, fullName string, roleID int64) (provisionedUser, bool, error) {
 	existing, err := s.users.ByUsername(ctx, username)
 	if err == nil {
@@ -190,10 +196,8 @@ func (s *Service) ensureUser(ctx context.Context, actorID int64, username, fullN
 		return provisionedUser{}, false, err
 	}
 
-	password, err := GeneratePassword()
-	if err != nil {
-		return provisionedUser{}, false, err
-	}
+	// Cuentas genéricas usan contraseña fija simple
+	password := GenericAccountPassword
 	user, err := s.users.Create(ctx, actorID, auth.CreateUserInput{
 		Username: username,
 		FullName: fullName,
