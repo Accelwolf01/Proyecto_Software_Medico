@@ -524,6 +524,9 @@
     var salida = {};
     Array.prototype.forEach.call($("form-setup").elements, function (campo) {
       if (!campo.name) { return; }
+      // Los radios comparten nombre: sin este filtro gana el último del DOM y
+      // el perfil elegido nunca llega al servidor.
+      if (campo.type === "radio" && !campo.checked) { return; }
       salida[campo.name] = campo.value.trim();
     });
     return salida;
