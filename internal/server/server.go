@@ -223,6 +223,17 @@ func (s *server) routes() {
 	s.registerDocuments()
 	s.registerAppointments()
 	s.registerBackup()
+	s.registerReports()
+}
+
+// registerReports registra los reportes operativos. Ver y exportar exigen
+// reports.read: los archivos solo llevan conteos, no datos personales.
+func (s *server) registerReports() {
+	if s.db == nil {
+		return
+	}
+	s.mux.HandleFunc("GET /api/reports/summary", s.authGuard(accessPermission, permissions.PermReportsRead, s.handleReportSummary))
+	s.mux.HandleFunc("GET /api/reports/export", s.authGuard(accessPermission, permissions.PermReportsRead, s.handleReportExport))
 }
 
 // registerDocuments registra el catálogo de tipos, las plantillas versionadas y
