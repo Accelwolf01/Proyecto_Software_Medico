@@ -56,7 +56,35 @@ func seedUser(t *testing.T, ctx context.Context, db *sql.DB, username string) in
 	if err != nil {
 		t.Fatalf("obtener el id del usuario: %v", err)
 	}
+	// Un profesional ejerce al menos una especialidad: sin eso la agenda no lo
+	// ofrece. Los casos que necesitan una cuenta sin especialidades usan
+	// seedUserWithoutSpecialty.
+	seedSpecialty(t, ctx, db, id, "medicine")
 	return id
+}
+
+func seedUserWithoutSpecialty(t *testing.T, ctx context.Context, db *sql.DB, username string) int64 {
+	t.Helper()
+	res, err := db.ExecContext(ctx,
+		"INSERT INTO users (username, full_name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+		username, "Sin especialidad "+username, "hash", fixedNow.Format(time.RFC3339Nano), fixedNow.Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatalf("sembrar el usuario %q: %v", username, err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("obtener el id del usuario: %v", err)
+	}
+	return id
+}
+
+func seedSpecialty(t *testing.T, ctx context.Context, db *sql.DB, userID int64, code string) {
+	t.Helper()
+	if _, err := db.ExecContext(ctx,
+		"INSERT OR IGNORE INTO user_specialties (user_id, specialty_code, created_at) VALUES (?, ?, ?)",
+		userID, code, fixedNow.Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("asignar la especialidad %q a la cuenta %d: %v", code, userID, err)
+	}
 }
 
 func seedPatient(t *testing.T, ctx context.Context, db *sql.DB, name string) int64 {
@@ -671,25 +699,59 @@ func TestConcurrentCreatesCannotDoubleBook(t *testing.T) {
 }
 
 // TestProfessionalsAreActiveAccounts verifica que la agenda ofrezca solo las
-// cuentas activas: una cuenta deshabilitada no puede recibir citas nuevas.
+// cuentas activas que ejercen una especialidad: una cuenta deshabilitada o sin
+// especialidades no puede recibir citas nuevas.
 func TestProfessionalsAreActiveAccounts(t *testing.T) {
 	ctx, db, svc := newService(t)
 	active := seedUser(t, ctx, db, "ana")
 	disabled := seedUser(t, ctx, db, "beto")
+	sinEspecialidad := seedUserWithoutSpecialty(t, ctx, db, "carla")
 	if _, err := db.ExecContext(ctx,
 		"UPDATE users SET disabled_at = ? WHERE id = ?", fixedNow.Format(time.RFC3339Nano), disabled); err != nil {
 		t.Fatalf("deshabilitar la cuenta: %v", err)
 	}
 
-	items, err := svc.Professionals(ctx)
+	items, err := svc.Professionals(ctx, "")
 	if err != nil {
 		t.Fatalf("listar profesionales: %v", err)
 	}
 	if len(items) != 1 {
-		t.Fatalf("profesionales = %d, se esperaba solo la cuenta activa: %+v", len(items), items)
+		t.Fatalf("profesionales = %d, se esperaba solo la cuenta activa con especialidad: %+v", len(items), items)
 	}
 	if items[0].ID != active || items[0].FullName != "Profesional ana" {
 		t.Errorf("profesional = %+v, se esperaba la cuenta activa", items[0])
+	}
+
+	for _, item := range items {
+		if item.ID == sinEspecialidad {
+			t.Errorf("una cuenta sin especialidades no debe ofrecerse: %+v", item)
+		}
+	}
+}
+
+// TestProfessionalsFilterBySpecialty: el filtro acota a quienes ejercen la
+// especialidad pedida, que es lo que usa el alta de citas.
+func TestProfessionalsFilterBySpecialty(t *testing.T) {
+	ctx, db, svc := newService(t)
+	medico := seedUserWithoutSpecialty(t, ctx, db, "ana")
+	odontologa := seedUserWithoutSpecialty(t, ctx, db, "beto")
+	seedSpecialty(t, ctx, db, medico, "medicine")
+	seedSpecialty(t, ctx, db, odontologa, "dentistry")
+
+	items, err := svc.Professionals(ctx, "dentistry")
+	if err != nil {
+		t.Fatalf("listar profesionales por especialidad: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != odontologa {
+		t.Fatalf("profesionales de odontología = %+v, se esperaba solo beto", items)
+	}
+
+	medicina, err := svc.Professionals(ctx, "medicine")
+	if err != nil {
+		t.Fatalf("listar profesionales de medicina: %v", err)
+	}
+	if len(medicina) != 1 || medicina[0].ID != medico {
+		t.Fatalf("profesionales de medicina = %+v, se esperaba solo ana", medicina)
 	}
 }
 

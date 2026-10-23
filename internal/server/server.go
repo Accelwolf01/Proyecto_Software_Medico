@@ -196,6 +196,12 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/users", s.authGuard(accessPermission, auth.PermUsersRead, s.handleListUsers))
 	s.mux.HandleFunc("POST /api/users", s.authGuard(accessPermission, auth.PermUsersCreate, s.handleCreateUser))
 	s.mux.HandleFunc("PATCH /api/users/{id}", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleUpdateUser))
+	if s.opts.Catalog != nil {
+		// Qué especialidades ejerce cada cuenta: se lee con el listado de
+		// usuarios y se cambia con el permiso de edición, no con el de admin.
+		s.mux.HandleFunc("GET /api/users/{id}/specialties", s.authGuard(accessPermission, auth.PermUsersRead, s.handleListUserSpecialties))
+		s.mux.HandleFunc("PUT /api/users/{id}/specialties", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleSetUserSpecialties))
+	}
 	s.mux.HandleFunc("POST /api/users/{id}/disable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleDisableUser))
 	s.mux.HandleFunc("POST /api/users/{id}/enable", s.authGuard(accessPermission, auth.PermUsersDisable, s.handleEnableUser))
 	s.mux.HandleFunc("GET /api/users/{id}/effective", s.authGuard(accessPermission, permissions.PermManage, s.handleEffective))

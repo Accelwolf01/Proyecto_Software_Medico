@@ -337,15 +337,29 @@ func (s *server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleListUsers lista las cuentas, sin exponer nunca la contraseña ni su hash.
+// Cada cuenta viaja con las especialidades que ejerce: es lo que la pantalla y
+// la agenda necesitan para saber quién puede recibir pacientes.
 func (s *server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.opts.Users.List(r.Context())
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
+
+	porUsuario := map[int64][]string{}
+	if s.opts.Catalog != nil {
+		porUsuario, err = s.opts.Catalog.SpecialtiesByUser(r.Context())
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+	}
+
 	items := make([]map[string]any, 0, len(users))
 	for _, user := range users {
-		items = append(items, userJSON(user))
+		item := userJSON(user)
+		item["specialties"] = specialtiesListJSON(porUsuario[user.ID])
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": items})
 }

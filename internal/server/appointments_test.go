@@ -189,12 +189,22 @@ func TestAppointmentConflictsAndReasonsViaAPI(t *testing.T) {
 		t.Errorf("tipo de motivo inventado: código = %d, se esperaba %d", invalid.Code, http.StatusUnprocessableEntity)
 	}
 
+	// Solo las cuentas que ejercen una especialidad se ofrecen como
+	// profesionales: una cuenta sin especialidades no recibe pacientes.
+	if rec := h.request(t, http.MethodPut, "/api/users/"+itoa(adminID)+"/specialties",
+		`{"codes":["medicine"]}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("asignar especialidad: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+
 	professionals := h.request(t, http.MethodGet, "/api/appointments/professionals", "", admin)
 	if professionals.Code != http.StatusOK {
 		t.Fatalf("listar profesionales: código = %d (%s)", professionals.Code, professionals.Body.String())
 	}
 	if !contieneID(decodeMap(t, professionals)["professionals"], adminID) {
 		t.Errorf("la cuenta activa no aparece entre los profesionales: %s", professionals.Body.String())
+	}
+	if filtrado := h.request(t, http.MethodGet, "/api/appointments/professionals?specialty=dentistry", "", admin); contieneID(decodeMap(t, filtrado)["professionals"], adminID) {
+		t.Errorf("el filtro por especialidad no acota: %s", filtrado.Body.String())
 	}
 }
 

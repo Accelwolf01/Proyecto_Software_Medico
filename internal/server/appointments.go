@@ -266,13 +266,16 @@ func (s *server) handleLinkAppointmentEncounter(w http.ResponseWriter, r *http.R
 }
 
 // handleAppointmentProfessionals devuelve las cuentas activas que pueden recibir
-// citas, para el filtro y el alta sin exigir el permiso de usuarios.
+// citas, para el filtro y el alta sin exigir el permiso de usuarios. Solo
+// aparecen quienes ejercen al menos una especialidad: una cuenta sin especialidad
+// no atiende pacientes, y con ?specialty= se acota a una en particular.
 func (s *server) handleAppointmentProfessionals(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Appointments == nil {
 		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
 		return
 	}
-	items, err := s.opts.Appointments.Professionals(r.Context())
+	specialty := strings.TrimSpace(r.URL.Query().Get("specialty"))
+	items, err := s.opts.Appointments.Professionals(r.Context(), specialty)
 	if err != nil {
 		writeServiceError(w, err)
 		return

@@ -596,12 +596,23 @@ func (s *Service) LinkEncounter(ctx context.Context, actorID, appointmentID, rec
 	return completed, nil
 }
 
-// Professionals devuelve las cuentas activas que pueden recibir una cita. No
-// expone credenciales ni datos administrativos: solo el nombre que la agenda
-// necesita para elegir y filtrar.
-func (s *Service) Professionals(ctx context.Context) ([]Professional, error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, full_name FROM users WHERE disabled_at IS NULL ORDER BY full_name, id")
+// Professionals devuelve las cuentas activas que ejercen al menos una
+// especialidad: son las únicas que pueden recibir una cita. Con un código de
+// especialidad se acota a quienes la atienden. No expone credenciales ni datos
+// administrativos: solo el nombre que la agenda necesita para elegir y filtrar.
+func (s *Service) Professionals(ctx context.Context, specialtyCode string) ([]Professional, error) {
+	query := `SELECT DISTINCT u.id, u.full_name
+		FROM users u
+		JOIN user_specialties us ON us.user_id = u.id
+		WHERE u.disabled_at IS NULL`
+	args := []any{}
+	if code := strings.TrimSpace(specialtyCode); code != "" {
+		query += " AND us.specialty_code = ?"
+		args = append(args, code)
+	}
+	query += " ORDER BY u.full_name, u.id"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("consultar los profesionales de la agenda: %w", err)
 	}
