@@ -1074,15 +1074,20 @@
     limpiarNodo(cont);
     cont.appendChild(texto("h2", "Usuarios", "seccion-titulo"));
 
-    Promise.all([pedir("GET", "/api/users"), pedir("GET", "/api/roles"), pedir("GET", "/api/permissions")])
-      .then(function (resultados) {
-        var usuarios = resultados[0].datos.users || [];
-        var roles = resultados[1].ok ? (resultados[1].datos.roles || []) : [];
-        var permisos = resultados[2].datos.permissions || [];
+    Promise.all([
+      pedir("GET", "/api/users"),
+      pedir("GET", "/api/roles"),
+      pedir("GET", "/api/permissions"),
+      pedir("GET", "/api/catalog/specialties")
+    ]).then(function (resultados) {
+      var usuarios = resultados[0].datos.users || [];
+      var roles = resultados[1].ok ? (resultados[1].datos.roles || []) : [];
+      var permisos = resultados[2].datos.permissions || [];
+      var catalogo = resultados[3].ok ? (resultados[3].datos.specialties || []) : [];
 
-        if (puede("users.create")) { cont.appendChild(formAltaUsuario(roles)); }
-        cont.appendChild(tablaUsuarios(usuarios, roles, permisos));
-      });
+      if (puede("users.create")) { cont.appendChild(formAltaUsuario(roles)); }
+      cont.appendChild(tablaUsuarios(usuarios, roles, permisos, catalogo));
+    });
   }
 
   function formAltaUsuario(roles) {
@@ -1114,11 +1119,11 @@
     return form;
   }
 
-  function tablaUsuarios(usuarios, roles, permisos) {
+  function tablaUsuarios(usuarios, roles, permisos, catalogo) {
     var tabla = texto("table", undefined, "tabla");
     var cabeza = texto("thead");
     var filaCabecera = texto("tr");
-    ["Usuario", "Nombre", "Rol", "Estado", "Acciones"].forEach(function (titulo) {
+    ["Usuario", "Nombre", "Rol", "Especialidades", "Estado", "Acciones"].forEach(function (titulo) {
       filaCabecera.appendChild(texto("th", titulo));
     });
     cabeza.appendChild(filaCabecera);
@@ -1126,17 +1131,18 @@
 
     var cuerpo = texto("tbody");
     usuarios.forEach(function (usuario) {
-      cuerpo.appendChild(filaUsuario(usuario, roles, permisos));
+      cuerpo.appendChild(filaUsuario(usuario, roles, permisos, catalogo));
     });
     tabla.appendChild(cuerpo);
     return tabla;
   }
 
-  function filaUsuario(usuario, roles, permisos) {
+  function filaUsuario(usuario, roles, permisos, catalogo) {
     var fila = texto("tr");
     fila.appendChild(texto("td", usuario.username));
     fila.appendChild(texto("td", usuario.full_name));
     fila.appendChild(texto("td", nombreRol(usuario, roles)));
+    fila.appendChild(texto("td", etiquetasEspecialidades(usuario.specialties, catalogo)));
     fila.appendChild(texto("td", usuario.disabled ? "Deshabilitado" : "Activo"));
 
     var acciones = texto("td", undefined, "acciones");
@@ -1168,6 +1174,30 @@
     return usuario.role_id ? "Rol " + usuario.role_id : "Sin rol";
   }
 
+  function etiquetaEspecialidad(code, catalogo) {
+    for (var i = 0; i < catalogo.length; i++) {
+      if (catalogo[i].code === code) { return catalogo[i].label; }
+    }
+    return code;
+  }
+
+  function etiquetasEspecialidades(codes, catalogo) {
+    if (!codes || codes.length === 0) { return "—"; }
+    return codes.map(function (code) { return etiquetaEspecialidad(code, catalogo); }).join(", ");
+  }
+
+  function casillaEspecialidad(code, label, marcada) {
+    var etiqueta = texto("label", undefined, "casilla");
+    var entrada = document.createElement("input");
+    entrada.type = "checkbox";
+    entrada.name = "specialties";
+    entrada.value = code;
+    entrada.checked = !!marcada;
+    etiqueta.appendChild(entrada);
+    etiqueta.appendChild(document.createTextNode(" " + label));
+    return etiqueta;
+  }
+
   // panelEditarUsuario cambia el nombre y el rol de una cuenta existente. El
   // nombre de usuario no se edita: es la identidad con la que se inicia sesión y
   // cambiarlo dejaría sin acceso a quien ya lo conoce.
@@ -1186,6 +1216,8 @@
       '<label>Usuario <input name="username" disabled></label>' +
       '<label>Rol <select name="role_id"></select></label>' +
       '<label class="casilla"><input name="is_superadmin" type="checkbox"> Superadministrador</label>' +
+      '<label>Restablecer contraseña <input name="password" type="password" minlength="8" ' +
+      'autocomplete="new-password" placeholder="Dejar vacío para conservarla"></label>' +
       '<p class="aviso aviso--error" role="alert"></p>';
     form.elements.full_name.value = usuario.full_name || "";
     form.elements.username.value = usuario.username || "";
@@ -1199,11 +1231,64 @@
     selector.value = String(usuario.role_id || 0);
     if (selector.selectedIndex < 0) { selector.value = "0"; }
 
-    form.appendChild(botonEnviar("Guardar cambios", "boton"));
+    // Qué especialidades ejerce la cuenta. Una cuenta sin ninguna no es
+    // profesional y no se ofrece en la agenda, así que esto decide si puede
+    // recibir pacientes.
+    var bloque = texto("fieldset", undefined, "especialidades");
+    bloque.appendChild(texto("legend", "Especialidades que ejerce"));
+    bloque.appendChild(texto("p",
+      "Solo las cuentas con al menos una especialidad aparecen como profesionales en la agenda.",
+      "subtitulo"));
+    var lista = texto("div", undefined, "especialidades-lista");
+    bloque.appendChild(lista);
+    var avisoEspecialidades = texto("p", "Cargando especialidades…", "subtitulo");
+    bloque.appendChild(avisoEspecialidades);
+    form.appendChild(bloque);
+
+    var cargadas = false;
+    var guardar = botonEnviar("Guardar cambios", "boton");
+    guardar.disabled = true;
+    form.appendChild(guardar);
+
+    pedir("GET", "/api/users/" + usuario.id + "/specialties").then(function (r) {
+      limpiarNodo(lista);
+      if (!r.ok) {
+        avisoEspecialidades.textContent = r.datos.error || "No se pudieron leer las especialidades.";
+        return;
+      }
+      avisoEspecialidades.textContent = "";
+      var asignadas = {};
+      (r.datos.assigned || []).forEach(function (code) { asignadas[code] = true; });
+      var catalogo = r.datos.available || [];
+      var mostradas = {};
+      catalogo.forEach(function (esp) {
+        // Una especialidad desactivada se muestra solo si la cuenta ya la
+        // ejercía: apagarla no debe borrar la asignación al guardar.
+        if (!esp.enabled && !asignadas[esp.code]) { return; }
+        lista.appendChild(casillaEspecialidad(esp.code,
+          esp.label + (esp.enabled ? "" : " (desactivada)"), !!asignadas[esp.code]));
+        mostradas[esp.code] = true;
+      });
+      (r.datos.assigned || []).forEach(function (code) {
+        if (!mostradas[code]) {
+          lista.appendChild(casillaEspecialidad(code, code, true));
+        }
+      });
+      if (!lista.children.length) {
+        lista.appendChild(texto("p", "No hay especialidades en el catálogo.", "subtitulo"));
+      }
+      cargadas = true;
+      guardar.disabled = false;
+    });
+
     form.addEventListener("submit", function (evento) {
       evento.preventDefault();
       var error = form.querySelector(".aviso");
       error.textContent = "";
+      if (!cargadas) {
+        error.textContent = "Esperá a que carguen las especialidades.";
+        return;
+      }
       var datos = {
         full_name: form.elements.full_name.value.trim(),
         role_id: parseInt(form.elements.role_id.value, 10) || 0,
@@ -1213,9 +1298,36 @@
         error.textContent = "El nombre completo no puede quedar vacío.";
         return;
       }
+      var codes = Array.prototype.map.call(
+        form.querySelectorAll('input[name="specialties"]:checked'),
+        function (campo) { return campo.value; }
+      );
+      var password = form.elements.password.value;
       pedir("PATCH", "/api/users/" + usuario.id, datos).then(function (r) {
-        if (r.ok) { pintarUsuarios(); return; }
-        error.textContent = r.datos.error || "No se pudo guardar el usuario.";
+        if (!r.ok) {
+          error.textContent = r.datos.error || "No se pudo guardar el usuario.";
+          return;
+        }
+        return pedir("PUT", "/api/users/" + usuario.id + "/specialties", { codes: codes }).then(function (r2) {
+          if (!r2.ok) {
+            error.textContent = r2.datos.error || "No se pudieron guardar las especialidades.";
+            return;
+          }
+          if (!password) {
+            pintarUsuarios();
+            return;
+          }
+          // Restablecer la contraseña es una acción aparte: cierra las sesiones
+          // abiertas de esa cuenta. Si el administrador se la cambia a sí mismo,
+          // la próxima petición le va a pedir ingresar de nuevo.
+          return pedir("PUT", "/api/users/" + usuario.id + "/password", { password: password }).then(function (r3) {
+            if (!r3.ok) {
+              error.textContent = r3.datos.error || "No se pudo restablecer la contraseña.";
+              return;
+            }
+            pintarUsuarios();
+          });
+        });
       });
     });
 
@@ -4629,16 +4741,34 @@
     form.elements.duracion.value = "30";
 
     var selector = form.elements.professional_id;
-    profesionales.forEach(function (profesional) {
-      selector.appendChild(new Option(profesional.full_name, String(profesional.id)));
-    });
-    var elegido = sugerencia.professional_id || agenda.profesional;
-    if (elegido) { selector.value = String(elegido); }
+    var especialidad = form.elements.specialty_code;
+
+    // La especialidad decide qué profesionales se ofrecen: solo los que la
+    // ejercen. Al cambiar de especialidad se vuelve a armar la lista sin pedir
+    // nada al servidor, porque cada profesional ya viene con las suyas.
+    function refrescarProfesionales() {
+      var code = especialidad.value;
+      var elegido = selector.value ? Number(selector.value) : 0;
+      if (!elegido) { elegido = sugerencia.professional_id || agenda.profesional || 0; }
+      limpiarNodo(selector);
+      var disponibles = profesionales.filter(function (profesional) {
+        return !code || (profesional.specialties || []).indexOf(code) >= 0;
+      });
+      if (disponibles.length === 0) {
+        selector.appendChild(new Option("No hay profesionales para esa especialidad", ""));
+        aviso("nueva-cita", "No hay ninguna cuenta que ejerza esa especialidad. Asignala en Usuarios o elegí otra.");
+        return;
+      }
+      disponibles.forEach(function (profesional) {
+        selector.appendChild(new Option(profesional.full_name, String(profesional.id)));
+      });
+      var existe = disponibles.some(function (profesional) { return profesional.id === elegido; });
+      selector.value = String(existe ? elegido : disponibles[0].id);
+    }
 
     // La especialidad es la que después agrupa el reporte de pacientes. Solo se
     // ofrecen las activas; si la cuenta no puede leer el catálogo, la cita queda
     // con medicina general, que es el perfil por defecto del consultorio.
-    var especialidad = form.elements.specialty_code;
     pedir("GET", "/api/catalog/specialties").then(function (r) {
       var listado = r.ok ? (r.datos.specialties || []) : [];
       listado.filter(function (esp) { return esp.enabled; }).forEach(function (esp) {
@@ -4650,7 +4780,12 @@
       especialidad.value = especialidad.querySelector('option[value="medicine"]')
         ? "medicine"
         : especialidad.options[0].value;
+      if (sugerencia.specialty_code) {
+        especialidad.value = sugerencia.specialty_code;
+      }
+      refrescarProfesionales();
     });
+    especialidad.addEventListener("change", refrescarProfesionales);
 
     pedir("GET", "/api/patients").then(function (r) {
       var pacientes = r.ok ? (r.datos.patients || []) : [];
@@ -4670,6 +4805,7 @@
       aviso("nueva-cita", "");
       var datos = leer(form);
       if (!datos.patient_id) { aviso("nueva-cita", "Elegí un paciente."); return; }
+      if (!datos.professional_id) { aviso("nueva-cita", "Elegí un profesional."); return; }
       var inicio = fechaHoraLocal(datos.fecha, datos.hora);
       var fin = new Date(inicio.getTime() + (parseInt(datos.duracion, 10) || 30) * 60000);
       pedir("POST", "/api/appointments", {

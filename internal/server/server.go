@@ -199,6 +199,7 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/users", s.authGuard(accessPermission, auth.PermUsersRead, s.handleListUsers))
 	s.mux.HandleFunc("POST /api/users", s.authGuard(accessPermission, auth.PermUsersCreate, s.handleCreateUser))
 	s.mux.HandleFunc("PATCH /api/users/{id}", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleUpdateUser))
+	s.mux.HandleFunc("PUT /api/users/{id}/password", s.authGuard(accessPermission, auth.PermUsersUpdate, s.handleSetUserPassword))
 	if s.opts.Catalog != nil {
 		// Qué especialidades ejerce cada cuenta: se lee con el listado de
 		// usuarios y se cambia con el permiso de edición, no con el de admin.

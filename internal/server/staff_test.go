@@ -70,3 +70,48 @@ func TestUserSpecialtiesRequireUsersUpdate(t *testing.T) {
 		t.Errorf("asignar sin users.update: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
 	}
 }
+
+// TestAdminResetsUserPassword: quien administra cuentas puede restablecer una
+// contraseña. La anterior deja de valer y la sesión abierta se cierra.
+func TestAdminResetsUserPassword(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	userID := h.createUser(t, admin, "doctor", "Clave-Vieja-1", 0)
+	viejaSesion := h.login(t, "doctor", "Clave-Vieja-1")
+
+	rec := h.request(t, http.MethodPut, "/api/users/"+itoa(userID)+"/password",
+		`{"password":"Clave-Nueva-2"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restablecer: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	if rec := h.request(t, http.MethodPost, "/api/login",
+		`{"username":"doctor","password":"Clave-Vieja-1"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("la contraseña anterior sigue valiendo: código = %d", rec.Code)
+	}
+	if rec := h.request(t, http.MethodGet, "/api/me", "", viejaSesion); rec.Code != http.StatusUnauthorized {
+		t.Errorf("la sesión anterior sigue viva: código = %d", rec.Code)
+	}
+	h.login(t, "doctor", "Clave-Nueva-2")
+}
+
+// TestResetPasswordRequiresUsersUpdate: sin el permiso de edición de usuarios no
+// se puede cambiar la contraseña de nadie.
+func TestResetPasswordRequiresUsersUpdate(t *testing.T) {
+	h := newAPI(t)
+	admin, _ := h.setupSuperadmin(t)
+	objetivo := h.createUser(t, admin, "doctor", "Clave-Segura-1", 0)
+
+	lector := h.createRole(t, admin, "Solo lectura", "", []string{"users.read"})
+	h.createUser(t, admin, "lector", "Clave-Segura-2", lector)
+	sesion := h.login(t, "lector", "Clave-Segura-2")
+
+	if rec := h.request(t, http.MethodPut, "/api/users/"+itoa(objetivo)+"/password",
+		`{"password":"Otra-Clave-3"}`, sesion); rec.Code != http.StatusForbidden {
+		t.Errorf("restablecer sin users.update: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+	}
+	if rec := h.request(t, http.MethodPut, "/api/users/"+itoa(objetivo)+"/password",
+		`{"password":""}`, admin); rec.Code != http.StatusBadRequest {
+		t.Errorf("contraseña vacía: código = %d, se esperaba %d", rec.Code, http.StatusBadRequest)
+	}
+}

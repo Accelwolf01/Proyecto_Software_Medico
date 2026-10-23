@@ -745,6 +745,9 @@ func TestProfessionalsFilterBySpecialty(t *testing.T) {
 	if len(items) != 1 || items[0].ID != odontologa {
 		t.Fatalf("profesionales de odontología = %+v, se esperaba solo beto", items)
 	}
+	if len(items[0].Specialties) != 1 || items[0].Specialties[0] != "dentistry" {
+		t.Errorf("especialidades del profesional = %v, se esperaba [dentistry]", items[0].Specialties)
+	}
 
 	medicina, err := svc.Professionals(ctx, "medicine")
 	if err != nil {

@@ -364,3 +364,67 @@ func TestLookupRejectsUnknownToken(t *testing.T) {
 		t.Errorf("testigo desconocido: error = %v, se esperaba ErrSessionInvalid", err)
 	}
 }
+
+// TestSetPasswordReplacesCredentialAndClosesSessions: restablecer una contraseña
+// deja de valer la anterior y cierra las sesiones abiertas de esa cuenta.
+func TestSetPasswordReplacesCredentialAndClosesSessions(t *testing.T) {
+	db := newDB(t)
+	users, rec := newUsers(t, db)
+	sessions := auth.NewSessionService(db, time.Hour)
+	ctx := context.Background()
+
+	admin, err := users.Create(ctx, 0, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Admin", Password: "Clave-Admin-1", IsSuperadmin: true})
+	if err != nil {
+		t.Fatalf("crear el administrador: %v", err)
+	}
+	victim, err := users.Create(ctx, admin.ID, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Profesional", Password: "Clave-Vieja-1"})
+	if err != nil {
+		t.Fatalf("crear la cuenta: %v", err)
+	}
+	token, _, err := sessions.Create(ctx, victim.ID, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("abrir la sesión: %v", err)
+	}
+
+	if err := users.SetPassword(ctx, admin.ID, victim.ID, "Clave-Nueva-2"); err != nil {
+		t.Fatalf("SetPassword() devolvió error: %v", err)
+	}
+	if _, err := users.Authenticate(ctx, victim.Username, "Clave-Vieja-1"); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("la contraseña anterior sigue valiendo: error = %v", err)
+	}
+	if _, err := users.Authenticate(ctx, victim.Username, "Clave-Nueva-2"); err != nil {
+		t.Errorf("la contraseña nueva no funciona: %v", err)
+	}
+	if _, err := sessions.Lookup(ctx, token); !errors.Is(err, auth.ErrSessionInvalid) {
+		t.Errorf("la sesión anterior sigue viva: error = %v", err)
+	}
+
+	auditada := false
+	for _, entry := range rec.entries {
+		if entry.Action == "user.password" && entry.EntityID == strconv.FormatInt(victim.ID, 10) {
+			auditada = true
+		}
+	}
+	if !auditada {
+		t.Errorf("el restablecimiento no quedó auditado: %+v", rec.entries)
+	}
+}
+
+// TestSetPasswordRejectsShortPassword: la política de longitud es la misma que
+// en el alta de cuentas.
+func TestSetPasswordRejectsShortPassword(t *testing.T) {
+	db := newDB(t)
+	users, _ := newUsers(t, db)
+	ctx := context.Background()
+
+	admin, err := users.Create(ctx, 0, auth.CreateUserInput{
+		Username: uniqueName(), FullName: "Admin", Password: "Clave-Admin-1", IsSuperadmin: true})
+	if err != nil {
+		t.Fatalf("crear el administrador: %v", err)
+	}
+	if err := users.SetPassword(ctx, admin.ID, admin.ID, "corta"); !errors.Is(err, auth.ErrInvalidInput) {
+		t.Errorf("contraseña corta: error = %v, se esperaba ErrInvalidInput", err)
+	}
+}

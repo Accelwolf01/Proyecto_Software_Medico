@@ -157,6 +157,9 @@ type Event struct {
 type Professional struct {
 	ID       int64
 	FullName string
+	// Specialties son las especialidades que ejerce. La agenda las usa para
+	// ofrecer solo a quien atiende la especialidad elegida.
+	Specialties []string
 }
 
 // Availability es una ventana concreta en la que el profesional atiende. Las
@@ -601,16 +604,18 @@ func (s *Service) LinkEncounter(ctx context.Context, actorID, appointmentID, rec
 // especialidad se acota a quienes la atienden. No expone credenciales ni datos
 // administrativos: solo el nombre que la agenda necesita para elegir y filtrar.
 func (s *Service) Professionals(ctx context.Context, specialtyCode string) ([]Professional, error) {
-	query := `SELECT DISTINCT u.id, u.full_name
+	query := `SELECT u.id, u.full_name,
+			(SELECT GROUP_CONCAT(s.specialty_code, ',')
+			   FROM user_specialties s WHERE s.user_id = u.id)
 		FROM users u
-		JOIN user_specialties us ON us.user_id = u.id
-		WHERE u.disabled_at IS NULL`
+		WHERE u.disabled_at IS NULL
+		  AND EXISTS (SELECT 1 FROM user_specialties x WHERE x.user_id = u.id`
 	args := []any{}
 	if code := strings.TrimSpace(specialtyCode); code != "" {
-		query += " AND us.specialty_code = ?"
+		query += " AND x.specialty_code = ?"
 		args = append(args, code)
 	}
-	query += " ORDER BY u.full_name, u.id"
+	query += ") ORDER BY u.full_name, u.id"
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -620,9 +625,15 @@ func (s *Service) Professionals(ctx context.Context, specialtyCode string) ([]Pr
 
 	var out []Professional
 	for rows.Next() {
-		var professional Professional
-		if err := rows.Scan(&professional.ID, &professional.FullName); err != nil {
+		var (
+			professional Professional
+			specialties  sql.NullString
+		)
+		if err := rows.Scan(&professional.ID, &professional.FullName, &specialties); err != nil {
 			return nil, fmt.Errorf("leer un profesional de la agenda: %w", err)
+		}
+		if specialties.Valid && specialties.String != "" {
+			professional.Specialties = strings.Split(specialties.String, ",")
 		}
 		out = append(out, professional)
 	}

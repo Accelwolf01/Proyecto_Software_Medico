@@ -282,7 +282,11 @@ func (s *server) handleAppointmentProfessionals(w http.ResponseWriter, r *http.R
 	}
 	out := make([]map[string]any, 0, len(items))
 	for _, professional := range items {
-		out = append(out, map[string]any{"id": professional.ID, "full_name": professional.FullName})
+		out = append(out, map[string]any{
+			"id":          professional.ID,
+			"full_name":   professional.FullName,
+			"specialties": professional.Specialties,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"professionals": out})
 }

@@ -489,6 +489,46 @@ func (s *UserService) auditUser(ctx context.Context, tx *sql.Tx, actorID int64, 
 	return nil
 }
 
+// SetPassword reemplaza la contraseña de una cuenta y cierra sus sesiones
+// abiertas: si alguien restablece una contraseña, la sesión anterior no puede
+// seguir viva con el secreto viejo.
+func (s *UserService) SetPassword(ctx context.Context, actorID, userID int64, password PersonCredential) error {
+	if len([]rune(string(password))) < minPasswordLength {
+		return fmt.Errorf("%w: la contraseña debe tener al menos %d caracteres", ErrInvalidInput, minPasswordLength)
+	}
+	user, err := s.ByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+
+	now := s.now().UTC().Format(time.RFC3339Nano)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("iniciar la transacción de la contraseña: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", hash, now, userID); err != nil {
+		return fmt.Errorf("actualizar la contraseña: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE sessions SET closed_at = ? WHERE user_id = ? AND closed_at IS NULL", now, userID); err != nil {
+		return fmt.Errorf("cerrar las sesiones de la cuenta: %w", err)
+	}
+	if err := s.auditUser(ctx, tx, actorID, "user.password", audit.HashState(user.auditState()), user); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("confirmar la contraseña: %w", err)
+	}
+	return nil
+}
+
 // auditState es la vista del usuario que se puede auditar: sin contraseña.
 func (u User) auditState() map[string]any {
 	return map[string]any{
