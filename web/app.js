@@ -474,59 +474,28 @@
 
   // --- Asistente de configuración inicial (T9.3) ------------------------
   //
-  // El equipo servidor recorre tres pasos (modo, perfil y administrador); el
-  // cliente elige modo y se empareja en el mismo paso. El perfil lo aplica el
-  // servidor: acá solo se elige y se muestra lo que va a pasar.
+  // Instalación automática: modo servidor, perfil médico general, demo ON.
+  // Solo pide los datos del administrador.
 
-  var setup = { paso: 1, modo: "server", resultado: null };
+  var setup = { modo: "server", resultado: null };
 
   function reiniciarSetup() {
-    setup.paso = 1;
-    setup.modo = "server";
     setup.resultado = null;
     var formulario = $("form-setup");
     if (formulario) { formulario.reset(); }
     if ($("setup-cuentas")) { $("setup-cuentas").textContent = ""; }
     if ($("setup-cuentas-bloque")) { $("setup-cuentas-bloque").classList.add("oculto"); }
     aviso("form-setup", "");
-    sincronizarSetup();
-  }
-
-  function esSetupCliente() {
-    return setup.modo === "client";
-  }
-
-  function sincronizarSetup() {
-    var paso = setup.paso;
-    var ultimo = esSetupCliente() ? 1 : 3;
-    var terminado = setup.resultado !== null;
-
-    Array.prototype.forEach.call(document.querySelectorAll("#setup-pasos .step"), function (marca) {
-      var numero = Number(marca.getAttribute("data-step"));
-      marca.classList.toggle("active", numero === paso);
-      marca.classList.toggle("completed", numero < paso);
-    });
-    $("setup-pasos").classList.toggle("oculto", esSetupCliente());
-
-    Array.prototype.forEach.call(document.querySelectorAll("#form-setup .panel"), function (panel) {
-      var numero = panel.getAttribute("data-panel");
-      panel.classList.toggle("active", !terminado && numero === String(paso));
-    });
-    $("setup-fin").classList.toggle("active", terminado);
-
-    $("setup-campos-cliente").classList.toggle("oculto", !esSetupCliente());
-    $("setup-atras").classList.toggle("oculto", terminado || esSetupCliente() || paso <= 1);
-    $("setup-siguiente").classList.toggle("oculto", terminado || esSetupCliente() || paso >= ultimo);
-    $("setup-finalizar").classList.toggle("oculto", terminado || paso < ultimo);
+    // Panel único, siempre activo
+    var panel = document.querySelector("#form-setup .panel");
+    if (panel) { panel.classList.add("active"); }
+    $("setup-fin").classList.remove("active");
   }
 
   function valoresSetup() {
     var salida = {};
     Array.prototype.forEach.call($("form-setup").elements, function (campo) {
       if (!campo.name) { return; }
-      // Los radios comparten nombre: sin este filtro gana el último del DOM y
-      // el perfil elegido nunca llega al servidor.
-      if (campo.type === "radio" && !campo.checked) { return; }
       salida[campo.name] = campo.value.trim();
     });
     return salida;
@@ -536,39 +505,21 @@
     aviso("form-setup", "");
     var valores = valoresSetup();
 
-    if (esSetupCliente()) {
-      if (!valores.server_address) {
-        aviso("form-setup", "Escriba la dirección del servidor. Por ejemplo: https://192.168.1.50:8080");
-        return false;
-      }
-      if (!/^https?:\/\/\S+$/.test(valores.server_address)) {
-        aviso("form-setup", "La dirección del servidor tiene que empezar con http:// o https://");
-        return false;
-      }
-      if (!valores.server_key) {
-        aviso("form-setup", "Escriba la clave que le dio el administrador del servidor.");
-        return false;
-      }
-      return true;
+    if (!valores.full_name) {
+      aviso("form-setup", "El nombre completo es obligatorio.");
+      return false;
     }
-
-    if (setup.paso === 3) {
-      if (!valores.full_name) {
-        aviso("form-setup", "El nombre completo es obligatorio.");
-        return false;
-      }
-      if (!/^[A-Za-z0-9._-]+$/.test(valores.username)) {
-        aviso("form-setup", "El usuario solo admite letras, números, punto, guion y guion bajo.");
-        return false;
-      }
-      if (valores.password.length < 8) {
-        aviso("form-setup", "La contraseña necesita al menos 8 caracteres.");
-        return false;
-      }
-      if (valores.password !== valores.password_confirm) {
-        aviso("form-setup", "Las dos contraseñas no coinciden.");
-        return false;
-      }
+    if (!/^[A-Za-z0-9._-]+$/.test(valores.username)) {
+      aviso("form-setup", "El usuario solo admite letras, números, punto, guion y guion bajo.");
+      return false;
+    }
+    if (valores.password.length < 8) {
+      aviso("form-setup", "La contraseña necesita al menos 8 caracteres.");
+      return false;
+    }
+    if (valores.password !== valores.password_confirm) {
+      aviso("form-setup", "Las dos contraseñas no coinciden.");
+      return false;
     }
     return true;
   }
@@ -576,27 +527,22 @@
   function enviarSetup() {
     if (!validarPasoSetup()) { return; }
     var valores = valoresSetup();
-    var cuerpo = { mode: setup.modo };
-
-    if (esSetupCliente()) {
-      cuerpo.server_address = valores.server_address;
-      cuerpo.server_key = valores.server_key;
-    } else {
-      cuerpo.profile = valores.profile || "mixed";
-      cuerpo.full_name = valores.full_name;
-      cuerpo.username = valores.username;
-      cuerpo.password = valores.password;
-      // Los pacientes de demostración son opcionales: sus historias firmadas
-      // no se pueden borrar y no deben entrar en un consultorio real sin querer.
-      cuerpo.demo = $("setup-demo").checked;
-    }
+    // Valores fijos: servidor, perfil médico general, demo ON (solo padrón)
+    var cuerpo = {
+      mode: "server",
+      profile: "medical",
+      full_name: valores.full_name,
+      username: valores.username,
+      password: valores.password,
+      demo: true
+    };
 
     var boton = $("setup-finalizar");
     boton.disabled = true;
     boton.textContent = "Configurando…";
     pedir("POST", "/api/setup", cuerpo).then(function (r) {
       boton.disabled = false;
-      boton.textContent = "Finalizar";
+      boton.textContent = "Crear servidor";
       if (!r.ok) {
         aviso("form-setup", r.datos.error || "No se pudo completar la configuración.");
         return;
@@ -607,24 +553,23 @@
 
   function mostrarFinSetup(datos) {
     setup.resultado = datos;
-    var esCliente = esSetupCliente();
 
-    $("setup-fin-titulo").textContent = esCliente ? "Equipo emparejado" : "Configuración completada";
-    var texto = esCliente
-      ? "Este equipo quedó configurado como cliente de " + (datos.server_address || "el servidor") + "."
-      : "El servidor está listo y ya tiene su cuenta de administrador.";
-    if (!esCliente && datos.demo_patients) {
-      texto += " Se cargaron " + datos.demo_patients + " pacientes de demostración con su historia clínica firmada.";
+    $("setup-fin-titulo").textContent = "Configuración completada";
+    var texto = "El servidor está listo y ya tiene su cuenta de administrador.";
+    if (datos.demo_patients) {
+      texto += " Se cargaron " + datos.demo_patients + " pacientes de demostración en el padrón (sin historia clínica).";
     }
     if (datos.warnings && datos.warnings.length) {
       texto += " " + datos.warnings.join(" ");
     }
     $("setup-fin-texto").textContent = texto;
-    $("setup-clave-bloque").classList.toggle("oculto", esCliente || !datos.machine_key);
+    $("setup-clave-bloque").classList.toggle("oculto", !datos.machine_key);
     $("setup-clave-servidor-valor").textContent = datos.machine_key || "";
     pintarCuentasSetup(datos.accounts || []);
-    $("setup-entrar").textContent = esCliente ? "Cerrar" : "Empezar a usar el sistema";
-    sincronizarSetup();
+    $("setup-entrar").textContent = "Empezar a usar el sistema";
+    // Ocultar formulario, mostrar fin
+    document.querySelector("#form-setup .panel").classList.remove("active");
+    $("setup-fin").classList.add("active");
   }
 
   // pintarCuentasSetup muestra una sola vez las contraseñas de las cuentas

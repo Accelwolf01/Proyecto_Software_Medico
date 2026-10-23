@@ -25,103 +25,36 @@
         <div class="steps" id="setup-pasos">
           <div class="step" data-step="1">
             <div class="step-circle">1</div>
-            <span class="step-label">Modo</span>
-          </div>
-          <div class="step" data-step="2">
-            <div class="step-circle">2</div>
-            <span class="step-label">Perfil</span>
-          </div>
-          <div class="step" data-step="3">
-            <div class="step-circle">3</div>
             <span class="step-label">Administrador</span>
           </div>
         </div>
 
         <form id="form-setup" class="content" novalidate>
           <div class="panel active" data-panel="1">
-            <h2>¿Cómo se va a usar este equipo?</h2>
-            <p class="subtitle">El servidor guarda los datos; el cliente se conecta a un servidor que ya existe.</p>
-
-            <div class="radio-group" id="setup-modos">
-              <label class="radio-option selected" data-value="server">
-                <input type="radio" name="mode" value="server" checked>
-                <span class="icon" aria-hidden="true">🖥️</span>
-                <span class="title">Servidor</span>
-                <span class="desc">Este equipo guarda la base de datos</span>
-              </label>
-              <label class="radio-option" data-value="client">
-                <input type="radio" name="mode" value="client">
-                <span class="icon" aria-hidden="true">💻</span>
-                <span class="title">Cliente</span>
-                <span class="desc">Se conecta a otro servidor</span>
-              </label>
-            </div>
-
-            <div id="setup-campos-cliente" class="oculto">
-              <div class="form-group">
-                <label for="setup-direccion">Dirección del servidor</label>
-                <input id="setup-direccion" name="server_address" placeholder="https://192.168.1.50:8080" autocomplete="off">
-              </div>
-              <div class="form-group">
-                <label for="setup-clave-servidor">Clave de emparejamiento</label>
-                <input id="setup-clave-servidor" name="server_key" placeholder="La clave que le dio el administrador del servidor" autocomplete="off">
-              </div>
-            </div>
-          </div>
-
-          <div class="panel" data-panel="2">
-            <h2>Tipo de consultorio</h2>
-            <p class="subtitle">El perfil habilita las especialidades que correspondan. Se puede cambiar después.</p>
-
-            <div class="radio-group" id="setup-perfiles">
-              <label class="radio-option selected" data-value="medical">
-                <input type="radio" name="profile" value="medical" checked>
-                <span class="icon" aria-hidden="true">🩺</span>
-                <span class="title">Médico general</span>
-                <span class="desc">El caso base: medicina general y sus especialidades</span>
-              </label>
-              <label class="radio-option" data-value="mixed">
-                <input type="radio" name="profile" value="mixed">
-                <span class="icon" aria-hidden="true">🏥</span>
-                <span class="title">Mixto</span>
-                <span class="desc">Medicina y odontología</span>
-              </label>
-              <label class="radio-option" data-value="dental">
-                <input type="radio" name="profile" value="dental">
-                <span class="icon" aria-hidden="true">🦷</span>
-                <span class="title">Odontológico</span>
-                <span class="desc">Solo odontología</span>
-              </label>
-            </div>
-
-            <label class="demo-option" for="setup-demo">
-              <input type="checkbox" id="setup-demo" name="demo" checked>
-              <span class="demo-text">
-                <span class="title">Cargar datos de demostración</span>
-                <span class="desc">Crea 5 pacientes de ejemplo en el padrón (sin historia clínica). Se pueden editar o borrar. Para historia firmada usa <code>consultorios.exe demo</code>.</span>
-              </span>
-            </label>
-          </div>
-
-          <div class="panel" data-panel="3">
-            <h2>Cuenta del administrador</h2>
-            <p class="subtitle">Esta cuenta tiene acceso total. Las demás cuentas se crean después, dentro del sistema.</p>
+            <h2>Configuración inicial</h2>
+            <p class="subtitle">Se creará el servidor con perfil <strong>Médico general</strong>, 5 pacientes de prueba, cuenta <code>doctor</code> (Médico) y <code>secretaria</code> (Secretaría), todo listo para usar.</p>
 
             <div class="form-group">
-              <label for="setup-nombre">Nombre completo</label>
-              <input id="setup-nombre" name="full_name" autocomplete="name">
+              <label for="setup-nombre">Nombre completo del administrador</label>
+              <input id="setup-nombre" name="full_name" autocomplete="name" required>
             </div>
             <div class="form-group">
               <label for="setup-usuario">Usuario</label>
-              <input id="setup-usuario" name="username" autocomplete="username">
+              <input id="setup-usuario" name="username" autocomplete="username" required>
             </div>
             <div class="form-group">
-              <label for="setup-clave">Contraseña</label>
-              <input id="setup-clave" name="password" type="password" autocomplete="new-password" minlength="8">
+              <label for="setup-clave">Contraseña (mín. 8 caracteres)</label>
+              <input id="setup-clave" name="password" type="password" autocomplete="new-password" minlength="8" required>
             </div>
             <div class="form-group">
-              <label for="setup-clave-2">Repetir la contraseña</label>
-              <input id="setup-clave-2" name="password_confirm" type="password" autocomplete="new-password" minlength="8">
+              <label for="setup-clave-confirm">Confirmar contraseña</label>
+              <input id="setup-clave-confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" required>
+            </div>
+
+            <p class="aviso aviso--error" role="alert" id="setup-aviso"></p>
+
+            <div class="actions">
+              <button class="btn btn-primary" type="submit" id="setup-finalizar">Crear servidor</button>
             </div>
           </div>
 
