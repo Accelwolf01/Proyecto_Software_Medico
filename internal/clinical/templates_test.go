@@ -21,7 +21,7 @@ func newTemplateService(t *testing.T) (context.Context, *sql.DB, *TemplateServic
 }
 
 // TestTemplateForSpecialtyReturnsSeededSections: la plantilla de una especialidad
-// sembrada trae las cuatro secciones base, en orden.
+// sembrada trae las secciones generales, en orden.
 func TestTemplateForSpecialtyReturnsSeededSections(t *testing.T) {
 	ctx, _, svc := newTemplateService(t)
 
@@ -38,7 +38,11 @@ func TestTemplateForSpecialtyReturnsSeededSections(t *testing.T) {
 	if !tmpl.Template.Enabled {
 		t.Error("la plantilla sembrada debería estar habilitada")
 	}
-	want := []string{SectionMotivo, SectionFindings, SectionDiagnosis, SectionPlan}
+	want := []string{
+		SectionMotivo, SectionCurrentIllness, SectionBackground,
+		SectionBloodPressure, SectionTemperature, SectionWeight, SectionHeight,
+		SectionPhysicalExam, SectionDiagnosis, SectionPlan, SectionRecommendations,
+	}
 	if len(tmpl.Fields) != len(want) {
 		t.Fatalf("se esperaban %d secciones, se obtuvieron %d", len(want), len(tmpl.Fields))
 	}

@@ -25,16 +25,35 @@ var (
 )
 
 // Secciones base de una atención. Se siembran en la migración y se referencian
-// desde el código por su nombre, no por su posición.
+// desde el código por su nombre, no por su posición. El orden de la lista es el
+// orden en que la plantilla general las presenta.
 const (
 	// SectionMotivo es el motivo de consulta.
 	SectionMotivo = "motivo_consulta"
-	// SectionFindings son los hallazgos del examen.
-	SectionFindings = "hallazgos"
+	// SectionCurrentIllness es la enfermedad actual.
+	SectionCurrentIllness = "enfermedad_actual"
+	// SectionBackground son los antecedentes personales y familiares.
+	SectionBackground = "antecedentes"
+	// SectionBloodPressure es la presión arterial.
+	SectionBloodPressure = "presion_arterial"
+	// SectionTemperature es la temperatura en grados Celsius.
+	SectionTemperature = "temperatura"
+	// SectionWeight es el peso en kilogramos.
+	SectionWeight = "peso_kg"
+	// SectionHeight es la talla en centímetros.
+	SectionHeight = "talla_cm"
+	// SectionPhysicalExam es el examen físico.
+	SectionPhysicalExam = "examen_fisico"
 	// SectionDiagnosis es el diagnóstico.
 	SectionDiagnosis = "diagnostico"
 	// SectionPlan es el plan de manejo.
 	SectionPlan = "plan"
+	// SectionRecommendations son las recomendaciones al paciente.
+	SectionRecommendations = "recomendaciones"
+	// SectionFindings es la sección histórica de hallazgos. Las plantillas
+	// nuevas usan SectionPhysicalExam, pero una plantilla editada antes de la
+	// migración general puede conservarla.
+	SectionFindings = "hallazgos"
 )
 
 // templateKeyPattern exige una clave en minúsculas, con dígitos y guion bajo:
