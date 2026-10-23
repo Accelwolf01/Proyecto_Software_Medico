@@ -10,7 +10,7 @@
 //    anteriores, que es lo que impide que un despliegue nuevo quede tapado por
 //    un cascarón viejo.
 
-const CACHE_NAME = 'consultorios-v3';
+const CACHE_NAME = 'consultorios-v4';
 const CACHE_SHELL = ['/', '/app.js', '/style.css'];
 
 self.addEventListener('install', function (event) {

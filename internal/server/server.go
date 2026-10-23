@@ -34,6 +34,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
 )
 
 // sessionCookieName es el nombre de la cookie que lleva el testigo de sesión.
@@ -96,6 +97,8 @@ type Options struct {
 	HistoryDeliveries *historycopy.Service
 	// Backup administra la creación, listado y restauración de respaldos.
 	Backup *BackupService
+	// Provision arma el sistema inicial: roles, cuentas genéricas y demo.
+	Provision *provision.Service
 }
 
 // New construye el enrutador del servidor.

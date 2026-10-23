@@ -25,6 +25,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/server"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/migrations"
@@ -103,6 +104,17 @@ type harness struct {
 }
 
 func newAPI(t *testing.T) *harness {
+	return newHarness(t, false)
+}
+
+// newAPIWithProvision construye el servidor con el aprovisionador real. El
+// arranque normal crea roles y cuentas genéricas; las pruebas de otras áreas no
+// lo necesitan y así no compiten por los mismos nombres.
+func newAPIWithProvision(t *testing.T) *harness {
+	return newHarness(t, true)
+}
+
+func newHarness(t *testing.T, withProvision bool) *harness {
 	t.Helper()
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
@@ -149,8 +161,9 @@ func newAPI(t *testing.T) *harness {
 	issuingSvc := documents.NewIssuingService(db, dataDir, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
 	historySvc := historycopy.NewService(db, dataDir, patientsSvc, clinicalSvc, attachmentSvc, writer)
+	provisionSvc := provision.NewService(db, users, perms, catalogSvc, patientsSvc, clinicalSvc)
 
-	h := server.New(server.Options{
+	opts := server.Options{
 		DB:                server.DBPinger{DB: db},
 		Static:            fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sistema de Consultorios</html>")}},
 		Version:           "test",
@@ -170,7 +183,11 @@ func newAPI(t *testing.T) *harness {
 		Issuing:           issuingSvc,
 		Deliveries:        deliverySvc,
 		HistoryDeliveries: historySvc,
-	})
+	}
+	if withProvision {
+		opts.Provision = provisionSvc
+	}
+	h := server.New(opts)
 	return &harness{handler: h, db: db, users: users}
 }
 

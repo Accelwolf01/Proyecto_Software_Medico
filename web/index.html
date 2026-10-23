@@ -93,6 +93,14 @@
                 <span class="desc">Solo odontología</span>
               </label>
             </div>
+
+            <label class="demo-option" for="setup-demo">
+              <input type="checkbox" id="setup-demo" name="demo">
+              <span class="demo-text">
+                <span class="title">Cargar datos de demostración</span>
+                <span class="desc">Crea 5 pacientes de ejemplo con su historia clínica firmada. Las historias firmadas son inmutables: no se pueden borrar, solo corregir. Dejalo apagado en un consultorio real.</span>
+              </span>
+            </label>
           </div>
 
           <div class="panel" data-panel="3">
@@ -130,6 +138,12 @@
                   <button class="btn-copy" type="button" id="setup-copiar-clave">Copiar la clave</button>
                 </div>
                 <p class="subtitle">Guárdela en lugar seguro: la necesitan los equipos cliente para emparejarse y no se vuelve a mostrar.</p>
+              </div>
+
+              <div class="machine-key-box oculto" id="setup-cuentas-bloque">
+                <h3>Cuentas iniciales</h3>
+                <div id="setup-cuentas"></div>
+                <p class="subtitle">Anotá estas contraseñas ahora. El sistema no las vuelve a mostrar; si se pierden, el administrador puede restablecerlas.</p>
               </div>
 
               <button class="btn btn-primary" type="button" id="setup-entrar">Empezar a usar el sistema</button>

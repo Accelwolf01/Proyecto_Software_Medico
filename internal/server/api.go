@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
 )
 
 // handleSetupStatus informa si falta el arranque inicial.
@@ -30,6 +32,9 @@ type setupRequest struct {
 	FullName string `json:"full_name"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Demo carga los cinco pacientes de prueba con historia clínica firmada.
+	// Es opcional a propósito: esas atenciones son inmutables y no se borran.
+	Demo bool `json:"demo"`
 	// Para modo cliente: dirección del servidor y clave de emparejamiento
 	ServerAddress string `json:"server_address"`
 	ServerKey     string `json:"server_key"`
@@ -99,6 +104,37 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		// Completar el sistema inicial: roles de trabajo y cuentas genéricas.
+		// Una falla acá no deja al consultorio sin administrador: se informa en
+		// la respuesta y todo eso se puede crear a mano desde Usuarios.
+		var (
+			accounts     []provision.Account
+			demoPatients int
+			warnings     []string
+		)
+		if s.opts.Provision != nil {
+			primary := "medicine"
+			if in.Profile == "dental" {
+				primary = "dentistry"
+			}
+			structure, err := s.opts.Provision.EnsureStructure(r.Context(), user.ID, primary)
+			if err != nil {
+				log.Printf("ADVERTENCIA: no se pudo completar el sistema inicial: %v", err)
+				warnings = append(warnings, "No se pudieron crear las cuentas genéricas: "+err.Error())
+			} else {
+				accounts = structure.Accounts
+				if in.Demo {
+					cargados, err := s.opts.Provision.SeedDemo(r.Context(), user.ID)
+					if err != nil {
+						log.Printf("ADVERTENCIA: no se pudieron cargar los datos de demostración: %v", err)
+						warnings = append(warnings, "No se pudieron cargar los pacientes de demostración: "+err.Error())
+					} else {
+						demoPatients = cargados
+					}
+				}
+			}
+		}
+
 		s.setSetupComplete()
 		if err := s.startSession(w, r, user); err != nil {
 			writeError(w, http.StatusInternalServerError, "se creó el administrador, pero no se pudo iniciar sesión")
@@ -111,6 +147,11 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		}
 		// Incluir clave de máquina en la respuesta para que el admin la anote
 		payload["machine_key"] = machineKey
+		payload["accounts"] = accounts
+		payload["demo_patients"] = demoPatients
+		if len(warnings) > 0 {
+			payload["warnings"] = warnings
+		}
 		writeJSON(w, http.StatusCreated, payload)
 		return
 	}

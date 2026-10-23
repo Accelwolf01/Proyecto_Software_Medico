@@ -36,6 +36,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/server"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
 	tlspkg "github.com/Accelwolf01/Proyecto_Software_Medico/internal/tls"
@@ -97,6 +98,16 @@ func main() {
 		return
 	}
 
+	// Carga de datos de demostración: cinco pacientes con historia firmada.
+	// Es un comando aparte porque esas atenciones son inmutables: nadie debe
+	// meterlas en la base de un consultorio real sin querer.
+	if len(os.Args) > 1 && os.Args[1] == "demo" {
+		if err := runDemo(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("no se pudieron cargar los datos de demostración: %v", err)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		log.Fatalf("no se pudo iniciar el servidor: %v", err)
 	}
@@ -144,23 +155,8 @@ func run(ctx context.Context) error {
 	// aquí y el servidor lo usa para saber qué permisos existen. El catálogo de
 	// producto declara desde ya los módulos de las fases siguientes para que los
 	// permisos no cambien de nombre cuando esos módulos lleguen.
-	registry := permissions.NewRegistry()
-	if err := registry.RegisterModules(permissions.ProductModules()...); err != nil {
-		return err
-	}
-	if err := registry.RegisterModules(permissions.Modules()...); err != nil {
-		return err
-	}
-	if err := registry.RegisterModules(auth.Modules()...); err != nil {
-		return err
-	}
-	if err := registry.Register(permissions.ProductCapabilities()...); err != nil {
-		return err
-	}
-	if err := registry.Register(auth.Capabilities()...); err != nil {
-		return err
-	}
-	if err := registry.Register(permissions.Capabilities()...); err != nil {
+	registry, err := buildRegistry()
+	if err != nil {
 		return err
 	}
 
@@ -180,6 +176,7 @@ func run(ctx context.Context) error {
 	issuingSvc := documents.NewIssuingService(db, abs, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
 	historySvc := historycopy.NewService(db, abs, patientSvc, clinicalSvc, attachmentSvc, writer)
+	provisionSvc := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc)
 
 	// Servicio de respaldo (T8.2 - a demanda, T8.3 - restore flow, T8.7 - copia externa)
 	backupsDir := filepath.Join(abs, "backups")
@@ -249,6 +246,7 @@ func run(ctx context.Context) error {
 			Deliveries:        deliverySvc,
 			HistoryDeliveries: historySvc,
 			Backup:            backupSvc,
+			Provision:         provisionSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -301,6 +299,32 @@ func run(ctx context.Context) error {
 		return serveErr
 	}
 	return nil
+}
+
+// buildRegistry declara las capacidades de todos los módulos. Lo usan el
+// servidor y los comandos que arman servicios para que el catálogo de permisos
+// sea siempre el mismo.
+func buildRegistry() (*permissions.Registry, error) {
+	registry := permissions.NewRegistry()
+	if err := registry.RegisterModules(permissions.ProductModules()...); err != nil {
+		return nil, err
+	}
+	if err := registry.RegisterModules(permissions.Modules()...); err != nil {
+		return nil, err
+	}
+	if err := registry.RegisterModules(auth.Modules()...); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(permissions.ProductCapabilities()...); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(auth.Capabilities()...); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(permissions.Capabilities()...); err != nil {
+		return nil, err
+	}
+	return registry, nil
 }
 
 // defaultDataDir resuelve el directorio de datos por defecto. Antes de aceptar

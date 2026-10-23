@@ -486,6 +486,8 @@
     setup.resultado = null;
     var formulario = $("form-setup");
     if (formulario) { formulario.reset(); }
+    if ($("setup-cuentas")) { $("setup-cuentas").textContent = ""; }
+    if ($("setup-cuentas-bloque")) { $("setup-cuentas-bloque").classList.add("oculto"); }
     aviso("form-setup", "");
     sincronizarSetup();
   }
@@ -581,6 +583,9 @@
       cuerpo.full_name = valores.full_name;
       cuerpo.username = valores.username;
       cuerpo.password = valores.password;
+      // Los pacientes de demostración son opcionales: sus historias firmadas
+      // no se pueden borrar y no deben entrar en un consultorio real sin querer.
+      cuerpo.demo = $("setup-demo").checked;
     }
 
     var boton = $("setup-finalizar");
@@ -602,13 +607,56 @@
     var esCliente = esSetupCliente();
 
     $("setup-fin-titulo").textContent = esCliente ? "Equipo emparejado" : "Configuración completada";
-    $("setup-fin-texto").textContent = esCliente
+    var texto = esCliente
       ? "Este equipo quedó configurado como cliente de " + (datos.server_address || "el servidor") + "."
       : "El servidor está listo y ya tiene su cuenta de administrador.";
+    if (!esCliente && datos.demo_patients) {
+      texto += " Se cargaron " + datos.demo_patients + " pacientes de demostración con su historia clínica firmada.";
+    }
+    if (datos.warnings && datos.warnings.length) {
+      texto += " " + datos.warnings.join(" ");
+    }
+    $("setup-fin-texto").textContent = texto;
     $("setup-clave-bloque").classList.toggle("oculto", esCliente || !datos.machine_key);
     $("setup-clave-servidor-valor").textContent = datos.machine_key || "";
+    pintarCuentasSetup(datos.accounts || []);
     $("setup-entrar").textContent = esCliente ? "Cerrar" : "Empezar a usar el sistema";
     sincronizarSetup();
+  }
+
+  // pintarCuentasSetup muestra una sola vez las contraseñas de las cuentas
+  // genéricas. Se arma con nodos y textContent: los datos vienen del servidor y
+  // no se interpretan como HTML.
+  function pintarCuentasSetup(cuentas) {
+    var bloque = $("setup-cuentas-bloque");
+    var lista = $("setup-cuentas");
+    lista.textContent = "";
+    var visibles = cuentas.filter(function (cuenta) { return cuenta && cuenta.password; });
+    if (!visibles.length) {
+      bloque.classList.add("oculto");
+      return;
+    }
+    visibles.forEach(function (cuenta) {
+      var fila = document.createElement("div");
+      fila.className = "cuenta-inicial";
+
+      var usuario = document.createElement("strong");
+      usuario.textContent = cuenta.username;
+      fila.appendChild(usuario);
+
+      var rol = document.createElement("span");
+      rol.className = "rol";
+      rol.textContent = cuenta.role || "";
+      fila.appendChild(rol);
+
+      var clave = document.createElement("code");
+      clave.className = "clave";
+      clave.textContent = cuenta.password;
+      fila.appendChild(clave);
+
+      lista.appendChild(fila);
+    });
+    bloque.classList.remove("oculto");
   }
 
   $("setup-modos").addEventListener("change", function (evento) {
