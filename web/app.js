@@ -607,61 +607,14 @@
     bloque.classList.remove("oculto");
   }
 
-  $("setup-modos").addEventListener("change", function (evento) {
-    if (evento.target.name !== "mode") { return; }
-    setup.modo = evento.target.value;
-    marcarOpcion(this, evento.target);
-    // El cliente no recorre los pasos de perfil y administrador: vuelve al
-    // primero para que los campos de emparejamiento queden a la vista.
-    if (setup.paso > 1) { setup.paso = 1; }
-    sincronizarSetup();
-  });
-
-  $("setup-perfiles").addEventListener("change", function (evento) {
-    if (evento.target.name !== "profile") { return; }
-    marcarOpcion(this, evento.target);
-  });
-
-  function marcarOpcion(grupo, elegido) {
-    Array.prototype.forEach.call(grupo.querySelectorAll(".radio-option"), function (opcion) {
-      opcion.classList.toggle("selected", opcion.querySelector("input") === elegido);
-    });
-  }
-
-  $("setup-siguiente").addEventListener("click", function () {
-    if (!validarPasoSetup()) { return; }
-    if (setup.paso < 3) {
-      setup.paso++;
-      sincronizarSetup();
-    }
-  });
-
-  $("setup-atras").addEventListener("click", function () {
-    if (setup.paso > 1) {
-      setup.paso--;
-      sincronizarSetup();
-    }
-  });
-
+  // Formulario de setup: envío directo (sin pasos intermedios)
   $("form-setup").addEventListener("submit", function (evento) {
     evento.preventDefault();
     if (setup.resultado !== null) { return; }
-    var ultimo = esSetupCliente() ? 1 : 3;
-    if (setup.paso < ultimo) {
-      if (validarPasoSetup()) {
-        setup.paso++;
-        sincronizarSetup();
-      }
-      return;
-    }
     enviarSetup();
   });
 
   $("setup-entrar").addEventListener("click", function () {
-    if (esSetupCliente()) {
-      window.location.reload();
-      return;
-    }
     if (setup.resultado) { entrar(setup.resultado); }
   });
 
