@@ -118,6 +118,37 @@ func (s *Service) EnsureStructure(ctx context.Context, actorID int64, primarySpe
 	return Structure{Accounts: accounts, DoctorID: doctor.user.ID}, nil
 }
 
+// SeedDemoPatientsOnly crea cinco pacientes de demostración en el padrón
+// SIN historia clínica. Es idempotente: si ya existen pacientes con
+// document_type = 'DEMO', no agrega nada. Se usa en el asistente para que
+// el consultorio arranque con datos de prueba editables/borrables.
+func (s *Service) SeedDemoPatientsOnly(ctx context.Context, actorID int64) (int, error) {
+	var existentes int
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM patients WHERE document_type = ?", demoDocumentType).Scan(&existentes); err != nil {
+		return 0, fmt.Errorf("verificar los pacientes de demostración: %w", err)
+	}
+	if existentes > 0 {
+		return 0, nil
+	}
+
+	for _, demo := range DemoPatients() {
+		_, err := s.patients.Create(ctx, actorID, patients.Input{
+			FullName:       demo.fullName,
+			DocumentType:   demoDocumentType,
+			DocumentNumber: demo.documentNumber,
+			BirthDate:      demo.birthDate,
+			Phone:          demo.phone,
+			Address:        demo.address,
+			Email:          demo.email,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("crear el paciente de demostración %q: %w", demo.fullName, err)
+		}
+	}
+	return len(DemoPatients()), nil
+}
+
 // ensureRole devuelve el rol con ese nombre, creándolo desde la plantilla si no
 // existe. Se busca por nombre y no por plantilla porque el rol puede haber sido
 // ajustado a mano después del arranque.

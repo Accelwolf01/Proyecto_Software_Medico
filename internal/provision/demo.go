@@ -53,7 +53,7 @@ func (s *Service) SeedDemo(ctx context.Context, actorID int64) (int, error) {
 		return 0, fmt.Errorf("la cuenta %q está deshabilitada: habilitala antes de cargar la demostración", DoctorUsername)
 	}
 
-	for _, demo := range demoPatients() {
+	for _, demo := range DemoPatients() {
 		patient, err := s.patients.Create(ctx, actorID, patients.Input{
 			FullName:       demo.fullName,
 			DocumentType:   demoDocumentType,
@@ -79,14 +79,14 @@ func (s *Service) SeedDemo(ctx context.Context, actorID int64) (int, error) {
 			return 0, fmt.Errorf("firmar la atención de %q: %w", demo.fullName, err)
 		}
 	}
-	return len(demoPatients()), nil
+	return len(DemoPatients()), nil
 }
 
-// demoPatients devuelve los cinco casos. Son ficticios y están escritos para
+// DemoPatients devuelve los cinco casos. Son ficticios y están escritos para
 // mostrar la plantilla general completa: motivo, enfermedad actual,
 // antecedentes, signos vitales, examen físico, diagnóstico, plan y
 // recomendaciones.
-func demoPatients() []demoPatient {
+func DemoPatients() []demoPatient {
 	return []demoPatient{
 		{
 			fullName:       "María Fernanda Gómez",

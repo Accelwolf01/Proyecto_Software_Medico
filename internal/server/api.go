@@ -124,7 +124,7 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			} else {
 				accounts = structure.Accounts
 				if in.Demo {
-					cargados, err := s.opts.Provision.SeedDemo(r.Context(), user.ID)
+					cargados, err := s.opts.Provision.SeedDemoPatientsOnly(r.Context(), user.ID)
 					if err != nil {
 						log.Printf("ADVERTENCIA: no se pudieron cargar los datos de demostración: %v", err)
 						warnings = append(warnings, "No se pudieron cargar los pacientes de demostración: "+err.Error())
