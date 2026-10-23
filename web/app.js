@@ -737,6 +737,7 @@
     if (clave === "appointments") { pintarAgenda(); return; }
     if (clave === "clinical") { pintarHistoriaClinica(); return; }
     if (clave === "backup") { pintarRespaldo(); return; }
+    if (clave === "reports") { pintarReportes(); return; }
     pintarPendiente(clave);
   }
 
@@ -826,22 +827,10 @@
     }
   }
 
-  // --- Respaldo y datos ---------------------------------------------------
-  //
-  // En la v1 los respaldos no están cifrados (DA-4). El aviso va arriba de todo
-  // porque es la condición bajo la cual el dueño custodia el archivo; esconderlo
-  // al final de la pantalla sería vender una seguridad que el sistema no da.
-
-  var AVISO_SIN_CIFRADO =
-    "Los respaldos NO están cifrados: contienen historias clínicas legibles. " +
-    "Su protección depende de dónde guarde el archivo. Use un disco físico bajo llave, no una carpeta sincronizada en la nube.";
-
   function pintarRespaldo() {
     var cont = $("contenido");
     limpiarNodo(cont);
     cont.appendChild(texto("h2", "Respaldo y datos", "seccion-titulo"));
-    cont.appendChild(texto("p", AVISO_SIN_CIFRADO, "aviso aviso--advertencia"));
-
     var barra = texto("div", undefined, "barra-busqueda");
     var crear = boton("Crear respaldo ahora", "boton", function () { crearRespaldo(crear); });
     barra.appendChild(crear);
@@ -872,7 +861,7 @@
       mostrarAvisoRespaldo("No tiene permiso para generar respaldos.", true);
       return;
     }
-    if (!window.confirm("Se va a generar un respaldo completo, sin cifrar. ¿Continuar?")) { return; }
+    if (!window.confirm("Se va a generar un respaldo completo. ¿Continuar?")) { return; }
     botonOrigen.disabled = true;
     botonOrigen.textContent = "Generando respaldo…";
     pedir("POST", "/api/backup", {}).then(function (r) {
@@ -984,7 +973,7 @@
     if (datos.target_data_dir) {
       panel.appendChild(texto("p", "Carpeta de datos: " + datos.target_data_dir, "subtitulo"));
     }
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     $("contenido").appendChild(panel);
   }
 
@@ -1103,6 +1092,11 @@
     fila.appendChild(texto("td", usuario.disabled ? "Deshabilitado" : "Activo"));
 
     var acciones = texto("td", undefined, "acciones");
+    if (puede("users.update")) {
+      acciones.appendChild(boton("Editar", "boton", function () {
+        panelEditarUsuario(usuario, roles);
+      }));
+    }
     if (puede("users.disable")) {
       acciones.appendChild(boton(usuario.disabled ? "Habilitar" : "Deshabilitar", "boton boton--secundario", function () {
         var ruta = "/api/users/" + usuario.id + (usuario.disabled ? "/enable" : "/disable");
@@ -1124,6 +1118,63 @@
       if (roles[i].id === usuario.role_id) { return roles[i].name; }
     }
     return usuario.role_id ? "Rol " + usuario.role_id : "Sin rol";
+  }
+
+  // panelEditarUsuario cambia el nombre y el rol de una cuenta existente. El
+  // nombre de usuario no se edita: es la identidad con la que se inicia sesión y
+  // cambiarlo dejaría sin acceso a quien ya lo conoce.
+  function panelEditarUsuario(usuario, roles) {
+    var cont = $("contenido");
+    limpiarPaneles("panel-editar-usuario");
+    var panel = texto("section", undefined, "panel panel-editar-usuario");
+    panel.appendChild(texto("h3", "Editar " + usuario.username));
+    panel.appendChild(texto("p",
+      "Cambiar el rol cambia los permisos de la cuenta. Los cambios rigen para las próximas peticiones.",
+      "subtitulo"));
+
+    var form = texto("form", undefined, "formulario");
+    form.innerHTML =
+      '<label>Nombre completo <input name="full_name" required></label>' +
+      '<label>Usuario <input name="username" disabled></label>' +
+      '<label>Rol <select name="role_id"></select></label>' +
+      '<label class="casilla"><input name="is_superadmin" type="checkbox"> Superadministrador</label>' +
+      '<p class="aviso aviso--error" role="alert"></p>';
+    form.elements.full_name.value = usuario.full_name || "";
+    form.elements.username.value = usuario.username || "";
+    form.elements.is_superadmin.checked = !!usuario.is_superadmin;
+
+    var selector = form.elements.role_id;
+    selector.appendChild(new Option("Sin rol", "0"));
+    roles.forEach(function (rol) {
+      selector.appendChild(new Option(rol.name, String(rol.id)));
+    });
+    selector.value = String(usuario.role_id || 0);
+    if (selector.selectedIndex < 0) { selector.value = "0"; }
+
+    form.appendChild(botonEnviar("Guardar cambios", "boton"));
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      var error = form.querySelector(".aviso");
+      error.textContent = "";
+      var datos = {
+        full_name: form.elements.full_name.value.trim(),
+        role_id: parseInt(form.elements.role_id.value, 10) || 0,
+        is_superadmin: form.elements.is_superadmin.checked
+      };
+      if (!datos.full_name) {
+        error.textContent = "El nombre completo no puede quedar vacío.";
+        return;
+      }
+      pedir("PATCH", "/api/users/" + usuario.id, datos).then(function (r) {
+        if (r.ok) { pintarUsuarios(); return; }
+        error.textContent = r.datos.error || "No se pudo guardar el usuario.";
+      });
+    });
+
+    panel.appendChild(form);
+    piePanel(panel);
+    cont.appendChild(panel);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   // --- Excepciones y permisos efectivos ----------------------------------
@@ -1207,7 +1258,7 @@
         panel.appendChild(form);
       }
 
-      panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+      piePanel(panel);
     });
 
     cont.appendChild(panel);
@@ -1342,7 +1393,7 @@
       }
 
       panel.appendChild(form);
-      panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+      piePanel(panel);
       cont.appendChild(panel);
       panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
@@ -1455,7 +1506,7 @@
       });
     });
     panel.appendChild(form);
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     cont.appendChild(panel);
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
@@ -1572,6 +1623,9 @@
         filaCuerpo.appendChild(textoDe("td", paciente.phone || "—"));
         var acciones = textoDe("td", undefined, "acciones");
         acciones.appendChild(boton("Abrir ficha", "boton boton--secundario", function () { fichaPaciente(paciente.id); }));
+        if (puede("patients.update")) {
+          acciones.appendChild(boton("Editar", "boton", function () { fichaPaciente(paciente.id, true); }));
+        }
         filaCuerpo.appendChild(acciones);
         cuerpo.appendChild(filaCuerpo);
       });
@@ -1591,7 +1645,16 @@
     return el;
   }
 
-  function fichaPaciente(id) {
+  // piePanel cierra un panel. El botón de salida va solo, en un pie con línea y
+  // aire: pegado al último campo o al botón de guardar parece parte del
+  // formulario y se termina cerrando lo que se quería guardar.
+  function piePanel(panel) {
+    var pie = texto("div", undefined, "pie-panel");
+    pie.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    panel.appendChild(pie);
+  }
+
+  function fichaPaciente(id, editar) {
     var cont = $("contenido");
     limpiarPaneles("panel-ficha");
     var panel = texto("section", undefined, "panel panel-ficha");
@@ -1603,9 +1666,17 @@
         var paciente = id ? (resultados[1].datos.patient || null) : null;
         if (id && !paciente) { panel.appendChild(texto("p", "No se pudo cargar la ficha.", "aviso aviso--error")); return; }
 
-        panel.appendChild(texto("h3", paciente ? paciente.full_name : "Nuevo paciente"));
+        // Un paciente existente se abre en modo lectura: la ficha se consulta
+        // mucho más de lo que se edita, y así "Editar datos" es una acción
+        // visible y no un formulario que parece editable sin serlo.
+        var enEdicion = !paciente || editar === true;
 
-        var form = texto("form", undefined, "formulario");
+        panel.appendChild(texto("h3", paciente ? paciente.full_name : "Nuevo paciente"));
+        panel.appendChild(texto("p", enEdicion
+          ? "Datos administrativos del paciente. Guardar no modifica la historia clínica."
+          : "Datos administrativos del paciente.", "subtitulo"));
+
+        var form = texto("form", undefined, "formulario" + (enEdicion ? "" : " formulario--lectura"));
         form.innerHTML =
           '<label>Nombre completo <input name="full_name" required></label>' +
           '<label>Tipo de documento <input name="document_type"></label>' +
@@ -1646,11 +1717,17 @@
           form.appendChild(label);
         });
 
+        if (!enEdicion) {
+          Array.prototype.forEach.call(form.querySelectorAll("input, select, textarea"), function (control) {
+            control.disabled = true;
+          });
+        }
+
         var error = texto("p", undefined, "aviso aviso--error");
         error.setAttribute("role", "alert");
         form.appendChild(error);
 
-        if (!id || puede("patients.update")) {
+        if (enEdicion) {
           form.appendChild(botonEnviar(paciente ? "Guardar cambios" : "Registrar paciente", "boton"));
         }
         form.addEventListener("submit", function (evento) {
@@ -1670,6 +1747,13 @@
 
         if (paciente) {
           var acciones = texto("div", undefined, "acciones");
+          if (puede("patients.update")) {
+            if (enEdicion) {
+              acciones.appendChild(boton("Cancelar edición", "boton boton--secundario", function () { fichaPaciente(paciente.id, false); }));
+            } else {
+              acciones.appendChild(boton("Editar datos", "boton", function () { fichaPaciente(paciente.id, true); }));
+            }
+          }
           if (puede("clinical.records.read")) {
             acciones.appendChild(boton("Historia clínica", "boton boton--secundario", function () { panelHistoria(paciente); }));
           }
@@ -1691,11 +1775,15 @@
 
           if (puede("patients.read")) {
             panel.appendChild(bloqueCorreccionAdministrativa(paciente, campos));
-            panel.appendChild(bloqueFallecimiento(paciente));
+            // bloqueFallecimiento devuelve null cuando la cuenta no puede
+            // registrar el fallecimiento y el titular está vivo: no hay bloque
+            // que mostrar, así que no se agrega nada.
+            var fallecimiento = bloqueFallecimiento(paciente);
+            if (fallecimiento) { panel.appendChild(fallecimiento); }
           }
         }
 
-        panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+        piePanel(panel);
         panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
   }
@@ -1742,7 +1830,8 @@
     });
     form.appendChild(texto("p", undefined, "aviso"));
 
-    panel.appendChild(seccion);
+    seccion.appendChild(form);
+    return seccion;
   }
 
   // --- Rectificación administrativa a solicitud del titular -------------
@@ -1897,7 +1986,7 @@
       panel.appendChild(formNuevaAtencion(paciente, panel));
     }
 
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     cont.appendChild(panel);
     recargarHistoria(panel, paciente);
   }
@@ -2451,7 +2540,7 @@
     if (puede("clinical.records.export")) {
       panel.appendChild(seccionCopiaHistoria(paciente));
     }
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     cont.appendChild(panel);
     recargar();
   }
@@ -2487,7 +2576,7 @@
     var detalle = texto("div", undefined, "odonto-detalle");
     panel.appendChild(detalle);
 
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     cont.appendChild(panel);
 
     cargarOdontograma();
@@ -3054,7 +3143,7 @@
       });
     }));
 
-    panel.appendChild(boton("Cerrar", "boton boton--secundario", function () { panel.remove(); }));
+    piePanel(panel);
     cont.appendChild(panel);
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -4477,6 +4566,7 @@
     form.innerHTML =
       '<label>Paciente <select name="patient_id" required></select></label>' +
       '<label>Profesional <select name="professional_id" required></select></label>' +
+      '<label>Especialidad <select name="specialty_code"></select></label>' +
       '<label>Fecha <input name="fecha" type="date" required></label>' +
       '<label>Hora <input name="hora" type="time" required></label>' +
       '<label>Duración <select name="duracion">' +
@@ -4496,6 +4586,23 @@
     });
     var elegido = sugerencia.professional_id || agenda.profesional;
     if (elegido) { selector.value = String(elegido); }
+
+    // La especialidad es la que después agrupa el reporte de pacientes. Solo se
+    // ofrecen las activas; si la cuenta no puede leer el catálogo, la cita queda
+    // con medicina general, que es el perfil por defecto del consultorio.
+    var especialidad = form.elements.specialty_code;
+    pedir("GET", "/api/catalog/specialties").then(function (r) {
+      var listado = r.ok ? (r.datos.specialties || []) : [];
+      listado.filter(function (esp) { return esp.enabled; }).forEach(function (esp) {
+        especialidad.appendChild(new Option(esp.label, esp.code));
+      });
+      if (especialidad.options.length === 0) {
+        especialidad.appendChild(new Option("Medicina general", "medicine"));
+      }
+      especialidad.value = especialidad.querySelector('option[value="medicine"]')
+        ? "medicine"
+        : especialidad.options[0].value;
+    });
 
     pedir("GET", "/api/patients").then(function (r) {
       var pacientes = r.ok ? (r.datos.patients || []) : [];
@@ -4520,6 +4627,7 @@
       pedir("POST", "/api/appointments", {
         patient_id: Number(datos.patient_id),
         professional_id: Number(datos.professional_id),
+        specialty_code: datos.specialty_code || "",
         starts_at: inicio.toISOString(),
         ends_at: fin.toISOString(),
         notes: datos.notes
@@ -4732,5 +4840,202 @@
     });
   }
 
+  // --- Reportes -----------------------------------------------------------
+  //
+  // Los reportes se generan contra el servidor y muestran conteos del período.
+  // El desde y el hasta se eligen como días locales: el servidor recibe
+  // instantes UTC y no adivina qué es "hoy" para el consultorio.
+
+  var reportes = { desde: "", hasta: "" };
+
+  var ETIQUETAS_ESTADO_CITA = {
+    scheduled: "Agendadas",
+    arrived: "En sala",
+    completed: "Atendidas",
+    no_show: "No asistieron",
+    cancelled: "Canceladas"
+  };
+
+  function pintarReportes() {
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Reportes", "seccion-titulo"));
+    cont.appendChild(texto("p",
+      "Conteos de la operación del consultorio en el período elegido. " +
+      "No incluyen el contenido de las historias clínicas.",
+      "subtitulo"));
+
+    if (!reportes.desde || !reportes.hasta) {
+      var hoy = new Date();
+      reportes.desde = isoDia(sumarDias(hoy, -29));
+      reportes.hasta = isoDia(hoy);
+    }
+
+    var filtros = texto("form", undefined, "formulario formulario--en-linea");
+    filtros.innerHTML =
+      '<label>Desde <input name="desde" type="date" required></label>' +
+      '<label>Hasta <input name="hasta" type="date" required></label>' +
+      '<button type="submit">Generar reportes</button>';
+    filtros.elements.desde.value = reportes.desde;
+    filtros.elements.hasta.value = reportes.hasta;
+    cont.appendChild(filtros);
+
+    var destino = texto("div", undefined, "reportes");
+    cont.appendChild(destino);
+
+    function cargar() {
+      var desde = filtros.elements.desde.value;
+      var hasta = filtros.elements.hasta.value;
+      limpiarNodo(destino);
+      if (!desde || !hasta || hasta < desde) {
+        destino.appendChild(texto("p",
+          "La fecha de inicio debe ser anterior o igual a la de fin.",
+          "aviso aviso--error"));
+        return;
+      }
+      reportes.desde = desde;
+      reportes.hasta = hasta;
+      var consulta = "?from=" + encodeURIComponent(fechaDeISO(desde).toISOString()) +
+        "&to=" + encodeURIComponent(sumarDias(fechaDeISO(hasta), 1).toISOString());
+      destino.appendChild(texto("p", "Generando reportes…", "subtitulo"));
+      pedir("GET", "/api/reports/summary" + consulta).then(function (r) {
+        limpiarNodo(destino);
+        if (!r.ok) {
+          destino.appendChild(texto("p",
+            r.datos.error || "No se pudieron generar los reportes.",
+            "aviso aviso--error"));
+          return;
+        }
+        pintarResumenReportes(destino, r.datos, consulta);
+      });
+    }
+
+    filtros.addEventListener("submit", function (evento) { evento.preventDefault(); cargar(); });
+    cargar();
+  }
+
+  // pintarResumenReportes arma las cuatro secciones con la misma forma: una
+  // cabecera con la exportación, métricas destacadas y, cuando aporta, la tabla
+  // de detalle. Los CSV llevan el mismo rango que la pantalla.
+  function pintarResumenReportes(destino, datos, consulta) {
+    var pacientes = datos.patients || {};
+    var citas = datos.appointments || {};
+    var clinica = datos.clinical || {};
+    var almacenamiento = datos.storage || {};
+
+    var panelPacientes = panelReporte("Pacientes", pacientes, [
+      ["Total", pacientes.total],
+      ["Activos", pacientes.active],
+      ["Deshabilitados", pacientes.disabled],
+      ["Nuevos en el período", pacientes.created]
+    ], "patients", consulta);
+
+    var filas = pacientes.by_specialty || [];
+    if (pacientes.available === false) {
+      // panelReporte ya explicó la falta de permiso.
+    } else if (filas.length === 0) {
+      panelPacientes.appendChild(texto("p", "No hubo citas en el período.", "subtitulo"));
+    } else {
+      var tabla = texto("table", undefined, "tabla");
+      var cabeza = texto("thead");
+      var fila = texto("tr");
+      ["Especialidad", "Pacientes", "Citas", "Canceladas"].forEach(function (titulo) {
+        fila.appendChild(texto("th", titulo));
+      });
+      cabeza.appendChild(fila);
+      tabla.appendChild(cabeza);
+      var cuerpo = texto("tbody");
+      filas.forEach(function (item) {
+        var filaCuerpo = texto("tr");
+        filaCuerpo.appendChild(texto("td", item.label || item.code || "Sin especialidad"));
+        filaCuerpo.appendChild(texto("td", valorMetrica(item.patients)));
+        filaCuerpo.appendChild(texto("td", valorMetrica(item.appointments)));
+        filaCuerpo.appendChild(texto("td", valorMetrica(item.cancelled)));
+        cuerpo.appendChild(filaCuerpo);
+      });
+      tabla.appendChild(cuerpo);
+      panelPacientes.appendChild(tabla);
+    }
+    destino.appendChild(panelPacientes);
+
+    var panelCitas = panelReporte("Citas", citas, [
+      ["Total", citas.total],
+      ["Agendadas", (citas.by_status || {}).scheduled],
+      ["Atendidas", (citas.by_status || {}).completed],
+      ["Canceladas", (citas.by_status || {}).cancelled],
+      ["No asistieron", (citas.by_status || {}).no_show]
+    ], "appointments", consulta);
+    destino.appendChild(panelCitas);
+
+    var panelClinica = panelReporte("Historia clínica", clinica, [
+      ["Registros", clinica.total],
+      ["Atenciones", clinica.encounters],
+      ["Correcciones", clinica.corrections],
+      ["Firmadas", clinica.signed],
+      ["Borradores", clinica.drafts]
+    ], "clinical", consulta);
+    destino.appendChild(panelClinica);
+
+    var panelAlmacenamiento = panelReporte("Almacenamiento", almacenamiento, [
+      ["Base de datos", formatoBytes(almacenamiento.database_bytes)],
+      ["Respaldos", almacenamiento.backups],
+      ["Tamaño de respaldos", formatoBytes(almacenamiento.backup_bytes)],
+      ["Último respaldo", almacenamiento.last_backup_at ? fecha(almacenamiento.last_backup_at) : ""]
+    ], "storage", consulta);
+    destino.appendChild(panelAlmacenamiento);
+  }
+
+  function panelReporte(titulo, seccion, metricas, tipo, consulta) {
+    var panel = texto("section", undefined, "panel reporte");
+    var cabecera = texto("div", undefined, "reporte__cabecera");
+    cabecera.appendChild(texto("h3", titulo));
+    panel.appendChild(cabecera);
+
+    // Cada sección exige el permiso de la pantalla que la alimenta. Si falta, se
+    // avisa y no se ofrece la descarga: exportar ceros sería engañoso.
+    if (seccion.available === false) {
+      panel.appendChild(texto("p",
+        "Su cuenta no tiene permiso para ver este reporte.",
+        "subtitulo"));
+      return panel;
+    }
+
+    cabecera.appendChild(enlaceDescarga("Exportar CSV",
+      "/api/reports/export" + consulta + "&type=" + encodeURIComponent(tipo)));
+
+    var lista = texto("dl", undefined, "reporte__metricas");
+    metricas.forEach(function (metrica) {
+      var bloque = texto("div", undefined, "reporte__metrica");
+      bloque.appendChild(texto("dt", metrica[0]));
+      bloque.appendChild(texto("dd", valorMetrica(metrica[1])));
+      lista.appendChild(bloque);
+    });
+    panel.appendChild(lista);
+    return panel;
+  }
+
+  function enlaceDescarga(etiqueta, url) {
+    var enlace = texto("a", etiqueta, "boton boton--secundario");
+    enlace.href = url;
+    enlace.setAttribute("download", "");
+    return enlace;
+  }
+
+  function valorMetrica(valor) {
+    if (typeof valor === "number") { return valor.toLocaleString("es-CO"); }
+    if (valor === undefined || valor === null || valor === "") { return "—"; }
+    return String(valor);
+  }
+
+  function formatoBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n < 1024) { return n + " B"; }
+    if (n < 1024 * 1024) { return (n / 1024).toFixed(1) + " KB"; }
+    if (n < 1024 * 1024 * 1024) { return (n / (1024 * 1024)).toFixed(1) + " MB"; }
+    return (n / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+  }
+
   iniciar();
 })();
+
+

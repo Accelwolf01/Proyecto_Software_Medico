@@ -34,6 +34,44 @@ func TestPatientLifecycleViaAPI(t *testing.T) {
 	}
 }
 
+// TestPatientContactDataCanChangeLater cubre el caso real del consultorio: el
+// paciente se registra con un teléfono y una dirección, y meses después los
+// cambia. La ficha administrativa se edita sin perder el resto de los datos.
+func TestPatientContactDataCanChangeLater(t *testing.T) {
+	h := newAPI(t)
+	cookie, _ := h.setupSuperadmin(t)
+
+	create := h.request(t, http.MethodPost, "/api/patients",
+		`{"full_name":"Ana María Ríos","document_type":"CC","document_number":"10203040","phone":"300 555 0000","address":"Calle 10 # 5-20"}`, cookie)
+	if create.Code != http.StatusCreated {
+		t.Fatalf("crear paciente: código = %d (%s)", create.Code, create.Body.String())
+	}
+	patient, _ := decodeMap(t, create)["patient"].(map[string]any)
+	id := int64(patient["id"].(float64))
+
+	update := h.request(t, http.MethodPut, "/api/patients/"+itoa(id),
+		`{"full_name":"Ana María Ríos","document_type":"CC","document_number":"10203040","phone":"310 444 1111","address":"Carrera 7 # 22-11"}`, cookie)
+	if update.Code != http.StatusOK {
+		t.Fatalf("editar paciente: código = %d (%s)", update.Code, update.Body.String())
+	}
+
+	get := h.request(t, http.MethodGet, "/api/patients/"+itoa(id), "", cookie)
+	if get.Code != http.StatusOK {
+		t.Fatalf("releer paciente: código = %d (%s)", get.Code, get.Body.String())
+	}
+	updated, _ := decodeMap(t, get)["patient"].(map[string]any)
+
+	if updated["phone"] != "310 444 1111" {
+		t.Errorf("teléfono = %v, se esperaba el número nuevo", updated["phone"])
+	}
+	if updated["address"] != "Carrera 7 # 22-11" {
+		t.Errorf("dirección = %v, se esperaba la dirección nueva", updated["address"])
+	}
+	if updated["document_number"] != "10203040" {
+		t.Errorf("el documento cambió sin pedirlo: %v", updated["document_number"])
+	}
+}
+
 // TestPatientEndpointsRequirePermission es la prueba negativa obligatoria: un
 // usuario sin el permiso de pacientes recibe 403 al llamar la API directamente.
 func TestPatientEndpointsRequirePermission(t *testing.T) {
