@@ -47,13 +47,15 @@ type linkEncounterRequest struct {
 	RecordID int64 `json:"record_id"`
 }
 
-// availabilityRequest es el cuerpo con el que el profesional habilita una
-// ventana de agenda. El profesional sale de la sesión, no del cuerpo: cada uno
-// habilita su propia agenda.
+// availabilityRequest es el cuerpo con el que se habilita una ventana de agenda.
+// Si professional_id viene en el cuerpo y el usuario tiene permiso de admin,
+// se usa ese profesional; si no, se usa el usuario de la sesión (para que cada
+// profesional habilite su propia agenda).
 type availabilityRequest struct {
-	StartsAt string `json:"starts_at"`
-	EndsAt   string `json:"ends_at"`
-	Notes    string `json:"notes"`
+	StartsAt       string `json:"starts_at"`
+	EndsAt         string `json:"ends_at"`
+	Notes          string `json:"notes"`
+	ProfessionalID int64  `json:"professional_id,omitempty"`
 }
 
 // handleAgenda devuelve las citas que solapan la ventana pedida. El desde y el
@@ -345,8 +347,10 @@ func (s *server) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleCreateAvailability habilita una ventana de agenda para el profesional
-// de la sesión.
+// handleCreateAvailability habilita una ventana de agenda.
+// Si professional_id viene en el cuerpo y el usuario tiene permiso de admin
+// (appointments.manage), se usa ese profesional; si no, se usa el usuario
+// de la sesión (para que cada profesional habilite su propia agenda).
 func (s *server) handleCreateAvailability(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Appointments == nil {
 		writeError(w, http.StatusServiceUnavailable, "la agenda no está disponible")
@@ -364,7 +368,20 @@ func (s *server) handleCreateAvailability(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	block, err := s.opts.Appointments.CreateAvailability(r.Context(), currentRequest(r).user.ID, appointments.AvailabilityInput{
+
+	// Determinar el profesional: si se envía professional_id y el usuario
+	// tiene permiso de admin (appointments.manage), se usa ese; si no, el de la sesión.
+	professionalID := currentRequest(r).user.ID
+	if in.ProfessionalID != 0 {
+		rc := currentRequest(r)
+		// Verificar si el usuario tiene permiso de admin para crear disponibilidad para otro profesional
+		hasManage, err := s.opts.Perms.Has(r.Context(), rc.principal, "appointments.manage")
+		if err == nil && hasManage {
+			professionalID = in.ProfessionalID
+		}
+	}
+
+	block, err := s.opts.Appointments.CreateAvailability(r.Context(), professionalID, appointments.AvailabilityInput{
 		StartsAt: starts,
 		EndsAt:   ends,
 		Notes:    in.Notes,

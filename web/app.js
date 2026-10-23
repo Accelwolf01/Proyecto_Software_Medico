@@ -4809,6 +4809,10 @@
     form.addEventListener("submit", function (evento) {
       evento.preventDefault();
       aviso("disponibilidad", "");
+      if (!agenda.profesional) {
+        aviso("disponibilidad", "Elegí un profesional en el selector para habilitar su agenda.");
+        return;
+      }
       var datos = leer(form);
       var inicio = fechaHoraLocal(datos.fecha, datos.desde);
       var fin = fechaHoraLocal(datos.fecha, datos.hasta);
@@ -4824,6 +4828,7 @@
         var dia = sumarSemanas(inicio, indice);
         var cierre = sumarSemanas(fin, indice);
         pedir("POST", "/api/appointments/availability", {
+          professional_id: agenda.profesional,
           starts_at: dia.toISOString(),
           ends_at: cierre.toISOString(),
           notes: datos.notes
