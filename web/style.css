@@ -1467,6 +1467,96 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   margin-top: 0.8rem;
 }
 
+/* --- Documentos desde la atención --- */
+
+.historia-documentos {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--color-border);
+}
+
+.historia-documentos h5 {
+  margin: 0 0 0.35rem;
+  color: var(--color-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.historia-documentos__lista {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.historia-documentos__tarjeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font-size: 0.86rem;
+}
+
+.historia-documentos__tarjeta strong {
+  color: var(--color-text);
+}
+
+.historia-documentos__tarjeta .subtitulo {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--color-muted);
+}
+
+.formulario--documento-atencion {
+  max-width: none;
+  margin: 0.85rem 0 0;
+  padding: 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+}
+
+.formulario--documento-atencion h4 {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+  color: var(--color-text);
+}
+
+.formulario--documento-atencion label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.82rem;
+}
+
+.formulario--documento-atencion select,
+.formulario--documento-atencion textarea {
+  margin-top: 0.2rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.86rem;
+  color: var(--color-text);
+}
+
+.formulario--documento-atencion textarea {
+  min-height: 5rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  resize: vertical;
+}
+
+.formulario--documento-atencion .acciones {
+  margin-top: 0.5rem;
+  gap: 0.5rem;
+}
+
 /* --- Alergias y antecedentes --- */
 
 .antecedentes {

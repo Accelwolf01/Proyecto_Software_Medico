@@ -2286,10 +2286,21 @@
           formAclaracion(entrada, paciente, atencion);
         }));
       }
+      // Botón para generar documentos desde la atención (solo atenciones firmadas).
+      if (atencion.signed && puede("documents.issue")) {
+        acciones.appendChild(boton("Generar documentos", "boton boton--secundario", function () {
+          formGenerarDocumento(entrada, paciente, atencion);
+        }));
+      }
       if (acciones.children.length > 0) { entrada.appendChild(acciones); }
 
       // Los adjuntos cuelgan de la atención concreta: van dentro de su fila.
       entrada.appendChild(bloqueAdjuntos(atencion));
+
+      // Bloque de documentos emitidos asociados a esta atención.
+      if (atencion.signed && puede("documents.read") && atencion.documents && atencion.documents.length > 0) {
+        entrada.appendChild(bloqueDocumentosAtencion(atencion));
+      }
     }
 
     grupo.aclaraciones.forEach(function (aclaracion) {
@@ -2334,6 +2345,152 @@
     acciones.parentNode.insertBefore(form, acciones.nextSibling);
     area.focus();
     return form;
+  }
+
+  // formGenerarDocumento abre un formulario en línea para emitir un documento
+  // clínico (receta, incapacidad, recomendaciones) asociado a la atención.
+  // Pre-carga los marcadores desde el contenido de la atención.
+  function formGenerarDocumento(entrada, paciente, atencion) {
+    var existente = entrada.querySelector(".formulario--documento-atencion");
+    if (existente) { existente.remove(); }
+
+    var secciones = seccionesDeAtencion(atencion.content);
+    var valores = {};
+    secciones.forEach(function (s) {
+      var clave = s.etiqueta.trim().toLowerCase()
+        .replace(/[áàäâ]/g, "a")
+        .replace(/[éèëê]/g, "e")
+        .replace(/[íìïî]/g, "i")
+        .replace(/[óòöô]/g, "o")
+        .replace(/[úùüû]/g, "u")
+        .replace(/\s+/g, "_")
+        .replace(/[^a-z0-9_]/g, "");
+      if (clave) { valores[clave] = s.valor; }
+    });
+    // Mapear etiquetas comunes a los marcadores de las plantillas
+    var mapa = {
+      "motivo_de_consulta": "motivo",
+      "enfermedad_actual": "motivo",
+      "diagnostico": "diagnostico",
+      "plan": "plan",
+      "medicamentos": "medicamentos",
+      "recomendaciones": "recomendaciones"
+    };
+    Object.keys(mapa).forEach(function (k) {
+      if (valores[k] && !valores[mapa[k]]) { valores[mapa[k]] = valores[k]; }
+    });
+
+    var form = texto("form", undefined, "formulario formulario--documento-atencion");
+    form.innerHTML =
+      '<h4>Generar documento para esta atención</h4>' +
+      '<label>Tipo de documento <select name="type_code" required></select></label>' +
+      '<div id="campos-documento-atencion" class="campos-emision"></div>' +
+      '<p class="aviso aviso--error" role="alert"></p>' +
+      '<div class="acciones"><button type="submit" class="boton">Emitir</button><button type="button" class="boton boton--secundario">Cancelar</button></div>';
+
+    var select = form.querySelector('[name="type_code"]');
+    var campos = form.querySelector('#campos-documento-atencion');
+    var error = form.querySelector(".aviso--error");
+    var tiposPorCodigo = {};
+
+    // Cargar tipos de documento clínicos con plantilla publicada
+    pedir("GET", "/api/document-templates").then(function (r) {
+      if (!r.ok) {
+        select.appendChild(new Option("No se pudieron leer los tipos", ""));
+        return;
+      }
+      var listos = (r.datos.templates || []).filter(function (item) {
+        return item.has_template && item.type && item.type.enabled &&
+          (item.type.code === "prescription" || item.type.code === "incapacity" || item.type.code === "recommendations");
+      });
+      if (listos.length === 0) {
+        select.appendChild(new Option("No hay tipos clínicos con plantilla publicada", ""));
+        return;
+      }
+      select.appendChild(new Option("Elija un tipo de documento", ""));
+      listos.forEach(function (item) {
+        tiposPorCodigo[item.type.code] = item.type;
+        select.appendChild(new Option(item.type.name + " (" + item.type.number_prefix + ")", item.type.code));
+      });
+    });
+
+    select.addEventListener("change", function () {
+      var tipo = tiposPorCodigo[select.value];
+      limpiarNodo(campos);
+      error.textContent = "";
+      if (!tipo) { return; }
+
+      pedir("GET", "/api/document-templates/" + encodeURIComponent(tipo.code)).then(function (r) {
+        if (!r.ok) {
+          campos.appendChild(texto("p", r.datos.error || "No se pudo leer la plantilla.", "aviso aviso--error"));
+          return;
+        }
+        var vigente = (r.datos.versions || [])[0];
+        if (!vigente) {
+          campos.appendChild(texto("p", "Este tipo no tiene una plantilla publicada.", "aviso aviso--error"));
+          return;
+        }
+        var claves = marcadoresPropios(vigente.body);
+        if (claves.length === 0) {
+          campos.appendChild(texto("p", "La plantilla no pide datos adicionales.", "subtitulo"));
+          return;
+        }
+        claves.forEach(function (clave) {
+          var etiqueta = texto("label", nombreMarcador(clave));
+          var area = texto("textarea");
+          area.rows = 2;
+          area.name = clave;
+          area.placeholder = "Se reemplaza en {{" + clave + "}}";
+          // Pre-cargar desde la atención
+          if (valores[clave]) { area.value = valores[clave]; }
+          etiqueta.appendChild(area);
+          campos.appendChild(etiqueta);
+        });
+      });
+    });
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      var tipo = tiposPorCodigo[select.value];
+      if (!tipo) { error.textContent = "Elija un tipo de documento."; return; }
+
+      var body = { type_code: tipo.code, patient_id: paciente.id, record_id: atencion.id };
+      var areas = campos.querySelectorAll('textarea[name]');
+      areas.forEach(function (a) { body[a.name] = a.value; });
+
+      pedir("POST", "/api/documents", body).then(function (r) {
+        if (!r.ok) {
+          error.textContent = r.datos.error || "No se pudo emitir el documento.";
+          return;
+        }
+        form.remove();
+        recargarHistoria(entrada.closest(".panel-historia"), paciente);
+      });
+    });
+
+    form.querySelector('button[type="button"]').addEventListener("click", function () { form.remove(); });
+
+    acciones.parentNode.insertBefore(form, acciones.nextSibling);
+    select.focus();
+    return form;
+  }
+
+  // bloqueDocumentosAtencion muestra los documentos emitidos asociados a la atención.
+  function bloqueDocumentosAtencion(atencion) {
+    var panel = texto("div", undefined, "historia-documentos");
+    panel.appendChild(texto("h5", "Documentos de la atención"));
+    var lista = texto("div", undefined, "historia-documentos__lista");
+    atencion.documents.forEach(function (doc) {
+      var tarjeta = texto("div", undefined, "historia-documentos__tarjeta");
+      tarjeta.appendChild(texto("strong", doc.type_name + " · " + doc.number));
+      tarjeta.appendChild(texto("p", fecha(doc.issued_at), "subtitulo"));
+      if (doc.title) { tarjeta.appendChild(texto("p", doc.title, "subtitulo")); }
+      tarjeta.appendChild(enlaceDescargaPDF(doc));
+      lista.appendChild(tarjeta);
+    });
+    panel.appendChild(lista);
+    return panel;
   }
 
   // fechaHoraHistoria muestra cuándo ocurrió la atención en el orden en que se
