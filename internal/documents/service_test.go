@@ -67,8 +67,9 @@ func TestListTypesIncludesTheSeededCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listar los tipos: %v", err)
 	}
-	if len(types) != 3 {
-		t.Fatalf("se esperaban 3 tipos sembrados, hay %d", len(types))
+	// 3 tipos originales + 2 nuevos de la migración 0030 (incapacity, recommendations)
+	if len(types) != 5 {
+		t.Fatalf("se esperaban 5 tipos sembrados, hay %d", len(types))
 	}
 	if types[0].Code != "prescription" || types[0].NumberPrefix != "REC" {
 		t.Errorf("el primer tipo no es la receta: %+v", types[0])
@@ -81,8 +82,8 @@ func TestListTypesIncludesTheSeededCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listar los tipos activos: %v", err)
 	}
-	if len(enabled) != 3 {
-		t.Errorf("se esperaban 3 tipos activos, hay %d", len(enabled))
+	if len(enabled) != 5 {
+		t.Errorf("se esperaban 5 tipos activos, hay %d", len(enabled))
 	}
 }
 
@@ -102,7 +103,8 @@ func TestCreateTypeAddsARowAndRejectsDuplicates(t *testing.T) {
 	if created.NumberPrefix != "INC" {
 		t.Errorf("el prefijo no se normalizó: %q", created.NumberPrefix)
 	}
-	if created.Position != 3 || !created.Enabled {
+	// 5 tipos existentes (3 originales + 2 de migración 0030 con posiciones 10 y 20), el nuevo queda en posición 21
+	if created.Position != 21 || !created.Enabled {
 		t.Errorf("el tipo nuevo no quedó al final y activo: %+v", created)
 	}
 
@@ -150,7 +152,8 @@ func TestDisableTypeKeepsItInTheCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listar todos los tipos: %v", err)
 	}
-	if len(all) != 3 {
+	// 5 tipos originales (3 + 2 de migración 0030), desactivar no borra
+	if len(all) != 5 {
 		t.Errorf("desactivar no debe borrar el tipo: hay %d", len(all))
 	}
 

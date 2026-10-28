@@ -18,8 +18,9 @@ func TestDocumentTypesSeedViaAPI(t *testing.T) {
 	}
 	body := decodeMap(t, rec)
 	types, _ := body["types"].([]any)
-	if len(types) != 3 {
-		t.Fatalf("se esperaban 3 tipos, hay %d (%s)", len(types), rec.Body.String())
+	// 3 tipos originales + 2 nuevos de la migración 0030 (incapacity, recommendations)
+	if len(types) != 5 {
+		t.Fatalf("se esperaban 5 tipos, hay %d (%s)", len(types), rec.Body.String())
 	}
 	first, _ := types[0].(map[string]any)
 	if first["code"] != "prescription" || first["number_prefix"] != "REC" || first["requires_patient"] != true {
@@ -90,8 +91,9 @@ func TestDocumentTemplatesListShowsReadiness(t *testing.T) {
 		t.Fatalf("listar plantillas: código = %d (%s)", rec.Code, rec.Body.String())
 	}
 	items, _ := decodeMap(t, rec)["templates"].([]any)
-	if len(items) != 3 {
-		t.Fatalf("se esperaban 3 tipos, hay %d (%s)", len(items), rec.Body.String())
+	// 3 tipos originales + 2 nuevos de la migración 0030 (incapacity, recommendations)
+	if len(items) != 5 {
+		t.Fatalf("se esperaban 5 tipos, hay %d (%s)", len(items), rec.Body.String())
 	}
 	for _, raw := range items {
 		item, _ := raw.(map[string]any)

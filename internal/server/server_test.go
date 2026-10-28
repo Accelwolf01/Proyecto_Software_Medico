@@ -161,7 +161,7 @@ func newHarness(t *testing.T, withProvision bool) *harness {
 	issuingSvc := documents.NewIssuingService(db, dataDir, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
 	historySvc := historycopy.NewService(db, dataDir, patientsSvc, clinicalSvc, attachmentSvc, writer)
-	provisionSvc := provision.NewService(db, users, perms, catalogSvc, patientsSvc, clinicalSvc)
+	provisionSvc := provision.NewService(db, users, perms, catalogSvc, patientsSvc, clinicalSvc, documentSvc)
 
 	opts := server.Options{
 		DB:                server.DBPinger{DB: db},
