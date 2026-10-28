@@ -16,6 +16,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 )
@@ -47,19 +48,20 @@ type Structure struct {
 
 // Service arma el sistema inicial sobre los servicios ya construidos.
 type Service struct {
-	db       *sql.DB
-	users    *auth.UserService
-	perms    *permissions.Service
-	catalog  *catalog.Service
-	patients *patients.Service
-	clinical *clinical.Service
+	db        *sql.DB
+	users     *auth.UserService
+	perms     *permissions.Service
+	catalog   *catalog.Service
+	patients  *patients.Service
+	clinical  *clinical.Service
+	documents *documents.Service
 }
 
 // NewService construye el aprovisionador. Todos los servicios son obligatorios:
 // el arranque inicial no debe quedar a medias por una dependencia olvidada.
 func NewService(db *sql.DB, users *auth.UserService, perms *permissions.Service,
-	cat *catalog.Service, patientSvc *patients.Service, clinicalSvc *clinical.Service) *Service {
-	return &Service{db: db, users: users, perms: perms, catalog: cat, patients: patientSvc, clinical: clinicalSvc}
+	cat *catalog.Service, patientSvc *patients.Service, clinicalSvc *clinical.Service, docs *documents.Service) *Service {
+	return &Service{db: db, users: users, perms: perms, catalog: cat, patients: patientSvc, clinical: clinicalSvc, documents: docs}
 }
 
 // EnsureStructure crea los roles de trabajo y las cuentas genéricas si faltan.
@@ -115,6 +117,15 @@ func (s *Service) EnsureStructure(ctx context.Context, actorID int64, primarySpe
 			Created:  secretaryCreated,
 		},
 	}
+
+	// Publicar plantillas clínicas v1 (receta, incapacidad, recomendaciones).
+	// Usamos el médico genérico como actor para el published_by.
+	if s.documents != nil {
+		if err := s.EnsureClinicalTemplates(ctx, doctor.user.ID, s.documents); err != nil {
+			return Structure{}, fmt.Errorf("publicar plantillas clínicas: %w", err)
+		}
+	}
+
 	return Structure{Accounts: accounts, DoctorID: doctor.user.ID}, nil
 }
 

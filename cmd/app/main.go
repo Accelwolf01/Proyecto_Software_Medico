@@ -176,7 +176,7 @@ func run(ctx context.Context) error {
 	issuingSvc := documents.NewIssuingService(db, abs, documents.NewFPDFRenderer(), writer, attachmentSvc)
 	deliverySvc := documents.NewDeliveryService(db, writer)
 	historySvc := historycopy.NewService(db, abs, patientSvc, clinicalSvc, attachmentSvc, writer)
-	provisionSvc := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc)
+	provisionSvc := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc, documentSvc)
 
 	// Servicio de respaldo (T8.2 - a demanda, T8.3 - restore flow, T8.7 - copia externa)
 	backupsDir := filepath.Join(abs, "backups")

@@ -12,6 +12,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
@@ -70,7 +71,8 @@ func runDemo(ctx context.Context, args []string) error {
 	catalogSvc := catalog.NewService(db, writer)
 	patientSvc := patients.NewService(db, fieldSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
-	prov := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc)
+	documentSvc := documents.NewService(db, writer)
+	prov := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc, documentSvc)
 
 	// Los pacientes de demostración se firman con la cuenta genérica de médico,
 	// así que el comando la asegura igual que el asistente. En una instalación

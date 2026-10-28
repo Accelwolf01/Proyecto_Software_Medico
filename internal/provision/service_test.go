@@ -10,6 +10,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
@@ -67,6 +68,7 @@ func newProvisionHarness(t *testing.T) provisionHarness {
 	catalogSvc := catalog.NewService(db, writer)
 	patientSvc := patients.NewService(db, fieldSvc, writer)
 	clinicalSvc := clinical.NewService(db, writer)
+	documentSvc := documents.NewService(db, writer)
 
 	actor, err := userSvc.Create(ctx, 0, auth.CreateUserInput{
 		Username:     "admin",
@@ -81,7 +83,7 @@ func newProvisionHarness(t *testing.T) provisionHarness {
 	return provisionHarness{
 		ctx:      ctx,
 		db:       db,
-		svc:      provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc),
+		svc:      provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc, documentSvc),
 		catalog:  catalogSvc,
 		clinical: clinicalSvc,
 		actorID:  actor.ID,
