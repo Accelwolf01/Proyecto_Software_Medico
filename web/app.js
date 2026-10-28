@@ -626,6 +626,58 @@
     });
   });
 
+  // --- Apariencia ---------------------------------------------------------
+  //
+  // El tema es una preferencia del puesto, no de la cuenta: se guarda en el
+  // navegador y no viaja al servidor. «Auto» sigue al sistema operativo y se
+  // vuelve a resolver si el sistema cambia mientras la aplicación está abierta.
+
+  var TEMAS = ["auto", "claro", "oscuro"];
+  var ETIQUETAS_TEMA = { auto: "Auto", claro: "Claro", oscuro: "Oscuro" };
+
+  function temaElegido() {
+    try {
+      var valor = localStorage.getItem("consultorios.tema");
+      return TEMAS.indexOf(valor) >= 0 ? valor : "auto";
+    } catch (e) {
+      return "auto";
+    }
+  }
+
+  function aplicarTema(elegido) {
+    var prefiereOscuro = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var oscuro = elegido === "oscuro" || (elegido === "auto" && prefiereOscuro);
+    document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+
+    var detalle = elegido === "auto" ? "automática (sigue al sistema)" : elegido;
+    Array.prototype.forEach.call(document.querySelectorAll(".js-tema"), function (boton) {
+      boton.title = "Apariencia: " + detalle + " — clic para cambiar";
+      boton.setAttribute("aria-label", "Apariencia: " + detalle + ". Cambiar");
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".js-tema-texto"), function (etiqueta) {
+      etiqueta.textContent = ETIQUETAS_TEMA[elegido];
+    });
+  }
+
+  function cambiarTema() {
+    var siguiente = TEMAS[(TEMAS.indexOf(temaElegido()) + 1) % TEMAS.length];
+    try { localStorage.setItem("consultorios.tema", siguiente); } catch (e) { /* modo privado */ }
+    aplicarTema(siguiente);
+  }
+
+  aplicarTema(temaElegido());
+  Array.prototype.forEach.call(document.querySelectorAll(".js-tema"), function (boton) {
+    boton.addEventListener("click", cambiarTema);
+  });
+  if (window.matchMedia) {
+    var consultaTema = window.matchMedia("(prefers-color-scheme: dark)");
+    var alCambiarSistema = function () {
+      if (temaElegido() === "auto") { aplicarTema("auto"); }
+    };
+    if (consultaTema.addEventListener) { consultaTema.addEventListener("change", alCambiarSistema); }
+    else if (consultaTema.addListener) { consultaTema.addListener(alCambiarSistema); }
+  }
+
   // --- Formularios de acceso --------------------------------------------
 
   $("form-login").addEventListener("submit", function (evento) {

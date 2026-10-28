@@ -44,50 +44,57 @@
   --radio-md: 0.65rem;
   --radio-lg: 1rem;
   --radio-xl: 1.25rem;
+  --icono-tema: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4.2'/%3E%3Cpath d='M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4'/%3E%3C/svg%3E");
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-text: #e6eef3;
-    --color-muted: #9fb2bd;
-    --color-background: #0e171d;
-    --color-surface: #152128;
-    --color-surface-2: #19272f;
-    --color-hover: #1c2c35;
-    --color-border: #273842;
-    --color-border-strong: #354a56;
-    --color-accent: #8cc4d8;
-    --color-accent-hover: #a7d5e5;
-    --color-accent-soft: #1a2d36;
-    --color-accent-ring: rgba(140, 196, 216, 0.2);
-    --color-on-accent: #0d1a20;
-    --color-ok: #6fcaa4;
-    --color-ok-soft: #152b24;
-    --color-fail: #f29b93;
-    --color-fail-soft: #2c1a1a;
-    --color-fail-border: #56302d;
-    --color-info-bg: #182a33;
-    --color-info-border: #4d819a;
-    --color-cita-pendiente: #7aa8ff;
-    --color-cita-pendiente-bg: #1b2b46;
-    --color-cita-pendiente-texto: #b9d0ff;
-    --color-cita-llego: #6fcaa4;
-    --color-cita-llego-bg: #152b24;
-    --color-cita-llego-texto: #a9e6cb;
-    --color-cita-ausente: #f29b93;
-    --color-cita-ausente-bg: #2c1a1a;
-    --color-cita-ausente-texto: #ffc2bc;
-    --color-cita-cancelada: #8b99a6;
-    --color-cita-cancelada-bg: #202b33;
-    --color-cita-cancelada-texto: #b3bec8;
-    --color-cita-atendida: #93a7b5;
-    --color-cita-atendida-bg: #1e2a32;
-    --color-disponible: #6fc3cc;
-    --color-disponible-bg: #142c30;
-    --sombra-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --sombra-tarjeta: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -30px rgba(0, 0, 0, 0.8);
-    --sombra-flotante: 0 30px 70px -34px rgba(0, 0, 0, 0.9);
-  }
+/* La paleta oscura se elige con data-tema en <html>. El script del documento
+   resuelve «auto» desde el sistema antes de pintar, así que acá no hace falta
+   consultar prefers-color-scheme: el atributo ya dice cuál corresponde. */
+:root[data-tema="claro"] {
+  color-scheme: light;
+}
+
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+  --color-text: #e6eef3;
+  --color-muted: #9fb2bd;
+  --color-background: #0e171d;
+  --color-surface: #152128;
+  --color-surface-2: #19272f;
+  --color-hover: #1c2c35;
+  --color-border: #273842;
+  --color-border-strong: #354a56;
+  --color-accent: #8cc4d8;
+  --color-accent-hover: #a7d5e5;
+  --color-accent-soft: #1a2d36;
+  --color-accent-ring: rgba(140, 196, 216, 0.2);
+  --color-on-accent: #0d1a20;
+  --color-ok: #6fcaa4;
+  --color-ok-soft: #152b24;
+  --color-fail: #f29b93;
+  --color-fail-soft: #2c1a1a;
+  --color-fail-border: #56302d;
+  --color-info-bg: #182a33;
+  --color-info-border: #4d819a;
+  --color-cita-pendiente: #7aa8ff;
+  --color-cita-pendiente-bg: #1b2b46;
+  --color-cita-pendiente-texto: #b9d0ff;
+  --color-cita-llego: #6fcaa4;
+  --color-cita-llego-bg: #152b24;
+  --color-cita-llego-texto: #a9e6cb;
+  --color-cita-ausente: #f29b93;
+  --color-cita-ausente-bg: #2c1a1a;
+  --color-cita-ausente-texto: #ffc2bc;
+  --color-cita-cancelada: #8b99a6;
+  --color-cita-cancelada-bg: #202b33;
+  --color-cita-cancelada-texto: #b3bec8;
+  --color-cita-atendida: #93a7b5;
+  --color-cita-atendida-bg: #1e2a32;
+  --color-disponible: #6fc3cc;
+  --color-disponible-bg: #142c30;
+  --sombra-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --sombra-tarjeta: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -30px rgba(0, 0, 0, 0.8);
+  --sombra-flotante: 0 30px 70px -34px rgba(0, 0, 0, 0.9);
 }
 
 * {
@@ -706,8 +713,7 @@ body.app-abierta .lienzo {
 
 .usuario-acciones {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.25rem;
   padding-top: 0.55rem;
   border-top: 1px solid var(--color-border);
@@ -764,6 +770,56 @@ body.app-abierta .lienzo {
 
 .accion-usuario[data-icono="salir"] {
   --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 21H5.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 16.5 4.5-4.5L16 7.5'/%3E%3Cpath d='M20.5 12H9.5'/%3E%3C/svg%3E");
+}
+
+.accion-usuario[data-icono="tema"] {
+  --icono: var(--icono-tema);
+}
+
+/* Mientras no hay sesión iniciada, el conmutador vive en una píldora fija: la
+   barra lateral todavía no existe y la pantalla de acceso no tiene que cambiar
+   de aspecto para ofrecer el cambio. */
+.tema-flotante {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  color: var(--color-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  box-shadow: var(--sombra-xs);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.tema-flotante:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.tema-flotante:focus-visible {
+  outline: 2px solid var(--color-accent-ring);
+  outline-offset: 2px;
+}
+
+.tema-flotante__icono {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  -webkit-mask: var(--icono-tema) center / contain no-repeat;
+  mask: var(--icono-tema) center / contain no-repeat;
+}
+
+body:has(#vista-app:not(.oculto)) .tema-flotante {
+  display: none;
 }
 
 .app-contenido {

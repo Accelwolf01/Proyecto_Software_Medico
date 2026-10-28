@@ -4,9 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sistema de Consultorios</title>
+  <script>
+    // La apariencia se resuelve antes de pintar para que no haya un destello
+    // blanco al abrir en modo oscuro. «auto» sigue al sistema operativo.
+    (function () {
+      try {
+        var guardado = localStorage.getItem("consultorios.tema") || "auto";
+        var oscuro = guardado === "oscuro" ||
+          (guardado === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+      } catch (e) {
+        document.documentElement.dataset.tema = "claro";
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <button id="boton-tema-inicio" class="tema-flotante js-tema" type="button" title="Apariencia: automática" aria-label="Cambiar la apariencia">
+    <span class="tema-flotante__icono" aria-hidden="true"></span>
+    <span class="js-tema-texto">Auto</span>
+  </button>
   <main class="lienzo">
     <section id="vista-carga" class="tarjeta">
       <h1 class="titulo">Sistema de Consultorios</h1>
@@ -145,13 +163,17 @@
               </span>
             </div>
             <div class="usuario-acciones">
+              <button id="boton-tema" class="accion-usuario js-tema" type="button" data-icono="tema" title="Apariencia: automática" aria-label="Cambiar la apariencia">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto js-tema-texto">Auto</span>
+              </button>
               <button id="boton-pin" class="accion-usuario" type="button" data-icono="pin" title="Cambiar mi PIN">
                 <span class="accion-usuario__icono" aria-hidden="true"></span>
-                <span class="accion-usuario__texto">Mi PIN</span>
+                <span class="accion-usuario__texto">PIN</span>
               </button>
               <button id="boton-password" class="accion-usuario" type="button" data-icono="llave" title="Cambiar mi contraseña">
                 <span class="accion-usuario__icono" aria-hidden="true"></span>
-                <span class="accion-usuario__texto">Mi contraseña</span>
+                <span class="accion-usuario__texto">Contraseña</span>
               </button>
               <button id="boton-bloquear" class="accion-usuario" type="button" data-icono="bloquear" title="Bloquear la sesión">
                 <span class="accion-usuario__icono" aria-hidden="true"></span>
