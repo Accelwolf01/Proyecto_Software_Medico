@@ -100,6 +100,49 @@ func TestEncounterTemplateRequiresCatalogPermission(t *testing.T) {
 	}
 }
 
+// TestProfessionalReadsEncounterTemplate comprueba que el médico puede leer las
+// especialidades y la plantilla de la atención: sin esa lectura, el formulario
+// para registrar la consulta le llega vacío al profesional. Parametrizar sigue
+// siendo del administrador.
+func TestProfessionalReadsEncounterTemplate(t *testing.T) {
+	h := newAPI(t)
+	adminCookie, _ := h.setupSuperadmin(t)
+
+	role := h.request(t, http.MethodPost, "/api/roles",
+		`{"name":"Profesional de prueba","preset_key":"professional"}`, adminCookie)
+	if role.Code != http.StatusCreated {
+		t.Fatalf("crear rol: código = %d (%s)", role.Code, role.Body.String())
+	}
+	roleBody, _ := decodeMap(t, role)["role"].(map[string]any)
+	roleID := int64(roleBody["id"].(float64))
+
+	user := h.request(t, http.MethodPost, "/api/users",
+		`{"full_name":"Doctora Prueba","username":"doctora","password":"Clave-Segura-3","role_id":`+itoa(roleID)+`}`, adminCookie)
+	if user.Code != http.StatusCreated {
+		t.Fatalf("crear usuario: código = %d (%s)", user.Code, user.Body.String())
+	}
+	medica := h.login(t, "doctora", "Clave-Segura-3")
+
+	if rec := h.request(t, http.MethodGet, "/api/catalog/specialties", "", medica); rec.Code != http.StatusOK {
+		t.Errorf("listar especialidades con permiso clínico: código = %d, se esperaba %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	get := h.request(t, http.MethodGet, "/api/catalog/specialties/medicine/encounter-template", "", medica)
+	if get.Code != http.StatusOK {
+		t.Fatalf("leer plantilla con permiso clínico: código = %d (%s)", get.Code, get.Body.String())
+	}
+	body := decodeMap(t, get)
+	fields, _ := body["fields"].([]any)
+	if len(fields) == 0 {
+		t.Errorf("la plantilla de la especialidad llegó sin secciones: %s", get.Body.String())
+	}
+
+	if rec := h.request(t, http.MethodPut, "/api/catalog/specialties/medicine/encounter-template",
+		`{"fields":[{"key":"motivo","label":"Motivo","field_type":"text","position":0}]}`, medica); rec.Code != http.StatusForbidden {
+		t.Errorf("editar plantilla sin catalog.manage: código = %d, se esperaba %d", rec.Code, http.StatusForbidden)
+	}
+}
+
 // TestSetEncounterTemplateRejectsInvalid comprueba que un tipo de sección
 // desconocido o una etiqueta vacía se rechazan con 422.
 func TestSetEncounterTemplateRejectsInvalid(t *testing.T) {

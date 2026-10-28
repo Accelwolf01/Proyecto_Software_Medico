@@ -351,7 +351,10 @@ func (s *server) registerCatalog() {
 	}
 	if s.opts.Catalog != nil {
 		mux := s.mux
-		mux.HandleFunc("GET /api/catalog/specialties", s.authGuard(accessPermission, permCatalogRead, s.handleListSpecialties))
+		// Listar especialidades es parte de escribir una atención: el profesional
+		// elige la plantilla de su especialidad. Por eso se abre a quien pueda
+		// leer la historia clínica; parametrizar sigue siendo del administrador.
+		mux.HandleFunc("GET /api/catalog/specialties", s.authGuard(accessPermission, permClinicalRead, s.handleListSpecialties))
 		mux.HandleFunc("POST /api/catalog/specialties", s.authGuard(accessPermission, permCatalogManage, s.handleCreateSpecialty))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/enable", s.authGuard(accessPermission, permCatalogManage, s.handleEnableSpecialty))
 		mux.HandleFunc("POST /api/catalog/specialties/{code}/disable", s.authGuard(accessPermission, permCatalogManage, s.handleDisableSpecialty))
@@ -359,7 +362,9 @@ func (s *server) registerCatalog() {
 	if s.opts.Templates != nil {
 		mux := s.mux
 		mux.HandleFunc("GET /api/catalog/encounter-templates", s.authGuard(accessPermission, permCatalogRead, s.handleListEncounterTemplates))
-		mux.HandleFunc("GET /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogRead, s.handleGetEncounterTemplate))
+		// La plantilla de la atención se lee con permiso clínico: es la que arma
+		// el formulario con el que el profesional registra la consulta.
+		mux.HandleFunc("GET /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permClinicalRead, s.handleGetEncounterTemplate))
 		mux.HandleFunc("PUT /api/catalog/specialties/{code}/encounter-template", s.authGuard(accessPermission, permCatalogManage, s.handleSetEncounterTemplate))
 	}
 }
