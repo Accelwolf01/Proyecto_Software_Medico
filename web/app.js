@@ -660,6 +660,7 @@
     agenda.modo = "dia";
     agenda.carga = 0;
     profesionalesCache = [];
+    nombresProfesionales = null;
     mostrar("vista-app");
     pintarPestanas();
     if (sesion.navegacion.length > 0) {
@@ -2074,12 +2075,23 @@
   // panelHistoria muestra la línea de tiempo de un paciente. Cada atención se
   // pinta junto a sus notas aclaratorias: el original nunca se reemplaza, se lee
   // con la corrección al lado para que el cambio quede a la vista.
-  function panelHistoria(paciente) {
+  // panelHistoria abre la historia de un paciente. El segundo argumento permite
+  // abrirla desde una cita de la agenda: en ese caso la atención que se registre
+  // queda enlazada a la cita y la cierra, sin un paso manual aparte.
+  function panelHistoria(paciente, opciones) {
+    opciones = opciones || {};
     var cont = $("contenido");
     limpiarPaneles("panel-historia");
     var panel = texto("section", undefined, "panel panel-historia");
     panel.appendChild(texto("h3", "Historia clínica de " + paciente.full_name));
     panel.appendChild(texto("p", "Los registros firmados no se editan. Una corrección se agrega como nota aclaratoria y el original queda a la vista.", "subtitulo"));
+
+    if (opciones.cita) {
+      panel.appendChild(texto("p",
+        "Atención de la cita del " + fecha(opciones.cita.starts_at) + " con " + opciones.cita.professional_name +
+        ". Al registrarla, la cita se cierra y queda enlazada a esta historia.",
+        "aviso aviso--advertencia aviso--cita"));
+    }
 
     // Alergias y antecedentes van antes de la línea de tiempo: una alergia
     // vigente es un dato de seguridad que debe verse sin desplazarse.
@@ -2089,12 +2101,19 @@
     panel.appendChild(lista);
 
     if (puede("clinical.records.write")) {
-      panel.appendChild(formNuevaAtencion(paciente, panel));
+      panel.appendChild(formNuevaAtencion(paciente, panel, opciones));
     }
 
     piePanel(panel);
     cont.appendChild(panel);
     recargarHistoria(panel, paciente);
+
+    // La atención de una cita se carga sin buscar nada: el formulario queda a
+    // la vista en cuanto se abre la historia.
+    if (opciones.cita) {
+      var formulario = panel.querySelector(".formulario--atencion");
+      if (formulario) { formulario.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    }
   }
 
   function recargarHistoria(panel, paciente) {
@@ -2111,14 +2130,37 @@
         lista.appendChild(texto("p", "Todavía no hay atenciones registradas.", "subtitulo"));
         return;
       }
-      pintarLineaTiempo(lista, paciente, registros);
+      nombresDeProfesionales().then(function (nombres) {
+        pintarLineaTiempo(lista, paciente, registros, nombres);
+      });
+    });
+  }
+
+  // nombresDeProfesionales traduce los identificadores que traen los registros a
+  // nombres legibles. Es contexto, no un requisito: si el usuario no puede leer
+  // la agenda, la historia se muestra igual sin el nombre del profesional.
+  var nombresProfesionales = null;
+
+  function nombresDeProfesionales() {
+    if (nombresProfesionales) { return Promise.resolve(nombresProfesionales); }
+    if (!puede("appointments.read")) {
+      nombresProfesionales = {};
+      return Promise.resolve(nombresProfesionales);
+    }
+    return pedir("GET", "/api/appointments/professionals").then(function (r) {
+      var mapa = {};
+      (r.ok ? (r.datos.professionals || []) : []).forEach(function (prof) {
+        mapa[prof.id] = prof.full_name;
+      });
+      nombresProfesionales = mapa;
+      return mapa;
     });
   }
 
   // pintarLineaTiempo agrupa cada aclaración bajo el registro que corrige.
   // Una aclaración cuyo original no venga en la lista se muestra sola: nunca se
   // oculta un registro clínico por un problema de agrupación.
-  function pintarLineaTiempo(lista, paciente, registros) {
+  function pintarLineaTiempo(lista, paciente, registros, nombres) {
     var grupos = [];
     var porId = {};
     registros.forEach(function (registro) {
@@ -2138,15 +2180,19 @@
         porId[registro.id] = suelto;
       }
     });
-    grupos.forEach(function (grupo) { lista.appendChild(pintarEntrada(paciente, grupo)); });
+    grupos.forEach(function (grupo) { lista.appendChild(pintarEntrada(paciente, grupo, nombres || {})); });
   }
 
-  function pintarEntrada(paciente, grupo) {
+  function pintarEntrada(paciente, grupo, nombres) {
     var atencion = grupo.atencion;
     var entrada = texto("article", undefined, "historia-entrada");
 
     var cabecera = texto("div", undefined, "historia-entrada__cabecera");
-    cabecera.appendChild(texto("span", fecha(atencion.created_at), "subtitulo"));
+    var cuando = texto("div", undefined, "historia-entrada__fecha");
+    cuando.appendChild(texto("strong", fechaHoraHistoria(atencion.created_at)));
+    var profesional = nombres[atencion.professional_id] || nombres[atencion.created_by];
+    if (profesional) { cuando.appendChild(texto("span", profesional, "historia-entrada__profesional")); }
+    cabecera.appendChild(cuando);
     cabecera.appendChild(insignia(atencion));
     entrada.appendChild(cabecera);
 
@@ -2154,7 +2200,7 @@
       // Una aclaración huérfana se muestra con su propio contenido estructurado.
       entrada.appendChild(pintarAclaracion(atencion, paciente, entrada));
     } else {
-      entrada.appendChild(texto("p", atencion.content, "historia-texto"));
+      entrada.appendChild(pintarContenidoAtencion(atencion));
 
       var acciones = texto("div", undefined, "acciones");
       if (!atencion.signed && puede("clinical.records.write")) {
@@ -2190,6 +2236,83 @@
     });
 
     return entrada;
+  }
+
+  // fechaHoraHistoria muestra cuándo ocurrió la atención en el orden en que se
+  // lee una historia: primero el día y la hora, después el contenido.
+  function fechaHoraHistoria(valor) {
+    if (!valor) { return ""; }
+    var d = new Date(valor);
+    if (isNaN(d.getTime())) { return String(valor); }
+    var dia = d.toLocaleDateString("es", { day: "2-digit", month: "long", year: "numeric" });
+    var hora = d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+    return dia + " · " + hora;
+  }
+
+  // seccionesDeAtencion parte el texto de una atención en pares etiqueta/valor.
+  // El contenido se guarda como líneas «Etiqueta: valor»; una línea sin etiqueta
+  // continúa el valor anterior, así un párrafo escrito dentro de un campo no
+  // pierde su lugar en la lectura.
+  function seccionesDeAtencion(contenido) {
+    var secciones = [];
+    String(contenido || "").split("\n").forEach(function (linea) {
+      var limpia = linea.trim();
+      if (limpia === "") { return; }
+      var corte = limpia.indexOf(":");
+      if (corte > 0 && corte <= 60) {
+        secciones.push({
+          etiqueta: limpia.slice(0, corte).trim(),
+          valor: limpia.slice(corte + 1).trim()
+        });
+        return;
+      }
+      if (secciones.length > 0) {
+        var ultima = secciones[secciones.length - 1];
+        ultima.valor = ultima.valor === "" ? limpia : ultima.valor + "\n" + limpia;
+        return;
+      }
+      secciones.push({ etiqueta: "", valor: limpia });
+    });
+    return secciones;
+  }
+
+  // pintarContenidoAtencion muestra la atención como se lee en un consultorio:
+  // el motivo y el diagnóstico arriba, y el resto de los campos en una grilla
+  // etiquetada. El texto original no se altera: solo se ordena para leerlo.
+  function pintarContenidoAtencion(atencion) {
+    var secciones = seccionesDeAtencion(atencion.content);
+    var bloque = texto("div", undefined, "historia-contenido");
+    if (secciones.length === 0) {
+      bloque.appendChild(texto("p", "(sin contenido)", "subtitulo"));
+      return bloque;
+    }
+
+    var destacadas = secciones.filter(function (seccion) {
+      return /^motivo/i.test(seccion.etiqueta) || /^diagn[oó]stico/i.test(seccion.etiqueta);
+    });
+    if (destacadas.length > 0) {
+      var resumen = texto("div", undefined, "historia-resumen");
+      destacadas.forEach(function (seccion) {
+        var linea = texto("p", undefined, "historia-resumen__linea");
+        linea.appendChild(texto("span", seccion.etiqueta, "historia-resumen__etiqueta"));
+        linea.appendChild(texto("strong", seccion.valor || "—"));
+        resumen.appendChild(linea);
+      });
+      bloque.appendChild(resumen);
+    }
+
+    var resto = secciones.filter(function (seccion) { return destacadas.indexOf(seccion) === -1; });
+    if (resto.length > 0) {
+      var grilla = texto("div", undefined, "historia-campos");
+      resto.forEach(function (seccion) {
+        var campo = texto("div", undefined, "historia-campo");
+        if (seccion.etiqueta) { campo.appendChild(texto("span", seccion.etiqueta, "historia-campo__etiqueta")); }
+        campo.appendChild(texto("div", seccion.valor || "—", "historia-campo__valor"));
+        grilla.appendChild(campo);
+      });
+      bloque.appendChild(grilla);
+    }
+    return bloque;
   }
 
   // pintarAclaracion pinta la nota con su estructura obligatoria. Si todavía no
@@ -2516,7 +2639,8 @@
   // de la plantilla de la especialidad elegida. Sigue enviando un texto libre: la
   // plantilla solo define cómo se compone ese texto en el cliente, en líneas
   // «Etiqueta: valor», y el registro firmado no cambia de formato.
-  function formNuevaAtencion(paciente, panel) {
+  function formNuevaAtencion(paciente, panel, opciones) {
+    opciones = opciones || {};
     var form = texto("form", undefined, "formulario formulario--atencion");
 
     var selector = texto("label", "Especialidad (plantilla)");
@@ -2548,9 +2672,11 @@
       listado.filter(function (especialidad) { return especialidad.enabled; }).forEach(function (especialidad) {
         especialidades.appendChild(new Option(especialidad.label, especialidad.code));
       });
-      // Auto-seleccionar Medicina general por defecto si está disponible
-      if (especialidades.querySelector('option[value="medicine"]')) {
-        especialidades.value = "medicine";
+      // La cita ya dice con qué especialidad se atiende: se usa esa plantilla.
+      // Sin cita, se arranca con Medicina general, que es el caso base.
+      var preferida = (opciones.cita && opciones.cita.specialty_code) || "medicine";
+      if (especialidades.querySelector('option[value="' + preferida + '"]')) {
+        especialidades.value = preferida;
         especialidades.dispatchEvent(new Event("change", { bubbles: true }));
       }
     });
@@ -2584,15 +2710,26 @@
       if (notas !== "") { lineas.push(notas); }
       var contenido = lineas.join("\n");
       if (contenido === "") { error.textContent = "Escriba el contenido de la atención."; return; }
-      pedir("POST", "/api/patients/" + paciente.id + "/clinical/records", { content: contenido }).then(function (r) {
-        if (r.ok) {
-          area.value = "";
-          especialidades.value = "";
-          controles = [];
-          limpiarNodo(camposPlantilla);
-          recargarHistoria(panel, paciente);
-        } else {
+      var cuerpo = { content: contenido };
+      // Si la atención nace de una cita, el responsable es el profesional de la
+      // cita y no quien tiene la sesión abierta (por ejemplo, la secretaría).
+      if (opciones.cita && opciones.cita.professional_id) {
+        cuerpo.professional_id = opciones.cita.professional_id;
+      }
+      pedir("POST", "/api/patients/" + paciente.id + "/clinical/records", cuerpo).then(function (r) {
+        if (!r.ok) {
           error.textContent = r.datos.error || "No se pudo registrar la atención.";
+          return;
+        }
+        var registro = r.datos.record;
+        area.value = "";
+        especialidades.value = "";
+        controles = [];
+        limpiarNodo(camposPlantilla);
+        recargarHistoria(panel, paciente);
+
+        if (opciones.cita && registro) {
+          enlazarCitaConAtencion(opciones.cita, registro.id);
         }
       });
     });
@@ -4670,8 +4807,11 @@
         panelMotivo("cancel", cita);
       }));
     }
+    if (cita.status === "arrived" && puede("clinical.records.write")) {
+      acciones.appendChild(boton("Iniciar atención", "boton", function () { iniciarAtencionDeCita(cita); }));
+    }
     if (puede("appointments.manage") && cita.status === "arrived") {
-      acciones.appendChild(boton("Enlazar atención", "boton", function () { panelEnlazar(cita); }));
+      acciones.appendChild(boton("Enlazar atención", "boton boton--secundario", function () { panelEnlazar(cita); }));
     }
     acciones.appendChild(boton("Historia", "boton boton--secundario", function () { panelHistoriaCita(cita); }));
     panel.appendChild(acciones);
@@ -4681,6 +4821,31 @@
     pedir("POST", "/api/appointments/" + id + "/" + accion, cuerpo).then(function (r) {
       if (r.ok) { pintarAgenda(); }
       else { window.alert(r.datos.error || "No se pudo completar la acción."); }
+    });
+  }
+
+  // iniciarAtencionDeCita abre la historia del paciente con la atención del día
+  // lista para cargar. Evita el recorrido Agenda → Historia → buscar paciente →
+  // nueva atención justo cuando el paciente ya está en el consultorio.
+  function iniciarAtencionDeCita(cita) {
+    pedir("GET", "/api/patients/" + cita.patient_id).then(function (r) {
+      if (!r.ok) {
+        window.alert(r.datos.error || "No se pudo abrir el paciente de la cita.");
+        return;
+      }
+      abrirSeccion("clinical");
+      panelHistoria(r.datos.patient, { cita: cita });
+    });
+  }
+
+  // enlazarCitaConAtencion cierra la cita con la atención recién registrada. Si
+  // el enlace falla, la atención ya quedó guardada: se avisa y la cita se puede
+  // enlazar a mano desde la agenda.
+  function enlazarCitaConAtencion(cita, recordID) {
+    pedir("POST", "/api/appointments/" + cita.id + "/link-encounter", { record_id: recordID }).then(function (r) {
+      if (r.ok) { return; }
+      window.alert("La atención quedó registrada, pero la cita no se pudo cerrar: " +
+        (r.datos.error || "error desconocido") + ". Podés enlazarla a mano desde la agenda.");
     });
   }
 
