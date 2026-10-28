@@ -102,14 +102,26 @@ func (s *server) handlePatientTimeline(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditEvent(r, currentRequest(r).user.ID, "patient.read", "patient", strconv.FormatInt(patientID, 10), "")
 
-	// Una aclaración sobre una atención con documentos emitidos muestra cuáles
-	// se congelaron antes. La consulta es una sola para toda la línea de tiempo.
+	// Reunir IDs de atenciones (KindEncounter) para traer sus documentos emitidos.
+	var encounterIDs []int64
 	var corrected []int64
 	for _, record := range records {
+		if record.Kind == clinical.KindEncounter {
+			encounterIDs = append(encounterIDs, record.ID)
+		}
 		if record.Kind == clinical.KindCorrection && record.CorrectsRecordID > 0 {
 			corrected = append(corrected, record.CorrectsRecordID)
 		}
 	}
+
+	// Documentos de las atenciones (para mostrar en la línea de tiempo).
+	encounterDocs, err := s.documentsForRecords(r, encounterIDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	// Documentos afectados por aclaraciones (para el aviso en la corrección).
 	affected, err := s.documentsForRecords(r, corrected)
 	if err != nil {
 		writeServiceError(w, err)
@@ -119,6 +131,9 @@ func (s *server) handlePatientTimeline(w http.ResponseWriter, r *http.Request) {
 	payload := make([]map[string]any, 0, len(records))
 	for _, record := range records {
 		item := clinicalJSON(record)
+		if record.Kind == clinical.KindEncounter {
+			item["documents"] = issuedRefs(encounterDocs[record.ID])
+		}
 		if record.Kind == clinical.KindCorrection {
 			item["affected_documents"] = issuedRefs(affected[record.CorrectsRecordID])
 		}
