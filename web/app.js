@@ -2152,19 +2152,33 @@
     var lista = texto("div", undefined, "historia-linea");
     panel.appendChild(lista);
 
+    // Abrir la historia es leer lo que ya está registrado, no empezar a
+    // escribir: el alta de una atención nueva queda plegada y solo se despliega
+    // cuando el profesional lo pide. La excepción es la atención que nace de una
+    // cita, donde el motivo de abrir la historia es justamente registrarla.
+    var nueva = null;
     if (puede("clinical.records.write")) {
-      panel.appendChild(formNuevaAtencion(paciente, panel, opciones));
+      nueva = texto("details", undefined, "plegable");
+      nueva.open = Boolean(opciones.cita);
+      nueva.appendChild(texto("summary", "Registrar nueva atención", "plegable__resumen"));
+      var cuerpoNueva = texto("div", undefined, "plegable__cuerpo");
+      cuerpoNueva.appendChild(formNuevaAtencion(paciente, panel, opciones));
+      nueva.appendChild(cuerpoNueva);
+      panel.appendChild(nueva);
     }
 
     piePanel(panel);
     cont.appendChild(panel);
     recargarHistoria(panel, paciente);
 
-    // La atención de una cita se carga sin buscar nada: el formulario queda a
-    // la vista en cuanto se abre la historia.
-    if (opciones.cita) {
-      var formulario = panel.querySelector(".formulario--atencion");
-      if (formulario) { formulario.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    // El panel se abre debajo del índice de pacientes: sin este desplazamiento
+    // el clic parece no hacer nada y la historia queda fuera de la vista. Con
+    // cita, el destino es el formulario, que es lo que se viene a escribir.
+    var formulario = (opciones.cita && nueva) ? nueva.querySelector(".formulario--atencion") : null;
+    if (formulario) {
+      formulario.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else {
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -2257,12 +2271,7 @@
       var acciones = texto("div", undefined, "acciones");
       if (!atencion.signed && puede("clinical.records.write")) {
         acciones.appendChild(boton("Editar borrador", "boton boton--secundario", function () {
-          var nuevo = window.prompt("Contenido de la atención:", atencion.content);
-          if (nuevo === null) { return; }
-          pedir("PUT", "/api/clinical/records/" + atencion.id, { content: nuevo }).then(function (r) {
-            if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); }
-            else { window.alert(r.datos.error || "No se pudo editar el borrador."); }
-          });
+          formEditarBorrador(entrada, acciones, paciente, atencion);
         }));
         acciones.appendChild(boton("Firmar y cerrar", "boton", function () {
           if (!window.confirm("Al firmar, la atención queda cerrada y no podrá editarse. ¿Continuar?")) { return; }
@@ -2288,6 +2297,43 @@
     });
 
     return entrada;
+  }
+
+  // formEditarBorrador abre el contenido del borrador en un formulario en línea,
+  // bajo las acciones de la atención. No se usa window.prompt: el cliente
+  // embebido de la aplicación no lo implementa, así que el clic se quedaría sin
+  // hacer nada y el profesional perdería la edición.
+  function formEditarBorrador(entrada, acciones, paciente, atencion) {
+    var existente = entrada.querySelector(".formulario--borrador");
+    if (existente) { existente.remove(); }
+
+    var form = texto("form", undefined, "formulario formulario--borrador");
+    form.innerHTML =
+      '<label>Contenido de la atención <textarea name="content" rows="8" required></textarea></label>' +
+      '<p class="aviso aviso--error" role="alert"></p>';
+    var area = form.querySelector('textarea[name="content"]');
+    area.value = atencion.content || "";
+    var error = form.querySelector(".aviso--error");
+
+    var botones = texto("div", undefined, "acciones");
+    botones.appendChild(botonEnviar("Guardar borrador", "boton"));
+    botones.appendChild(boton("Cancelar", "boton boton--secundario", function () { form.remove(); }));
+    form.appendChild(botones);
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      var contenido = area.value.trim();
+      if (contenido === "") { error.textContent = "El contenido de la atención no puede quedar vacío."; return; }
+      pedir("PUT", "/api/clinical/records/" + atencion.id, { content: contenido }).then(function (r) {
+        if (r.ok) { recargarHistoria(entrada.closest(".panel-historia"), paciente); return; }
+        error.textContent = r.datos.error || "No se pudo editar el borrador.";
+      });
+    });
+
+    acciones.parentNode.insertBefore(form, acciones.nextSibling);
+    area.focus();
+    return form;
   }
 
   // fechaHoraHistoria muestra cuándo ocurrió la atención en el orden en que se
@@ -2473,8 +2519,13 @@
     seccion.appendChild(historial);
 
     if (puede("clinical.records.write")) {
-      seccion.appendChild(formAlergia(paciente, recargar));
-      seccion.appendChild(formAntecedente(paciente, recargar));
+      var nueva = texto("details", undefined, "plegable");
+      nueva.appendChild(texto("summary", "Registrar alergia o antecedente", "plegable__resumen"));
+      var cuerpo = texto("div", undefined, "plegable__cuerpo");
+      cuerpo.appendChild(formAlergia(paciente, recargar));
+      cuerpo.appendChild(formAntecedente(paciente, recargar));
+      nueva.appendChild(cuerpo);
+      seccion.appendChild(nueva);
     }
 
     function recargar() {
@@ -2504,7 +2555,7 @@
       if (alergia.notes) { caja.appendChild(texto("p", "Notas: " + alergia.notes, "subtitulo")); }
       if (puede("clinical.records.write")) {
         caja.appendChild(boton("Resolver", "boton boton--secundario", function () {
-          resolverContenido("/api/patients/" + paciente.id + "/allergies/" + alergia.id + "/resolve", recargar);
+          resolverContenido("/api/patients/" + paciente.id + "/allergies/" + alergia.id + "/resolve", recargar, caja);
         }));
       }
       contenedor.appendChild(caja);
@@ -2530,7 +2581,7 @@
         item.appendChild(texto("p", antecedente.description + (antecedente.detail ? " · " + antecedente.detail : "")));
         if (puede("clinical.records.write")) {
           item.appendChild(boton("Resolver", "boton boton--secundario", function () {
-            resolverContenido("/api/patients/" + paciente.id + "/history/" + antecedente.id + "/resolve", recargar);
+            resolverContenido("/api/patients/" + paciente.id + "/history/" + antecedente.id + "/resolve", recargar, item);
           }));
         }
         contenedor.appendChild(item);
@@ -2556,13 +2607,55 @@
     });
   }
 
+  // pedirMotivo pide un motivo con un formulario en línea, junto a la acción que
+  // lo necesita. No se usa window.prompt: el cliente embebido no lo implementa
+  // y el clic se quedaría sin hacer nada.
+  function pedirMotivo(contenedor, opciones) {
+    opciones = opciones || {};
+    if (!contenedor) { return null; }
+    var existente = contenedor.querySelector(".formulario--motivo");
+    if (existente) { existente.remove(); }
+
+    var form = texto("form", undefined, "formulario formulario--motivo");
+    form.innerHTML =
+      '<label>' + (opciones.etiqueta || "Motivo") +
+      ' <textarea name="motivo" rows="2" required></textarea></label>' +
+      '<p class="aviso aviso--error" role="alert"></p>';
+    var area = form.querySelector('textarea[name="motivo"]');
+    var error = form.querySelector(".aviso--error");
+
+    var botones = texto("div", undefined, "acciones");
+    botones.appendChild(botonEnviar(opciones.boton || "Confirmar", "boton"));
+    botones.appendChild(boton("Cancelar", "boton boton--secundario", function () { form.remove(); }));
+    form.appendChild(botones);
+
+    form.addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      var motivo = area.value.trim();
+      if (motivo === "") { error.textContent = "Escriba el motivo: queda registrado."; return; }
+      opciones.alConfirmar(motivo, function (fallo) {
+        if (fallo) { error.textContent = fallo; return; }
+        form.remove();
+      });
+    });
+
+    contenedor.appendChild(form);
+    area.focus();
+    return form;
+  }
+
   // resolverContenido pide el motivo y deja de considerar vigente un registro sin
   // borrarlo: alergias y antecedentes comparten el mismo gesto.
-  function resolverContenido(ruta, recargar) {
-    var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
-    if (motivo === null) { return; }
-    pedir("POST", ruta, { reason: motivo }).then(function (r) {
-      if (r.ok) { recargar(); } else { window.alert(r.datos.error || "No se pudo resolver."); }
+  function resolverContenido(ruta, recargar, contenedor) {
+    pedirMotivo(contenedor, {
+      etiqueta: "Motivo de la resolución (queda registrado)",
+      alConfirmar: function (motivo, fallo) {
+        pedir("POST", ruta, { reason: motivo }).then(function (r) {
+          if (r.ok) { recargar(); return; }
+          fallo(r.datos.error || "No se pudo resolver.");
+        });
+      }
     });
   }
 
@@ -2780,6 +2873,11 @@
         limpiarNodo(camposPlantilla);
         recargarHistoria(panel, paciente);
 
+        // Al terminar, el alta se vuelve a plegar: la atención recién
+        // registrada queda a la vista al final de la línea de tiempo.
+        var contenedor = form.closest(".plegable");
+        if (contenedor) { contenedor.open = false; }
+
         if (opciones.cita && registro) {
           enlazarCitaConAtencion(opciones.cita, registro.id);
         }
@@ -2968,9 +3066,12 @@
         var btnAgregar = boton("Agregar hallazgo", "boton boton--secundario", function () { formularioHallazgo(code, diente.id, avisoDet, sec); });
         sec.appendChild(btnAgregar);
         var btnResolver = boton("Resolver diente", "boton boton--secundario", function () {
-          var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
-          if (motivo === null) { return; }
-          resolverDiente(diente.id, motivo, sec);
+          pedirMotivo(sec, {
+            etiqueta: "Motivo de la resolución (queda registrado)",
+            alConfirmar: function (motivo, fallo) {
+              resolverDiente(diente.id, motivo, sec, fallo);
+            }
+          });
         });
         sec.appendChild(btnResolver);
       }
@@ -2988,10 +3089,10 @@
       });
     }
 
-    function resolverDiente(toothID, motivo, contenedor) {
+    function resolverDiente(toothID, motivo, contenedor, fallo) {
       var aviso = contenedor.querySelector(".aviso") || texto("p", undefined, "aviso");
       pedir("POST", "/api/patients/" + paciente.id + "/teeth/" + toothID + "/resolve", { reason: motivo }).then(function (r) {
-        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo resolver el diente."; return; }
+        if (!r.ok) { fallo(r.datos.error || "No se pudo resolver el diente."); return; }
         aviso.textContent = "";
         cargarOdontograma();
         limpiarNodo(detalle);
@@ -3015,9 +3116,12 @@
           item.appendChild(texto("p", "Registrado: " + fecha(h.created_at) + (h.resolved ? " · Resuelto: " + fecha(h.resolved_at) + " (" + (h.resolve_reason || "—") + ")" : ""), "subtitulo"));
           if (!h.resolved && puede("clinical.records.write")) {
             var btn = boton("Resolver", "boton boton--secundario", function () {
-              var motivo = window.prompt("Motivo de la resolución (queda registrado):", "");
-              if (motivo === null) { return; }
-              resolverHallazgo(h.id, motivo, contenedor);
+              pedirMotivo(item, {
+                etiqueta: "Motivo de la resolución (queda registrado)",
+                alConfirmar: function (motivo, fallo) {
+                  resolverHallazgo(h.id, motivo, contenedor, fallo);
+                }
+              });
             });
             item.appendChild(btn);
           }
@@ -3086,10 +3190,10 @@
       form.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
-    function resolverHallazgo(findingID, motivo, contenedor) {
+    function resolverHallazgo(findingID, motivo, contenedor, fallo) {
       var aviso = contenedor.querySelector(".aviso") || texto("p", undefined, "aviso");
       pedir("POST", "/api/patients/" + paciente.id + "/teeth/findings/" + findingID + "/resolve", { reason: motivo }).then(function (r) {
-        if (!r.ok) { aviso.textContent = r.datos.error || "No se pudo resolver el hallazgo."; return; }
+        if (!r.ok) { fallo(r.datos.error || "No se pudo resolver el hallazgo."); return; }
         aviso.textContent = "";
         // Recargar el detalle del diente actual
         var btn = contenedor.querySelector('[data-code]');
@@ -3126,11 +3230,14 @@
       if (!auth.revoked && paciente) {
         var ruta = auth.third_party_name ? "/third-party-authorizations/" : "/data-authorizations/";
         item.appendChild(boton("Revocar", "boton boton--secundario", function () {
-          var motivo = window.prompt("Motivo de la revocación (queda registrado):", "");
-          if (motivo === null) { return; }
-          pedir("POST", "/api/patients/" + paciente.id + ruta + auth.id + "/revoke", { reason: motivo }).then(function (r) {
-            if (r.ok) { limpiarPaneles("panel-autorizaciones"); panelAutorizaciones(paciente); }
-            else { window.alert(r.datos.error || "No se pudo revocar."); }
+          pedirMotivo(item, {
+            etiqueta: "Motivo de la revocación (queda registrado)",
+            alConfirmar: function (motivo, fallo) {
+              pedir("POST", "/api/patients/" + paciente.id + ruta + auth.id + "/revoke", { reason: motivo }).then(function (r) {
+                if (r.ok) { limpiarPaneles("panel-autorizaciones"); panelAutorizaciones(paciente); return; }
+                fallo(r.datos.error || "No se pudo revocar.");
+              });
+            }
           });
         }));
       }

@@ -1226,6 +1226,33 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   border-color: var(--color-border-strong);
 }
 
+/* Las acciones de la atención viven en su propia franja: separadas del
+   contenido y con aire entre botones, para no leerse como un bloque pegado. */
+.historia-entrada > .acciones {
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Editar un borrador y justificar una resolución se hacen en línea: el cliente
+   embebido no implementa window.prompt y el clic se quedaría sin efecto. */
+.formulario--borrador,
+.formulario--motivo {
+  max-width: none;
+  margin: 0.85rem 0 0;
+  padding: 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+}
+
+.formulario--borrador textarea {
+  min-height: 9rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.86rem;
+}
+
 .historia-entrada__cabecera {
   display: flex;
   align-items: center;
@@ -1316,6 +1343,75 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   font-size: 0.9rem;
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+/* Las altas de la historia viven plegadas: abrir la historia es leer lo que ya
+   está registrado, y los formularios aparecen solo cuando se piden. */
+.plegable {
+  margin-top: 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+}
+
+.plegable__resumen {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.9rem;
+  color: var(--color-accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radio-md);
+}
+
+.plegable__resumen::-webkit-details-marker {
+  display: none;
+}
+
+.plegable__resumen::before {
+  content: "+";
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-radius: 50%;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.plegable__resumen:hover {
+  background: var(--color-hover);
+}
+
+.plegable__resumen:focus-visible {
+  outline: 2px solid var(--color-accent-ring);
+  outline-offset: -2px;
+}
+
+.plegable[open] > .plegable__resumen {
+  color: var(--color-text);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radio-md) var(--radio-md) 0 0;
+}
+
+.plegable[open] > .plegable__resumen::before {
+  content: "−";
+}
+
+.plegable__cuerpo {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.9rem;
+}
+
+.plegable__cuerpo .formulario {
+  margin: 0;
 }
 
 .aviso--cita {
