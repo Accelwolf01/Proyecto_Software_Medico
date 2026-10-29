@@ -2289,7 +2289,7 @@
       // Botón para generar documentos desde la atención (solo atenciones firmadas).
       if (atencion.signed && puede("documents.issue")) {
         acciones.appendChild(boton("Generar documentos", "boton boton--secundario", function () {
-          formGenerarDocumento(entrada, paciente, atencion);
+          formGenerarDocumento(entrada, acciones, paciente, atencion);
         }));
       }
       if (acciones.children.length > 0) { entrada.appendChild(acciones); }
@@ -2350,7 +2350,7 @@
   // formGenerarDocumento abre un formulario en línea para emitir un documento
   // clínico (receta, incapacidad, recomendaciones) asociado a la atención.
   // Pre-carga los marcadores desde el contenido de la atención.
-  function formGenerarDocumento(entrada, paciente, atencion) {
+  function formGenerarDocumento(entrada, acciones, paciente, atencion) {
     var existente = entrada.querySelector(".formulario--documento-atencion");
     if (existente) { existente.remove(); }
 
@@ -2372,13 +2372,14 @@
       "motivo_de_consulta": "motivo",
       "enfermedad_actual": "motivo",
       "diagnostico": "diagnostico",
-      "plan": "plan",
-      "medicamentos": "medicamentos",
       "recomendaciones": "recomendaciones"
     };
     Object.keys(mapa).forEach(function (k) {
       if (valores[k] && !valores[mapa[k]]) { valores[mapa[k]] = valores[k]; }
     });
+    // La receta pide «medicamentos»; si la atención solo tiene un plan, se usa
+    // ese texto como propuesta inicial y el médico lo ajusta.
+    if (valores.plan && !valores.medicamentos) { valores.medicamentos = valores.plan; }
 
     var form = texto("form", undefined, "formulario formulario--documento-atencion");
     form.innerHTML =
