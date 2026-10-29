@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 )
 
@@ -63,8 +64,33 @@ func (s *Service) EnsureClinicalTemplates(ctx context.Context, actorID int64, do
 	return nil
 }
 
-func (s *Service) ensureClinicalTemplate(ctx context.Context, actorID int64, docs *documents.Service, typeIn documents.TypeInput, verIn documents.VersionInput) error {
-	// 1. Intentar crear el tipo; si ya existe, ignorar el error
+// EnsureClinicalTemplatesAtStartup publica las plantillas clínicas en una
+// instalación que ya pasó el asistente. La migración agrega los tipos, pero la
+// plantilla necesita un autor real (published_by) que la migración no puede
+// inventar. Se elige el médico genérico y, si no existe, el primer
+// superadministrador activo. Es idempotente y no aborta el arranque.
+func (s *Service) EnsureClinicalTemplatesAtStartup(ctx context.Context, docs *documents.Service) error {
+	if docs == nil {
+		return nil
+	}
+	if doctor, err := s.users.ByUsername(ctx, DoctorUsername); err == nil {
+		return s.EnsureClinicalTemplates(ctx, doctor.ID, docs)
+	} else if !errors.Is(err, auth.ErrUserNotFound) {
+		return err
+	}
+	users, err := s.users.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, user := range users {
+		if user.IsSuperadmin && user.DisabledAt.IsZero() {
+			return s.EnsureClinicalTemplates(ctx, user.ID, docs)
+		}
+	}
+	return nil
+}
+
+func (s *Service) ensureClinicalTemplate(ctx context.Context, actorID int64, docs *documents.Service, typeIn documents.TypeInput, verIn documents.VersionInput) error { // 1. Intentar crear el tipo; si ya existe, ignorar el error
 	_, err := docs.CreateType(ctx, actorID, typeIn)
 	if err != nil && !errors.Is(err, documents.ErrTypeCodeTaken) {
 		return fmt.Errorf("crear tipo %s: %w", typeIn.Code, err)
@@ -117,9 +143,7 @@ Se certifica que el paciente presenta incapacidad laboral por {{dias}} día(s).
 
 Motivo: {{motivo}}
 Diagnóstico: {{diagnostico}}
-{{#observaciones}}
 Observaciones: {{observaciones}}
-{{/observaciones}}
 
 Firma: {{profesional}}`
 }

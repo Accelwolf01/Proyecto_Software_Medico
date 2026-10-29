@@ -178,6 +178,13 @@ func run(ctx context.Context) error {
 	historySvc := historycopy.NewService(db, abs, patientSvc, clinicalSvc, attachmentSvc, writer)
 	provisionSvc := provision.NewService(db, userSvc, permSvc, catalogSvc, patientSvc, clinicalSvc, documentSvc)
 
+	// Las plantillas clínicas se publican al aprovisionar, pero una instalación
+	// que ya pasó el asistente no vuelve a hacerlo. La migración agrega los
+	// tipos; acá se completa lo que necesita un autor real. Es idempotente.
+	if err := provisionSvc.EnsureClinicalTemplatesAtStartup(ctx, documentSvc); err != nil {
+		log.Printf("ADVERTENCIA: no se pudieron publicar las plantillas clínicas: %v", err)
+	}
+
 	// Servicio de respaldo (T8.2 - a demanda, T8.3 - restore flow, T8.7 - copia externa)
 	backupsDir := filepath.Join(abs, "backups")
 	backupSvc := server.NewBackupService(abs, backupsDir)

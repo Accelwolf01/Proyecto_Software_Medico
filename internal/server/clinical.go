@@ -279,6 +279,7 @@ func issuedRefs(list []documents.Issued) []map[string]any {
 			"type_name": issued.TypeName,
 			"number":    issued.Number,
 			"title":     issued.Title,
+			"issued_at": formatTime(issued.IssuedAt),
 		})
 	}
 	return refs
