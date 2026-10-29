@@ -273,7 +273,12 @@ func (s *IssuingService) Issue(ctx context.Context, actorID int64, in IssueInput
 		if err != nil {
 			return Issued{}, fmt.Errorf("consultar el paciente del documento: %w", err)
 		}
-		patientDocument = strings.TrimSpace(strings.TrimSpace(documentType) + " " + strings.TrimSpace(documentNumber))
+		// El número puede venir ya con el prefijo del tipo (los datos de
+		// demostración lo traen así); no se repite.
+		patientDocument = strings.TrimSpace(documentNumber)
+		if documentType != "" && !strings.HasPrefix(strings.ToUpper(patientDocument), strings.ToUpper(documentType)) {
+			patientDocument = strings.TrimSpace(documentType) + " " + patientDocument
+		}
 	}
 
 	var sequence int

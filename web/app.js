@@ -2441,7 +2441,7 @@
           var area = texto("textarea");
           area.rows = 2;
           area.name = clave;
-          area.placeholder = "Se reemplaza en {{" + clave + "}}";
+          area.placeholder = "Se completa con la atención; podés ajustarlo antes de emitir";
           // Pre-cargar desde la atención
           if (valores[clave]) { area.value = valores[clave]; }
           etiqueta.appendChild(area);
@@ -4282,7 +4282,7 @@
           var etiqueta = texto("label", nombreMarcador(clave));
           var area = texto("textarea");
           area.rows = 2;
-          area.placeholder = "Se reemplaza en {{" + clave + "}}";
+          area.placeholder = "Se completa con la atención; podés ajustarlo antes de emitir";
           area.setAttribute("data-clave", clave);
           etiqueta.appendChild(area);
           campos.appendChild(etiqueta);
@@ -4350,7 +4350,7 @@
       var tabla = texto("table", undefined, "tabla");
       var cabeza = texto("thead");
       var fila = texto("tr");
-      ["Número", "Tipo", "Paciente", "Emitido", "Plantilla", "Acciones"].forEach(function (titulo) {
+      ["Número", "Tipo", "Paciente", "Emitido", "Acciones"].forEach(function (titulo) {
         fila.appendChild(texto("th", titulo));
       });
       cabeza.appendChild(fila);
@@ -4363,7 +4363,6 @@
         tr.appendChild(texto("td", doc.type_name));
         tr.appendChild(texto("td", doc.patient_name || "—"));
         tr.appendChild(texto("td", fecha(doc.issued_at)));
-        tr.appendChild(texto("td", "v" + doc.template_version));
         var acciones = texto("td", undefined, "acciones");
         acciones.appendChild(boton("Ver", "boton boton--secundario", function () {
           pedir("GET", "/api/documents/" + encodeURIComponent(doc.id)).then(function (leido) {
@@ -4444,12 +4443,14 @@
         return;
       }
       var tipos = r.datos.types || [];
+      var puedeGestionar = puede("documents.manage");
       var tabla = texto("table", undefined, "tabla");
       var cabeza = texto("thead");
       var fila = texto("tr");
-      ["Nombre", "Código", "Prefijo", "Paciente", "Estado", "Acciones"].forEach(function (titulo) {
+      ["Nombre", "Código", "Prefijo", "Paciente", "Estado"].forEach(function (titulo) {
         fila.appendChild(texto("th", titulo));
       });
+      if (puedeGestionar) { fila.appendChild(texto("th", "Acciones")); }
       cabeza.appendChild(fila);
       tabla.appendChild(cabeza);
 
@@ -4461,8 +4462,8 @@
         tr.appendChild(texto("td", tipo.number_prefix));
         tr.appendChild(texto("td", tipo.requires_patient ? "Sí" : "No"));
         tr.appendChild(texto("td", tipo.enabled ? "Activo" : "Desactivado"));
-        var acciones = texto("td", undefined, "acciones");
-        if (puede("documents.manage")) {
+        if (puedeGestionar) {
+          var acciones = texto("td", undefined, "acciones");
           acciones.appendChild(boton(tipo.enabled ? "Desactivar" : "Activar", "boton boton--secundario", function () {
             pedir("POST", "/api/document-types/" + encodeURIComponent(tipo.code) + (tipo.enabled ? "/disable" : "/enable"))
               .then(function (resultado) {
@@ -4474,8 +4475,8 @@
                 pintarDocumentos();
               });
           }));
+          tr.appendChild(acciones);
         }
-        tr.appendChild(acciones);
         cuerpo.appendChild(tr);
       });
       tabla.appendChild(cuerpo);
@@ -5574,7 +5575,7 @@
     if (pacientes.available === false) {
       // panelReporte ya explicó la falta de permiso.
     } else if (filas.length === 0) {
-      panelPacientes.appendChild(texto("p", "No hubo citas en el período.", "subtitulo"));
+      panelPacientes.appendChild(texto("p", "Sin pacientes por especialidad en el período.", "subtitulo"));
     } else {
       var tabla = texto("table", undefined, "tabla");
       var cabeza = texto("thead");
@@ -5605,6 +5606,9 @@
       ["Canceladas", (citas.by_status || {}).cancelled],
       ["No asistieron", (citas.by_status || {}).no_show]
     ], "appointments", consulta);
+    if (citas.available !== false && (citas.total || 0) === 0) {
+      panelCitas.appendChild(texto("p", "No hubo citas en el período.", "subtitulo"));
+    }
     destino.appendChild(panelCitas);
 
     var panelClinica = panelReporte("Historia clínica", clinica, [

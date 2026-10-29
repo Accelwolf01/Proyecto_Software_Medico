@@ -204,7 +204,7 @@ body.app-abierta .lienzo {
 }
 
 .oculto {
-  display: none;
+  display: none !important;
 }
 
 .estado {
@@ -383,6 +383,34 @@ body.app-abierta .lienzo {
   accent-color: var(--color-accent);
 }
 
+/* El selector nativo de archivos rompe el tema oscuro: se le da el mismo
+   tratamiento que a los demás campos y al botón del sistema. */
+.formulario input[type="file"] {
+  padding: 0.45rem 0.5rem;
+  color: var(--color-muted);
+  background: var(--color-surface-2);
+  border: 1px dashed var(--color-border-strong);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.formulario input[type="file"]::file-selector-button {
+  margin-right: 0.65rem;
+  padding: 0.4rem 0.85rem;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border: 0;
+  border-radius: var(--radio-sm);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.formulario input[type="file"]::file-selector-button:hover {
+  background: var(--color-accent-strong);
+}
+
 .boton,
 .formulario button {
   display: inline-flex;
@@ -413,18 +441,24 @@ body.app-abierta .lienzo {
   transform: translateY(1px);
 }
 
-.boton--secundario {
+/* La regla genérica `.formulario button` tiene más peso que la clase del
+   botón; sin este selector, un botón secundario dentro de un formulario se
+   pintaba como primario. */
+.boton--secundario,
+.formulario button.boton--secundario {
   color: var(--color-text);
   background: var(--color-surface);
   border-color: var(--color-border-strong);
 }
 
-.boton--secundario:hover {
+.boton--secundario:hover,
+.formulario button.boton--secundario:hover {
   background: var(--color-hover);
   border-color: var(--color-accent);
 }
 
-.boton--fantasma {
+.boton--fantasma,
+.formulario button.boton--fantasma {
   min-height: 2.1rem;
   padding: 0.35rem 0.7rem;
   color: var(--color-muted);
@@ -434,7 +468,8 @@ body.app-abierta .lienzo {
   font-size: 0.82rem;
 }
 
-.boton--fantasma:hover {
+.boton--fantasma:hover,
+.formulario button.boton--fantasma:hover {
   color: var(--color-accent);
   background: var(--color-accent-soft);
 }
@@ -917,7 +952,13 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 .acciones {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.6rem;
+}
+
+/* En una tabla, los botones de una fila van en una sola línea: si envuelven,
+   la fila crece de alto y la tabla se vuelve ilegible. */
+.tabla .acciones {
+  flex-wrap: nowrap;
 }
 
 /* --- Paneles y bloques --- */
@@ -1486,14 +1527,14 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 
 .historia-documentos__lista {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
 .historia-documentos__tarjeta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
   padding: 0.5rem 0.65rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -1513,6 +1554,7 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 
 .formulario--documento-atencion {
   max-width: none;
+  gap: 0.75rem;
   margin: 0.85rem 0 0;
   padding: 0.9rem;
   background: var(--color-surface);
@@ -1529,8 +1571,8 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 .formulario--documento-atencion label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.55rem;
+  gap: 0.3rem;
+  margin: 0;
   font-size: 0.82rem;
 }
 
@@ -1553,8 +1595,8 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 }
 
 .formulario--documento-atencion .acciones {
-  margin-top: 0.5rem;
-  gap: 0.5rem;
+  margin: 0.15rem 0 0;
+  gap: 0.6rem;
 }
 
 /* --- Alergias y antecedentes --- */
@@ -1777,18 +1819,21 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 }
 
 .version {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
   padding: 0.7rem 0.85rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radio-sm);
 }
 
-.version p {
-  margin: 0.15rem 0;
+.version .boton {
+  margin: 0;
 }
 
-.version .boton {
-  margin-top: 0.4rem;
+.version p {
+  margin: 0.15rem 0;
 }
 
 .formulario--documento {
@@ -1806,28 +1851,52 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   resize: vertical;
 }
 
+/* El bloque de paciente dentro del formulario de emisión agrupa búsqueda,
+   botón, resultados y atención. Sin esta regla todo queda pegado. */
+.emision-paciente {
+  display: grid;
+  gap: 0.85rem;
+  padding: 0.9rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+}
+
+.emision-paciente .acciones {
+  margin: 0;
+}
+
 .campos-emision {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.85rem;
 }
 
 .resultados-paciente {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.45rem;
 }
 
 .resultado-paciente {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.6rem 1rem;
   padding: 0.55rem 0.75rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radio-sm);
 }
 
+.resultado-paciente > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .resultado-documento {
+  display: grid;
+  gap: 0.5rem;
   margin-top: 0.75rem;
   padding: 0.9rem;
   background: var(--color-accent-soft);
@@ -1837,7 +1906,8 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
 
 .resultado-documento .boton {
   display: inline-flex;
-  margin-top: 0.4rem;
+  justify-self: start;
+  margin: 0;
   text-decoration: none;
 }
 
