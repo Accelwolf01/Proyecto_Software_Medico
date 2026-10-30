@@ -418,6 +418,27 @@
     return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : String(valor);
   }
 
+  // edad devuelve los años cumplidos a partir de la fecha de nacimiento. Se usa
+  // junto al nombre porque dos pacientes pueden llamarse igual.
+  function edad(valor) {
+    if (!valor) { return ""; }
+    var nace = new Date(String(valor).slice(0, 10) + "T00:00:00");
+    if (isNaN(nace.getTime())) { return ""; }
+    var hoy = new Date();
+    var años = hoy.getFullYear() - nace.getFullYear();
+    var mes = hoy.getMonth() - nace.getMonth();
+    if (mes < 0 || (mes === 0 && hoy.getDate() < nace.getDate())) { años--; }
+    return años >= 0 ? años + (años === 1 ? " año" : " años") : "";
+  }
+
+  function etiquetaPaciente(paciente) {
+    var partes = [paciente.full_name];
+    var años = edad(paciente.birth_date);
+    if (años) { partes.push(años); }
+    if (paciente.document_number) { partes.push(paciente.document_number); }
+    return partes.join(" · ");
+  }
+
   // --- Estado en memoria -------------------------------------------------
 
   var sesion = { usuario: null, permisos: [], navegacion: [] };
@@ -1083,7 +1104,7 @@
     var tabla = texto("table", undefined, "tabla");
     var cabeza = texto("thead");
     var filaCabecera = texto("tr");
-    ["Usuario", "Nombre", "Rol", "Especialidades", "Estado", "Acciones"].forEach(function (titulo) {
+    ["Usuario", "Rol", "Estado", "Acciones"].forEach(function (titulo) {
       filaCabecera.appendChild(texto("th", titulo));
     });
     cabeza.appendChild(filaCabecera);
@@ -1099,10 +1120,22 @@
 
   function filaUsuario(usuario, roles, permisos, catalogo) {
     var fila = texto("tr");
-    fila.appendChild(texto("td", usuario.username));
-    fila.appendChild(texto("td", usuario.full_name));
-    fila.appendChild(texto("td", nombreRol(usuario, roles)));
-    fila.appendChild(texto("td", etiquetasEspecialidades(usuario.specialties, catalogo)));
+
+    // Usuario y nombre completo comparten celda: son la misma identidad y así
+    // la tabla deja espacio para las acciones sin apilar botones.
+    var celdaUsuario = texto("td");
+    celdaUsuario.appendChild(texto("strong", usuario.username));
+    celdaUsuario.appendChild(texto("div", usuario.full_name, "dato-secundario"));
+    fila.appendChild(celdaUsuario);
+
+    var celdaRol = texto("td");
+    celdaRol.appendChild(texto("span", nombreRol(usuario, roles)));
+    var especialidades = etiquetasEspecialidades(usuario.specialties, catalogo);
+    if (especialidades && especialidades !== "—") {
+      celdaRol.appendChild(texto("div", especialidades, "dato-secundario"));
+    }
+    fila.appendChild(celdaRol);
+
     fila.appendChild(texto("td", usuario.disabled ? "Deshabilitado" : "Activo"));
 
     var acciones = texto("td", undefined, "acciones");
@@ -1538,7 +1571,7 @@
     cont.appendChild(filtros);
 
     var barra = texto("div", undefined, "barra-filtros");
-    var cuerpo = texto("div");
+    var cuerpo = texto("div", undefined, "tabla-scroll");
     cont.appendChild(barra);
     cont.appendChild(cuerpo);
 
@@ -4199,8 +4232,7 @@
 
     function elegirPaciente(paciente) {
       elegido = paciente;
-      $("paciente-elegido-documento").textContent = "Paciente: " + paciente.full_name +
-        (paciente.document_number ? " · " + paciente.document_number : "");
+      $("paciente-elegido-documento").textContent = "Paciente: " + etiquetaPaciente(paciente);
       limpiarNodo(resultadosPaciente);
       cargarAtencionesDocumento(paciente.id);
     }
@@ -4238,7 +4270,7 @@
         }
         pacientes.slice(0, 8).forEach(function (paciente) {
           var fila = texto("div", undefined, "resultado-paciente");
-          fila.appendChild(texto("span", paciente.full_name + (paciente.document_number ? " · " + paciente.document_number : "")));
+          fila.appendChild(texto("span", etiquetaPaciente(paciente)));
           fila.appendChild(boton("Elegir", "boton boton--secundario", function () { elegirPaciente(paciente); }));
           resultadosPaciente.appendChild(fila);
         });

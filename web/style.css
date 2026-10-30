@@ -961,6 +961,23 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   flex-wrap: nowrap;
 }
 
+/* Segunda línea de una celda: el dato completo que acompaña al principal. */
+.dato-secundario {
+  margin: 0.1rem 0 0;
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* En ventanas angostas es preferible que los botones bajen a que la tabla se
+   recorte por la derecha. */
+@media (max-width: 900px) {
+  .tabla .acciones {
+    flex-wrap: wrap;
+  }
+}
+
 /* --- Paneles y bloques --- */
 
 .panel {
@@ -971,6 +988,13 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   border: 1px solid var(--color-border);
   border-radius: var(--radio-lg);
   box-shadow: var(--sombra-tarjeta);
+}
+
+/* Una tabla con muchas columnas puede superar el ancho disponible. En vez de
+   recortarla, el contenedor se desplaza en horizontal. */
+.panel:has(.tabla),
+.tabla-scroll {
+  overflow-x: auto;
 }
 
 .panel h3 {
