@@ -1095,6 +1095,18 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   font-variant-numeric: tabular-nums;
 }
 
+/* El tablero es la primera lectura del período: sus números pesan más que los
+   de las secciones de detalle, que quedan debajo. */
+.reporte--tablero .reporte__metrica dd {
+  font-size: 1.5rem;
+}
+
+.reporte__exportar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .panel-ficha {
   max-width: 60rem;
   margin: 1.75rem auto 0;

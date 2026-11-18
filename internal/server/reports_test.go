@@ -342,6 +342,168 @@ func TestReportAgendaDetailByProfessionalReasonAndActor(t *testing.T) {
 	}
 }
 
+// TestReportOverviewRecallAndPDF cubre T10.1, T10.3 y el PDF de T10.5: el
+// tablero resume el período, la lista de recuperación trae a quien tenía turno
+// y no volvió, y la exportación en PDF responde con un documento real.
+func TestReportOverviewRecallAndPDF(t *testing.T) {
+	h := newAPI(t)
+	admin, adminID := h.setupSuperadmin(t)
+	day, from, to := diaDeReporte()
+	ayer := day.Add(-24 * time.Hour)
+
+	// La agenda se habilita para ayer y para hoy: el paciente que no volvió se
+	// atendió ayer y no tiene nada agendado desde entonces.
+	for _, tramo := range [][2]time.Time{{ayer, day}, {day, day.Add(24 * time.Hour)}} {
+		rec := h.request(t, http.MethodPost, "/api/appointments/availability",
+			`{"starts_at":"`+tramo[0].Format(time.RFC3339)+`","ends_at":"`+tramo[1].Format(time.RFC3339)+`"}`, admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("habilitar agenda: código = %d (%s)", rec.Code, rec.Body.String())
+		}
+	}
+
+	paciente := func(nombre, telefono string) int64 {
+		t.Helper()
+		rec := h.request(t, http.MethodPost, "/api/patients",
+			`{"full_name":"`+nombre+`","phone":"`+telefono+`"}`, admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("crear paciente: código = %d (%s)", rec.Code, rec.Body.String())
+		}
+		return idFrom(t, rec, "patient")
+	}
+	agendar := func(patientID int64, inicio time.Time) int64 {
+		t.Helper()
+		rec := h.request(t, http.MethodPost, "/api/appointments",
+			`{"patient_id":`+itoa(patientID)+`,"professional_id":`+itoa(adminID)+
+				`,"starts_at":"`+inicio.Format(time.RFC3339)+`","ends_at":"`+inicio.Add(30*time.Minute).Format(time.RFC3339)+`"}`,
+			admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("crear cita: código = %d (%s)", rec.Code, rec.Body.String())
+		}
+		return idFrom(t, rec, "appointment")
+	}
+	atender := func(patientID, appointmentID int64) {
+		t.Helper()
+		if rec := h.request(t, http.MethodPost, "/api/appointments/"+itoa(appointmentID)+"/arrive", "", admin); rec.Code != http.StatusOK {
+			t.Fatalf("registrar llegada: código = %d (%s)", rec.Code, rec.Body.String())
+		}
+		record := h.request(t, http.MethodPost, "/api/patients/"+itoa(patientID)+"/clinical/records",
+			`{"content":"Consulta del día"}`, admin)
+		if record.Code != http.StatusCreated {
+			t.Fatalf("crear atención: código = %d (%s)", record.Code, record.Body.String())
+		}
+		link := h.request(t, http.MethodPost, "/api/appointments/"+itoa(appointmentID)+"/link-encounter",
+			`{"record_id":`+itoa(idFrom(t, record, "record"))+`}`, admin)
+		if link.Code != http.StatusOK {
+			t.Fatalf("enlazar atención: código = %d (%s)", link.Code, link.Body.String())
+		}
+	}
+
+	vista := paciente("Ana Vista", "300 111 2233")
+	atender(vista, agendar(vista, day.Add(9*time.Hour)))
+
+	ausente := paciente("Beto Ausente", "300 444 5566")
+	if rec := h.request(t, http.MethodPost,
+		"/api/appointments/"+itoa(agendar(ausente, day.Add(10*time.Hour)))+"/no-show",
+		`{"reason_code":"no_asistio"}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("registrar inasistencia: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	cancelada := paciente("Carla Cancelada", "300 777 8899")
+	if rec := h.request(t, http.MethodPost,
+		"/api/appointments/"+itoa(agendar(cancelada, day.Add(11*time.Hour)))+"/cancel",
+		`{"reason_code":"paciente_no_puede"}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("cancelar la cita: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Se atendió ayer y no agendó nada desde entonces: es a quien hay que llamar.
+	olvidado := paciente("Diego Olvidado", "300 123 4567")
+	atender(olvidado, agendar(olvidado, ayer.Add(9*time.Hour)))
+
+	rec := h.request(t, http.MethodGet, "/api/reports/summary?from="+from+"&to="+to, "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resumen de reportes: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+	cuerpo := decodeMap(t, rec)
+
+	tablero, _ := cuerpo["overview"].(map[string]any)
+	if tablero == nil {
+		t.Fatalf("el resumen no trae tablero: %v", cuerpo)
+	}
+	for campo, esperado := range map[string]float64{
+		"patients_seen":  1,
+		"appointments":   3,
+		"completed":      1,
+		"cancelled":      1,
+		"no_show":        1,
+		"cancelled_rate": 33.3,
+		"no_show_rate":   33.3,
+	} {
+		if tablero[campo] != esperado {
+			t.Errorf("tablero %s = %v, se esperaba %v", campo, tablero[campo], esperado)
+		}
+	}
+
+	recuperacion, _ := cuerpo["recall"].(map[string]any)
+	if recuperacion == nil {
+		t.Fatalf("el resumen no trae la lista de recuperación: %v", cuerpo)
+	}
+	if recuperacion["total"] != float64(1) {
+		t.Errorf("pacientes sin volver = %v, se esperaba 1 (%v)", recuperacion["total"], recuperacion)
+	}
+	llamados, _ := recuperacion["patients"].([]any)
+	if len(llamados) != 1 {
+		t.Fatalf("filas de recuperación = %d, se esperaba 1 (%v)", len(llamados), recuperacion)
+	}
+	primero, _ := llamados[0].(map[string]any)
+	if primero["patient_id"] != float64(olvidado) {
+		t.Errorf("patient_id = %v, se esperaba %d", primero["patient_id"], olvidado)
+	}
+	if primero["phone"] != "300 123 4567" {
+		t.Errorf("teléfono = %v, se esperaba el del paciente", primero["phone"])
+	}
+	if primero["name"] != "Diego Olvidado" {
+		t.Errorf("nombre = %v, se esperaba Diego Olvidado", primero["name"])
+	}
+	if primero["last_visit"] != ayer.Format("2006-01-02") {
+		t.Errorf("última atención = %v, se esperaba %s", primero["last_visit"], ayer.Format("2006-01-02"))
+	}
+	if primero["days_since_last_visit"] != float64(1) {
+		t.Errorf("días sin volver = %v, se esperaba 1", primero["days_since_last_visit"])
+	}
+
+	csvRecall := h.request(t, http.MethodGet, "/api/reports/export?type=recall&from="+from+"&to="+to, "", admin)
+	if csvRecall.Code != http.StatusOK {
+		t.Fatalf("exportar la lista de recuperación: código = %d (%s)", csvRecall.Code, csvRecall.Body.String())
+	}
+	for _, fragmento := range []string{"paciente,telefono,ultima_atencion,dias_sin_volver", "Diego Olvidado", "300 123 4567"} {
+		if !strings.Contains(csvRecall.Body.String(), fragmento) {
+			t.Errorf("el CSV de recuperación no contiene %q: %s", fragmento, csvRecall.Body.String())
+		}
+	}
+
+	pdf := h.request(t, http.MethodGet, "/api/reports/export?type=patients&format=pdf&from="+from+"&to="+to, "", admin)
+	if pdf.Code != http.StatusOK {
+		t.Fatalf("exportar el reporte en PDF: código = %d (%s)", pdf.Code, pdf.Body.String())
+	}
+	if tipo := pdf.Header().Get("Content-Type"); tipo != "application/pdf" {
+		t.Errorf("Content-Type = %q, se esperaba application/pdf", tipo)
+	}
+	if disposicion := pdf.Header().Get("Content-Disposition"); !strings.Contains(disposicion, ".pdf") {
+		t.Errorf("Content-Disposition = %q, se esperaba un archivo .pdf", disposicion)
+	}
+	if !strings.HasPrefix(pdf.Body.String(), "%PDF-") {
+		t.Errorf("el cuerpo no es un PDF: %q", pdf.Body.String()[:min(16, pdf.Body.Len())])
+	}
+	if pdf.Body.Len() < 800 {
+		t.Errorf("el PDF pesa %d bytes, se esperaba un documento con contenido", pdf.Body.Len())
+	}
+
+	malFormato := h.request(t, http.MethodGet, "/api/reports/export?type=patients&format=docx&from="+from+"&to="+to, "", admin)
+	if malFormato.Code != http.StatusUnprocessableEntity {
+		t.Errorf("formato inválido: código = %d, se esperaba %d", malFormato.Code, http.StatusUnprocessableEntity)
+	}
+}
+
 // TestReportRejectsInvalidInput: el rango y el tipo se validan antes de tocar
 // la base, con el mismo criterio que la agenda.
 func TestReportRejectsInvalidInput(t *testing.T) {

@@ -5591,10 +5591,35 @@
   // cabecera con la exportación, métricas destacadas y, cuando aporta, la tabla
   // de detalle. Los CSV llevan el mismo rango que la pantalla.
   function pintarResumenReportes(destino, datos, consulta) {
+    var tablero = datos.overview || {};
     var pacientes = datos.patients || {};
     var citas = datos.appointments || {};
+    var recuperacion = datos.recall || {};
     var clinica = datos.clinical || {};
     var almacenamiento = datos.storage || {};
+
+    // El tablero va primero: es la respuesta corta a "¿cómo nos fue este mes?".
+    // Las tasas solo tienen sentido si hubo citas; sin ellas se muestra el conteo.
+    if (tablero.available !== false) {
+      var panelTablero = texto("section", undefined, "panel reporte reporte--tablero");
+      var cabeceraTablero = texto("div", undefined, "reporte__cabecera");
+      cabeceraTablero.appendChild(texto("h3", "Tablero del período"));
+      panelTablero.appendChild(cabeceraTablero);
+      var metricasTablero = texto("dl", undefined, "reporte__metricas");
+      [
+        ["Pacientes atendidos", valorMetrica(tablero.patients_seen)],
+        ["Citas del período", valorMetrica(tablero.appointments)],
+        ["Canceladas", metricaConTasa(tablero.cancelled, tablero.cancelled_rate, tablero.appointments)],
+        ["Inasistencias", metricaConTasa(tablero.no_show, tablero.no_show_rate, tablero.appointments)]
+      ].forEach(function (metrica) {
+        var bloque = texto("div", undefined, "reporte__metrica");
+        bloque.appendChild(texto("dt", metrica[0]));
+        bloque.appendChild(texto("dd", metrica[1]));
+        metricasTablero.appendChild(bloque);
+      });
+      panelTablero.appendChild(metricasTablero);
+      destino.appendChild(panelTablero);
+    }
 
     var panelPacientes = panelReporte("Pacientes", pacientes, [
       ["Total", pacientes.total],
@@ -5650,8 +5675,7 @@
       var panelAgenda = texto("section", undefined, "panel reporte");
       var cabeceraAgenda = texto("div", undefined, "reporte__cabecera");
       cabeceraAgenda.appendChild(texto("h3", "Detalle de la agenda"));
-      cabeceraAgenda.appendChild(enlaceDescarga("Exportar CSV",
-        "/api/reports/export" + consulta + "&type=agenda"));
+      cabeceraAgenda.appendChild(enlacesExportacion("agenda", consulta));
       panelAgenda.appendChild(cabeceraAgenda);
 
       panelAgenda.appendChild(tablaReporte("Por profesional",
@@ -5678,6 +5702,38 @@
 
       destino.appendChild(panelAgenda);
     }
+
+    // Pacientes para llamar: se atendieron antes del período y no tienen cita
+    // desde entonces. Lleva teléfono, así que exige también el permiso del padrón.
+    var panelRecuperacion = texto("section", undefined, "panel reporte");
+    var cabeceraRecuperacion = texto("div", undefined, "reporte__cabecera");
+    cabeceraRecuperacion.appendChild(texto("h3", "Pacientes para llamar"));
+    panelRecuperacion.appendChild(cabeceraRecuperacion);
+    if (recuperacion.available === false) {
+      panelRecuperacion.appendChild(texto("p",
+        "Su cuenta no tiene permiso para ver este reporte.",
+        "subtitulo"));
+    } else {
+      cabeceraRecuperacion.appendChild(enlacesExportacion("recall", consulta));
+      panelRecuperacion.appendChild(texto("p",
+        "Se atendieron antes del período y no tienen ninguna cita desde entonces. " +
+        "El teléfono es el del padrón.",
+        "subtitulo"));
+      var llamados = (recuperacion.patients || []).map(function (item) {
+        return [item.name, item.phone || "sin teléfono", item.last_visit, item.days_since_last_visit];
+      });
+      panelRecuperacion.appendChild(tablaReporte("Lista de llamadas",
+        ["Paciente", "Teléfono", "Última atención", "Días sin volver"],
+        llamados,
+        "Todos los pacientes atendidos volvieron en el período."));
+      if ((recuperacion.total || 0) > llamados.length) {
+        panelRecuperacion.appendChild(texto("p",
+          "Se listan los " + llamados.length + " pacientes con atención más reciente de " +
+          recuperacion.total + ". El CSV trae la misma lista.",
+          "subtitulo"));
+      }
+    }
+    destino.appendChild(panelRecuperacion);
 
     var panelClinica = panelReporte("Historia clínica", clinica, [
       ["Registros", clinica.total],
@@ -5724,7 +5780,8 @@
     return bloque;
   }
 
-  function panelReporte(titulo, seccion, metricas, tipo, consulta) {    var panel = texto("section", undefined, "panel reporte");
+  function panelReporte(titulo, seccion, metricas, tipo, consulta) {
+    var panel = texto("section", undefined, "panel reporte");
     var cabecera = texto("div", undefined, "reporte__cabecera");
     cabecera.appendChild(texto("h3", titulo));
     panel.appendChild(cabecera);
@@ -5738,8 +5795,7 @@
       return panel;
     }
 
-    cabecera.appendChild(enlaceDescarga("Exportar CSV",
-      "/api/reports/export" + consulta + "&type=" + encodeURIComponent(tipo)));
+    cabecera.appendChild(enlacesExportacion(tipo, consulta));
 
     var lista = texto("dl", undefined, "reporte__metricas");
     metricas.forEach(function (metrica) {
@@ -5752,11 +5808,29 @@
     return panel;
   }
 
+  // enlacesExportacion arma la botonera de descarga de un panel: la planilla
+  // para quien va a seguir trabajando en Excel y el PDF para archivar o imprimir.
+  function enlacesExportacion(tipo, consulta) {
+    var grupo = texto("div", undefined, "reporte__exportar");
+    var base = "/api/reports/export" + consulta + "&type=" + encodeURIComponent(tipo);
+    grupo.appendChild(enlaceDescarga("Exportar CSV", base + "&format=csv"));
+    grupo.appendChild(enlaceDescarga("Exportar PDF", base + "&format=pdf"));
+    return grupo;
+  }
+
   function enlaceDescarga(etiqueta, url) {
     var enlace = texto("a", etiqueta, "boton boton--secundario");
     enlace.href = url;
     enlace.setAttribute("download", "");
     return enlace;
+  }
+
+  // metricaConTasa presenta un conteo con su porcentaje del total. Sin citas no
+  // hay tasa que mostrar y queda solo el número.
+  function metricaConTasa(valor, tasa, total) {
+    var conteo = valorMetrica(valor);
+    if (!total) { return conteo; }
+    return conteo + " · " + Number(tasa || 0).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + " %";
   }
 
   function valorMetrica(valor) {

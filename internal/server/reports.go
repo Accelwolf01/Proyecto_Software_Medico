@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/csv"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -112,6 +114,54 @@ type reportActorRow struct {
 	Count  int64  `json:"count"`
 }
 
+// reportOverviewSection es el tablero del dueño: la foto del período en una
+// sola línea. Las tasas se calculan sobre el total de citas para que dos
+// períodos se puedan comparar sin abrir el desglose.
+type reportOverviewSection struct {
+	Available     bool    `json:"available"`
+	PatientsSeen  int64   `json:"patients_seen"`
+	Appointments  int64   `json:"appointments"`
+	Completed     int64   `json:"completed"`
+	Cancelled     int64   `json:"cancelled"`
+	NoShow        int64   `json:"no_show"`
+	CancelledRate float64 `json:"cancelled_rate"`
+	NoShowRate    float64 `json:"no_show_rate"`
+}
+
+// reportRecallRow es un paciente al que hay que llamar. Lleva teléfono porque
+// el propósito de la lista es la llamada, y por eso la sección exige también el
+// permiso del padrón.
+type reportRecallRow struct {
+	PatientID int64  `json:"patient_id"`
+	Name      string `json:"name"`
+	Phone     string `json:"phone"`
+	LastVisit string `json:"last_visit"`
+	DaysSince int64  `json:"days_since_last_visit"`
+}
+
+// reportRecallSection reúne a los pacientes atendidos antes del período que no
+// tienen ninguna cita desde entonces. El total cuenta a todos; la lista se
+// recorta para que la pantalla no se vuelva una lista telefónica.
+type reportRecallSection struct {
+	Available bool              `json:"available"`
+	Total     int64             `json:"total"`
+	Patients  []reportRecallRow `json:"patients"`
+}
+
+// reportRecallLimit es cuántos pacientes se listan en la pantalla. La lista está
+// ordenada por atención más reciente: quien dejó de venir hace poco es el más
+// probable que vuelva.
+const reportRecallLimit = 50
+
+// reportRate devuelve el porcentaje con un decimal. Sin citas no hay tasa que
+// informar y se devuelve cero, no una división por cero.
+func reportRate(part, total int64) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return math.Round(float64(part)*1000/float64(total)) / 10
+}
+
 // reportClinicalSection cuenta atenciones y correcciones del período.
 type reportClinicalSection struct {
 	Available   bool  `json:"available"`
@@ -135,8 +185,10 @@ type reportStorageSection struct {
 type reportPayload struct {
 	From         string                    `json:"from"`
 	To           string                    `json:"to"`
+	Overview     reportOverviewSection     `json:"overview"`
 	Patients     reportPatientsSection     `json:"patients"`
 	Appointments reportAppointmentsSection `json:"appointments"`
+	Recall       reportRecallSection       `json:"recall"`
 	Clinical     reportClinicalSection     `json:"clinical"`
 	Storage      reportStorageSection      `json:"storage"`
 }
@@ -175,9 +227,20 @@ func (s *server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := strings.TrimSpace(r.URL.Query().Get("type"))
 	switch kind {
-	case "patients", "appointments", "agenda", "clinical", "storage":
+	case "patients", "appointments", "agenda", "recall", "clinical", "storage":
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "el tipo de reporte no es válido")
+		return
+	}
+	// El formato por defecto es CSV para no romper los enlaces que ya existían.
+	format := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "csv"
+	}
+	switch format {
+	case "csv", "pdf":
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "el formato del reporte no es válido")
 		return
 	}
 	window, ok := reportWindowFrom(w, r)
@@ -195,7 +258,27 @@ func (s *server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := fmt.Sprintf("reporte-%s-%s.csv", kind, time.Now().UTC().Format("20060102-150405"))
+	stamp := time.Now().UTC().Format("20060102-150405")
+	rc := currentRequest(r)
+
+	if format == "pdf" {
+		var buffer bytes.Buffer
+		if err := writeReportPDF(&buffer, kind, payload); err != nil {
+			writeError(w, http.StatusInternalServerError, "no se pudo generar el PDF del reporte")
+			return
+		}
+		filename := fmt.Sprintf("reporte-%s-%s.pdf", kind, stamp)
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		if _, err := w.Write(buffer.Bytes()); err != nil {
+			return
+		}
+		s.auditEvent(r, rc.user.ID, "reports.export", "reports", kind,
+			fmt.Sprintf(`{"type":%q,"format":"pdf","from":%q,"to":%q}`, kind, payload.From, payload.To))
+		return
+	}
+
+	filename := fmt.Sprintf("reporte-%s-%s.csv", kind, stamp)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	// La marca de orden de bytes ayuda a Excel a reconocer UTF-8.
@@ -206,9 +289,8 @@ func (s *server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	writeReportCSV(writer, kind, payload)
 	writer.Flush()
 
-	rc := currentRequest(r)
 	s.auditEvent(r, rc.user.ID, "reports.export", "reports", kind,
-		fmt.Sprintf(`{"type":%q,"from":%q,"to":%q}`, kind, payload.From, payload.To))
+		fmt.Sprintf(`{"type":%q,"format":"csv","from":%q,"to":%q}`, kind, payload.From, payload.To))
 }
 
 // reportPermissions devuelve el conjunto de permisos efectivos de la cuenta. Si
@@ -239,6 +321,8 @@ func reportSectionAvailable(payload reportPayload, kind string) bool {
 		// El desglose de agenda revela quién atiende, quién canceló y por qué:
 		// exige el mismo permiso que la pantalla de citas.
 		return payload.Appointments.Available
+	case "recall":
+		return payload.Recall.Available
 	case "clinical":
 		return payload.Clinical.Available
 	case "storage":
@@ -270,6 +354,22 @@ func (s *server) buildReport(ctx context.Context, window reportWindow, allowed m
 			return reportPayload{}, err
 		}
 		payload.Appointments = appointments
+
+		overview, err := s.reportOverview(ctx, from, to)
+		if err != nil {
+			return reportPayload{}, err
+		}
+		payload.Overview = overview
+
+		// La lista de recuperación lleva nombre y teléfono: sin el permiso del
+		// padrón no se arma, aunque la cuenta pueda ver la agenda.
+		if allowed["patients.read"] {
+			recall, err := s.reportRecall(ctx, from, to)
+			if err != nil {
+				return reportPayload{}, err
+			}
+			payload.Recall = recall
+		}
 	}
 	if allowed["clinical.records.read"] {
 		clinical, err := s.reportClinical(ctx, from, to)
@@ -467,6 +567,89 @@ func (s *server) reportReasons(ctx context.Context, eventKind, reasonKind, from,
 	return out, rows.Err()
 }
 
+// reportOverview arma el tablero del dueño con una sola lectura: cuántas citas
+// hubo, cuántas se atendieron, cuántas se cayeron y a cuántos pacientes distintos
+// se atendió. "Atendido" es la cita cerrada contra una atención: la que llegó y
+// se fue sin consulta no cuenta como paciente visto.
+func (s *server) reportOverview(ctx context.Context, from, to string) (reportOverviewSection, error) {
+	section := reportOverviewSection{Available: true}
+	err := s.db.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*),
+			COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'no_show' THEN 1 ELSE 0 END), 0),
+			COUNT(DISTINCT CASE WHEN status = 'completed' THEN patient_id END)
+		FROM appointments
+		WHERE starts_at >= ? AND starts_at < ?`, from, to).
+		Scan(&section.Appointments, &section.Completed, &section.Cancelled,
+			&section.NoShow, &section.PatientsSeen)
+	if err != nil {
+		return reportOverviewSection{}, err
+	}
+	section.CancelledRate = reportRate(section.Cancelled, section.Appointments)
+	section.NoShowRate = reportRate(section.NoShow, section.Appointments)
+	return section, nil
+}
+
+// reportRecall lista a los pacientes que se atendieron antes del período y no
+// tienen ninguna cita desde entonces: la lista con la que el consultorio llama
+// para recuperarlos. Una cita cancelada no cuenta como volver; una agendada sí,
+// porque el paciente ya tiene su próximo turno.
+func (s *server) reportRecall(ctx context.Context, from, to string) (reportRecallSection, error) {
+	section := reportRecallSection{Available: true, Patients: make([]reportRecallRow, 0)}
+
+	// La condición es la misma para el total y para la lista: se escribe una vez
+	// y se reutiliza, para que no se separen con el tiempo.
+	const base = `
+		SELECT p.id, p.full_name, p.phone, MAX(a.starts_at) AS last_visit
+		FROM patients p
+		JOIN appointments a ON a.patient_id = p.id AND a.status = 'completed'
+		WHERE p.disabled_at IS NULL
+		GROUP BY p.id, p.full_name, p.phone
+		HAVING MAX(a.starts_at) < ?
+		   AND NOT EXISTS (
+		       SELECT 1 FROM appointments x
+		       WHERE x.patient_id = p.id AND x.starts_at >= ? AND x.status <> 'cancelled')`
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+base+`)`, from, from).
+		Scan(&section.Total); err != nil {
+		return reportRecallSection{}, err
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		base+` ORDER BY last_visit DESC, p.full_name, p.id LIMIT `+strconv.Itoa(reportRecallLimit),
+		from, from)
+	if err != nil {
+		return reportRecallSection{}, err
+	}
+	defer rows.Close()
+
+	end, err := time.Parse(time.RFC3339, to)
+	if err != nil {
+		return reportRecallSection{}, err
+	}
+	for rows.Next() {
+		var (
+			row      reportRecallRow
+			lastSeen string
+		)
+		if err := rows.Scan(&row.PatientID, &row.Name, &row.Phone, &lastSeen); err != nil {
+			return reportRecallSection{}, err
+		}
+		if seen, err := time.Parse(time.RFC3339, lastSeen); err == nil {
+			row.LastVisit = seen.UTC().Format("2006-01-02")
+			row.DaysSince = int64(end.Sub(seen) / (24 * time.Hour))
+			if row.DaysSince < 0 {
+				row.DaysSince = 0
+			}
+		} else {
+			row.LastVisit = lastSeen
+		}
+		section.Patients = append(section.Patients, row)
+	}
+	return section, rows.Err()
+}
+
 // reportClinical cuenta atenciones, correcciones, firmadas y borradores creados
 // en el período.
 func (s *server) reportClinical(ctx context.Context, from, to string) (reportClinicalSection, error) {
@@ -584,6 +767,11 @@ func writeReportCSV(writer *csv.Writer, kind string, payload reportPayload) {
 				strconv.FormatInt(row.Count, 10),
 				"",
 			})
+		}
+	case "recall":
+		_ = writer.Write([]string{"paciente", "telefono", "ultima_atencion", "dias_sin_volver"})
+		for _, row := range payload.Recall.Patients {
+			_ = writer.Write([]string{row.Name, row.Phone, row.LastVisit, strconv.FormatInt(row.DaysSince, 10)})
 		}
 	case "clinical":
 		_ = writer.Write([]string{"atenciones", "correcciones", "firmadas", "borradores"})
