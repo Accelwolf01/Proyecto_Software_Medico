@@ -1065,6 +1065,16 @@ body:has(#vista-app:not(.oculto)) .tema-flotante {
   margin: 0;
 }
 
+/* El detalle de la agenda apila sus tablas dentro del mismo panel: cada una
+   lleva su título y se separa de la anterior sin agregar otro borde. */
+.reporte__detalle + .reporte__detalle {
+  margin-top: 1.25rem;
+}
+
+.reporte__detalle h4 {
+  margin: 0 0 0.5rem;
+}
+
 .reporte__metrica {
   padding: 0.7rem 0.85rem;
   background: var(--color-surface-2);

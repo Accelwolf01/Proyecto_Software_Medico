@@ -201,6 +201,147 @@ func TestReportSectionsRespectUnderlyingPermissions(t *testing.T) {
 	}
 }
 
+// TestReportAgendaDetailByProfessionalReasonAndActor cubre T10.2 y T10.6: el
+// reporte de agenda se desglosa por profesional, por motivo de cancelación, por
+// quién canceló y por motivo de inasistencia, siempre dentro del período.
+func TestReportAgendaDetailByProfessionalReasonAndActor(t *testing.T) {
+	h := newAPI(t)
+	admin, adminID := h.setupSuperadmin(t)
+	day, from, to := diaDeReporte()
+
+	// Cada profesional habilita su propia agenda; por eso la segunda cuenta
+	// inicia sesión en lugar de que el administrador abra el bloque por ella.
+	habilitarDia := func(cookie *http.Cookie) {
+		t.Helper()
+		rec := h.request(t, http.MethodPost, "/api/appointments/availability",
+			`{"starts_at":"`+day.Format(time.RFC3339)+`","ends_at":"`+day.Add(24*time.Hour).Format(time.RFC3339)+`"}`, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("habilitar agenda: código = %d (%s)", rec.Code, rec.Body.String())
+		}
+	}
+	habilitarDia(admin)
+
+	rol := h.createRole(t, admin, "Odontología", "", []string{"appointments.read", "appointments.availability"})
+	doctoraID := h.createUser(t, admin, "doctora", "Clave-Segura-1", rol)
+	if rec := h.request(t, http.MethodPut, "/api/users/"+itoa(doctoraID)+"/specialties",
+		`{"codes":["dentistry"]}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("asignar especialidad a la doctora: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+	habilitarDia(h.login(t, "doctora", "Clave-Segura-1"))
+
+	paciente := idFrom(t, h.request(t, http.MethodPost, "/api/patients", `{"full_name":"Paciente Detalle"}`, admin), "patient")
+
+	agendar := func(hora int, profesional int64, specialty string) int64 {
+		t.Helper()
+		start := day.Add(time.Duration(hora) * time.Hour).Format(time.RFC3339)
+		end := day.Add(time.Duration(hora)*time.Hour + 30*time.Minute).Format(time.RFC3339)
+		rec := h.request(t, http.MethodPost, "/api/appointments",
+			`{"patient_id":`+itoa(paciente)+`,"professional_id":`+itoa(profesional)+
+				`,"starts_at":"`+start+`","ends_at":"`+end+`","specialty_code":"`+specialty+`"}`, admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("crear cita de las %d:00: código = %d (%s)", hora, rec.Code, rec.Body.String())
+		}
+		return idFrom(t, rec, "appointment")
+	}
+
+	canceladaDelMedico := agendar(9, adminID, "medicine")
+	canceladaDeLaDoctora := agendar(10, doctoraID, "dentistry")
+	ausente := agendar(11, adminID, "medicine")
+	llego := agendar(12, doctoraID, "dentistry")
+
+	cambiar := func(id int64, accion, cuerpo string) {
+		t.Helper()
+		if rec := h.request(t, http.MethodPost, "/api/appointments/"+itoa(id)+"/"+accion, cuerpo, admin); rec.Code != http.StatusOK {
+			t.Fatalf("%s sobre la cita %d: código = %d (%s)", accion, id, rec.Code, rec.Body.String())
+		}
+	}
+	cambiar(canceladaDelMedico, "cancel", `{"reason_code":"paciente_no_puede"}`)
+	cambiar(canceladaDeLaDoctora, "cancel", `{"reason_code":"profesional_no_disponible"}`)
+	cambiar(ausente, "no-show", `{"reason_code":"no_asistio"}`)
+	cambiar(llego, "arrive", "")
+
+	rec := h.request(t, http.MethodGet, "/api/reports/summary?from="+from+"&to="+to, "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resumen de reportes: código = %d (%s)", rec.Code, rec.Body.String())
+	}
+	citas, _ := decodeMap(t, rec)["appointments"].(map[string]any)
+
+	porProfesional, _ := citas["by_professional"].([]any)
+	if len(porProfesional) != 2 {
+		t.Fatalf("filas por profesional = %d, se esperaban 2 (%s)", len(porProfesional), rec.Body.String())
+	}
+	esperado := map[float64]map[string]float64{
+		float64(adminID):   {"total": 2, "cancelled": 1, "no_show": 1, "arrived": 0},
+		float64(doctoraID): {"total": 2, "cancelled": 1, "no_show": 0, "arrived": 1},
+	}
+	for _, fila := range porProfesional {
+		item, _ := fila.(map[string]any)
+		id, _ := item["user_id"].(float64)
+		cuenta, existe := esperado[id]
+		if !existe {
+			t.Errorf("profesional inesperado en el reporte: %v", item)
+			continue
+		}
+		for campo, valor := range cuenta {
+			if item[campo] != valor {
+				t.Errorf("profesional %v, %s = %v, se esperaba %v", id, campo, item[campo], valor)
+			}
+		}
+		if nombre, _ := item["name"].(string); nombre == "" {
+			t.Errorf("profesional %v sin nombre: %v", id, item)
+		}
+	}
+
+	porMotivo, _ := citas["cancelled_by_reason"].([]any)
+	if len(porMotivo) != 2 {
+		t.Fatalf("motivos de cancelación = %d, se esperaban 2 (%v)", len(porMotivo), porMotivo)
+	}
+	etiquetas := map[string]float64{}
+	for _, fila := range porMotivo {
+		item, _ := fila.(map[string]any)
+		etiquetas[item["label"].(string)], _ = item["count"].(float64)
+	}
+	if etiquetas["El paciente no puede asistir"] != 1 {
+		t.Errorf("cancelaciones por motivo = %v, se esperaba 1 de 'El paciente no puede asistir'", etiquetas)
+	}
+	if etiquetas["El profesional no está disponible"] != 1 {
+		t.Errorf("cancelaciones por motivo = %v, se esperaba 1 de 'El profesional no está disponible'", etiquetas)
+	}
+
+	porUsuario, _ := citas["cancelled_by_user"].([]any)
+	if len(porUsuario) != 1 {
+		t.Fatalf("quién canceló = %d filas, se esperaba solo el administrador (%v)", len(porUsuario), porUsuario)
+	}
+	if item, _ := porUsuario[0].(map[string]any); item["count"] != float64(2) {
+		t.Errorf("cancelaciones del administrador = %v, se esperaban 2", item["count"])
+	}
+
+	porMotivoAusencia, _ := citas["no_show_by_reason"].([]any)
+	if len(porMotivoAusencia) != 1 {
+		t.Fatalf("motivos de inasistencia = %d, se esperaba 1 (%v)", len(porMotivoAusencia), porMotivoAusencia)
+	}
+	if item, _ := porMotivoAusencia[0].(map[string]any); item["label"] != "No asistió sin aviso" || item["count"] != float64(1) {
+		t.Errorf("inasistencias por motivo = %v, se esperaba 1 de 'No asistió sin aviso'", item)
+	}
+
+	export := h.request(t, http.MethodGet, "/api/reports/export?type=agenda&from="+from+"&to="+to, "", admin)
+	if export.Code != http.StatusOK {
+		t.Fatalf("exportar el desglose de agenda: código = %d (%s)", export.Code, export.Body.String())
+	}
+	csv := export.Body.String()
+	for _, fragmento := range []string{
+		"seccion,clave,etiqueta,citas,canceladas,inasistencias",
+		"profesional,",
+		"motivo_cancelacion,paciente_no_puede,El paciente no puede asistir",
+		"motivo_inasistencia,no_asistio,No asistió sin aviso",
+		"quien_cancelo,",
+	} {
+		if !strings.Contains(csv, fragmento) {
+			t.Errorf("el CSV de agenda no contiene %q: %s", fragmento, csv)
+		}
+	}
+}
+
 // TestReportRejectsInvalidInput: el rango y el tipo se validan antes de tocar
 // la base, con el mismo criterio que la agenda.
 func TestReportRejectsInvalidInput(t *testing.T) {

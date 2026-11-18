@@ -69,11 +69,47 @@ type reportPatientsSection struct {
 	BySpecialty []reportSpecialtyRow `json:"by_specialty"`
 }
 
-// reportAppointmentsSection cuenta las citas del período por estado.
+// reportAppointmentsSection cuenta las citas del período por estado y las
+// desglosa por profesional, por motivo de cancelación, por quién canceló y por
+// motivo de inasistencia. Los dos primeros desgloses se leen de la cita, que se
+// ubica por su hora; los otros dos de los eventos, que se ubican por el momento
+// en que ocurrieron: una cita agendada en el período puede cancelarse después.
 type reportAppointmentsSection struct {
-	Available bool             `json:"available"`
-	Total     int64            `json:"total"`
-	ByStatus  map[string]int64 `json:"by_status"`
+	Available         bool                    `json:"available"`
+	Total             int64                   `json:"total"`
+	ByStatus          map[string]int64        `json:"by_status"`
+	ByProfessional    []reportProfessionalRow `json:"by_professional"`
+	CancelledByReason []reportReasonRow       `json:"cancelled_by_reason"`
+	CancelledByUser   []reportActorRow        `json:"cancelled_by_user"`
+	NoShowByReason    []reportReasonRow       `json:"no_show_by_reason"`
+}
+
+// reportProfessionalRow es una línea del reporte por profesional.
+type reportProfessionalRow struct {
+	UserID    int64  `json:"user_id"`
+	Name      string `json:"name"`
+	Total     int64  `json:"total"`
+	Completed int64  `json:"completed"`
+	Arrived   int64  `json:"arrived"`
+	Cancelled int64  `json:"cancelled"`
+	NoShow    int64  `json:"no_show"`
+}
+
+// reportReasonRow cuenta eventos de la agenda por el motivo que se eligió al
+// registrarlos. La etiqueta sale del catálogo, que es dato y no código.
+type reportReasonRow struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+	Count int64  `json:"count"`
+}
+
+// reportActorRow cuenta eventos de la agenda por la persona que los registró.
+// Responde "quién canceló", que es la pregunta que el consultorio hace cuando
+// un paciente reclama.
+type reportActorRow struct {
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+	Count  int64  `json:"count"`
 }
 
 // reportClinicalSection cuenta atenciones y correcciones del período.
@@ -139,7 +175,7 @@ func (s *server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := strings.TrimSpace(r.URL.Query().Get("type"))
 	switch kind {
-	case "patients", "appointments", "clinical", "storage":
+	case "patients", "appointments", "agenda", "clinical", "storage":
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "el tipo de reporte no es válido")
 		return
@@ -198,6 +234,10 @@ func reportSectionAvailable(payload reportPayload, kind string) bool {
 	case "patients":
 		return payload.Patients.Available
 	case "appointments":
+		return payload.Appointments.Available
+	case "agenda":
+		// El desglose de agenda revela quién atiende, quién canceló y por qué:
+		// exige el mismo permiso que la pantalla de citas.
 		return payload.Appointments.Available
 	case "clinical":
 		return payload.Clinical.Available
@@ -330,7 +370,101 @@ func (s *server) reportAppointments(ctx context.Context, from, to string) (repor
 		section.ByStatus[status] = count
 		section.Total += count
 	}
-	return section, rows.Err()
+	if err := rows.Err(); err != nil {
+		return reportAppointmentsSection{}, err
+	}
+	if err := s.reportAppointmentBreakdowns(ctx, from, to, &section); err != nil {
+		return reportAppointmentsSection{}, err
+	}
+	return section, nil
+}
+
+// reportAppointmentBreakdowns completa los desgloses que explican la agenda:
+// quién atiende, por qué se canceló, quién canceló y por qué no asistió. Se
+// consultan aparte de los conteos por estado porque el rango se aplica a otra
+// columna en cada caso: la cita se ubica por su hora y el evento por su sello.
+func (s *server) reportAppointmentBreakdowns(ctx context.Context, from, to string, section *reportAppointmentsSection) error {
+	section.ByProfessional = make([]reportProfessionalRow, 0)
+	professionals, err := s.db.QueryContext(ctx, `
+		SELECT a.professional_id, u.full_name, COUNT(*),
+			COALESCE(SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN a.status = 'arrived' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN a.status = 'cancelled' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN a.status = 'no_show' THEN 1 ELSE 0 END), 0)
+		FROM appointments a
+		JOIN users u ON u.id = a.professional_id
+		WHERE a.starts_at >= ? AND a.starts_at < ?
+		GROUP BY a.professional_id, u.full_name
+		ORDER BY COUNT(*) DESC, u.full_name, a.professional_id`, from, to)
+	if err != nil {
+		return err
+	}
+	defer professionals.Close()
+	for professionals.Next() {
+		var row reportProfessionalRow
+		if err := professionals.Scan(&row.UserID, &row.Name, &row.Total,
+			&row.Completed, &row.Arrived, &row.Cancelled, &row.NoShow); err != nil {
+			return err
+		}
+		section.ByProfessional = append(section.ByProfessional, row)
+	}
+	if err := professionals.Err(); err != nil {
+		return err
+	}
+
+	if section.CancelledByReason, err = s.reportReasons(ctx, "cancelled", "cancel", from, to); err != nil {
+		return err
+	}
+	if section.NoShowByReason, err = s.reportReasons(ctx, "no_show", "no_show", from, to); err != nil {
+		return err
+	}
+
+	section.CancelledByUser = make([]reportActorRow, 0)
+	users, err := s.db.QueryContext(ctx, `
+		SELECT e.actor_id, u.full_name, COUNT(*)
+		FROM appointment_events e
+		JOIN users u ON u.id = e.actor_id
+		WHERE e.kind = 'cancelled' AND e.occurred_at >= ? AND e.occurred_at < ?
+		GROUP BY e.actor_id, u.full_name
+		ORDER BY COUNT(*) DESC, u.full_name, e.actor_id`, from, to)
+	if err != nil {
+		return err
+	}
+	defer users.Close()
+	for users.Next() {
+		var row reportActorRow
+		if err := users.Scan(&row.UserID, &row.Name, &row.Count); err != nil {
+			return err
+		}
+		section.CancelledByUser = append(section.CancelledByUser, row)
+	}
+	return users.Err()
+}
+
+// reportReasons cuenta los eventos de un tipo por su motivo. La etiqueta sale
+// del catálogo de motivos; un motivo que ya no esté en la lista se informa por
+// su código en lugar de desaparecer del conteo.
+func (s *server) reportReasons(ctx context.Context, eventKind, reasonKind, from, to string) ([]reportReasonRow, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT e.reason_code, COALESCE(r.label, 'Sin motivo registrado'), COUNT(*)
+		FROM appointment_events e
+		LEFT JOIN appointment_reasons r ON r.kind = ? AND r.code = e.reason_code
+		WHERE e.kind = ? AND e.occurred_at >= ? AND e.occurred_at < ?
+		GROUP BY e.reason_code, r.label
+		ORDER BY COUNT(*) DESC, r.label, e.reason_code`, reasonKind, eventKind, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]reportReasonRow, 0)
+	for rows.Next() {
+		var row reportReasonRow
+		if err := rows.Scan(&row.Code, &row.Label, &row.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }
 
 // reportClinical cuenta atenciones, correcciones, firmadas y borradores creados
@@ -420,6 +554,36 @@ func writeReportCSV(writer *csv.Writer, kind string, payload reportPayload) {
 		_ = writer.Write([]string{"estado", "citas"})
 		for _, status := range []string{"scheduled", "arrived", "completed", "no_show", "cancelled"} {
 			_ = writer.Write([]string{status, strconv.FormatInt(payload.Appointments.ByStatus[status], 10)})
+		}
+	case "agenda":
+		// Cada fila llena solo las columnas que le corresponden: el dueño filtra
+		// por la primera para quedarse con un desglose a la vez.
+		_ = writer.Write([]string{"seccion", "clave", "etiqueta", "citas", "canceladas", "inasistencias"})
+		for _, row := range payload.Appointments.ByProfessional {
+			_ = writer.Write([]string{
+				"profesional",
+				strconv.FormatInt(row.UserID, 10),
+				row.Name,
+				strconv.FormatInt(row.Total, 10),
+				strconv.FormatInt(row.Cancelled, 10),
+				strconv.FormatInt(row.NoShow, 10),
+			})
+		}
+		for _, row := range payload.Appointments.CancelledByReason {
+			_ = writer.Write([]string{"motivo_cancelacion", row.Code, row.Label, "", strconv.FormatInt(row.Count, 10), ""})
+		}
+		for _, row := range payload.Appointments.NoShowByReason {
+			_ = writer.Write([]string{"motivo_inasistencia", row.Code, row.Label, "", "", strconv.FormatInt(row.Count, 10)})
+		}
+		for _, row := range payload.Appointments.CancelledByUser {
+			_ = writer.Write([]string{
+				"quien_cancelo",
+				strconv.FormatInt(row.UserID, 10),
+				row.Name,
+				"",
+				strconv.FormatInt(row.Count, 10),
+				"",
+			})
 		}
 	case "clinical":
 		_ = writer.Write([]string{"atenciones", "correcciones", "firmadas", "borradores"})

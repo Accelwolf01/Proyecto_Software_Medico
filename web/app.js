@@ -5643,6 +5643,42 @@
     }
     destino.appendChild(panelCitas);
 
+    // Detalle de la agenda: quién atiende, por qué se canceló, quién canceló y
+    // por qué no asistió. Exige el mismo permiso que la pantalla de citas, así
+    // que si la sección no está disponible tampoco se muestra aquí.
+    if (citas.available !== false) {
+      var panelAgenda = texto("section", undefined, "panel reporte");
+      var cabeceraAgenda = texto("div", undefined, "reporte__cabecera");
+      cabeceraAgenda.appendChild(texto("h3", "Detalle de la agenda"));
+      cabeceraAgenda.appendChild(enlaceDescarga("Exportar CSV",
+        "/api/reports/export" + consulta + "&type=agenda"));
+      panelAgenda.appendChild(cabeceraAgenda);
+
+      panelAgenda.appendChild(tablaReporte("Por profesional",
+        ["Profesional", "Citas", "Atendidas", "En sala", "Canceladas", "No asistieron"],
+        (citas.by_professional || []).map(function (item) {
+          return [item.name, item.total, item.completed, item.arrived, item.cancelled, item.no_show];
+        }),
+        "Sin citas por profesional en el período."));
+
+      panelAgenda.appendChild(tablaReporte("Cancelaciones por motivo",
+        ["Motivo", "Canceladas"],
+        (citas.cancelled_by_reason || []).map(function (item) { return [item.label, item.count]; }),
+        "Sin cancelaciones en el período."));
+
+      panelAgenda.appendChild(tablaReporte("Quién canceló",
+        ["Usuario", "Canceladas"],
+        (citas.cancelled_by_user || []).map(function (item) { return [item.name, item.count]; }),
+        "Sin cancelaciones en el período."));
+
+      panelAgenda.appendChild(tablaReporte("Inasistencias por motivo",
+        ["Motivo", "No asistieron"],
+        (citas.no_show_by_reason || []).map(function (item) { return [item.label, item.count]; }),
+        "Sin inasistencias en el período."));
+
+      destino.appendChild(panelAgenda);
+    }
+
     var panelClinica = panelReporte("Historia clínica", clinica, [
       ["Registros", clinica.total],
       ["Atenciones", clinica.encounters],
@@ -5661,8 +5697,34 @@
     destino.appendChild(panelAlmacenamiento);
   }
 
-  function panelReporte(titulo, seccion, metricas, tipo, consulta) {
-    var panel = texto("section", undefined, "panel reporte");
+  // tablaReporte arma una tabla de detalle con su título. Las celdas numéricas
+  // se formatean igual que las métricas; sin filas se explica el vacío en lugar
+  // de dejar una tabla sin cuerpo.
+  function tablaReporte(titulo, columnas, filas, vacio) {
+    var bloque = texto("div", undefined, "reporte__detalle");
+    bloque.appendChild(texto("h4", titulo));
+    if (filas.length === 0) {
+      bloque.appendChild(texto("p", vacio, "subtitulo"));
+      return bloque;
+    }
+    var tabla = texto("table", undefined, "tabla");
+    var cabeza = texto("thead");
+    var filaCabecera = texto("tr");
+    columnas.forEach(function (nombre) { filaCabecera.appendChild(texto("th", nombre)); });
+    cabeza.appendChild(filaCabecera);
+    tabla.appendChild(cabeza);
+    var cuerpo = texto("tbody");
+    filas.forEach(function (celdas) {
+      var fila = texto("tr");
+      celdas.forEach(function (celda) { fila.appendChild(texto("td", valorMetrica(celda))); });
+      cuerpo.appendChild(fila);
+    });
+    tabla.appendChild(cuerpo);
+    bloque.appendChild(tabla);
+    return bloque;
+  }
+
+  function panelReporte(titulo, seccion, metricas, tipo, consulta) {    var panel = texto("section", undefined, "panel reporte");
     var cabecera = texto("div", undefined, "reporte__cabecera");
     cabecera.appendChild(texto("h3", titulo));
     panel.appendChild(cabecera);
