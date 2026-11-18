@@ -52,6 +52,16 @@ const sessionTTL = 12 * time.Hour
 // recoveryCommand se declara en cmd/app/recovery.go
 
 func main() {
+	// El administrador de servicios de Windows no pasa por la consola: si el
+	// proceso lo lanzó él, se atiende su protocolo o Windows lo apaga con el
+	// error 1053.
+	if isWindowsService() {
+		if err := runAsWindowsService(); err != nil {
+			log.Fatalf("servicio: %v", err)
+		}
+		return
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 

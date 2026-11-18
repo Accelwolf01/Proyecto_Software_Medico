@@ -11,6 +11,10 @@
 *.db-shm
 *.bak
 
+# Artefactos de compilación (build.ps1 deja acá el binario de Windows,
+# el de Linux y sus sumas de verificación)
+/dist/
+
 # Artefactos de pruebas
 *.test
 *.out

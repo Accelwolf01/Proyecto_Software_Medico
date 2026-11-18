@@ -7,7 +7,7 @@ REM ============================================================
 set "REPO_EXE=D:\GitHub\Proyecto_Software_Medico\consultorios.exe"
 set "INST_DIR=C:\Program Files\Sistema de Consultorios"
 set "INST_EXE=%INST_DIR%\consultorios.exe"
-set "DATA_DIR=%LOCALAPPDATA%\Consultorios\data"
+set "DATA_DIR=%ProgramData%\Consultorios\data"
 
 echo.
 echo ============================================================

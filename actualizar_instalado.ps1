@@ -15,7 +15,7 @@
 $RepoExe      = "D:\GitHub\Proyecto_Software_Medico\consultorios.exe"
 $InstDir      = "C:\Program Files\Sistema de Consultorios"
 $InstExe      = Join-Path $InstDir "consultorios.exe"
-$DataDir      = Join-Path $env:LOCALAPPDATA "Consultorios\data"
+$DataDir      = Join-Path $env:ProgramData "Consultorios\data"
 $PortFile     = Join-Path $InstDir "server_port.txt"
 
 Write-Host "`n============================================================" -ForegroundColor Cyan

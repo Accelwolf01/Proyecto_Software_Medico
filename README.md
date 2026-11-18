@@ -11,6 +11,36 @@ En construcción. La hoja de ruta y el detalle de cada fase viven en
 `odd/tasks/sistema-consultorios-v1.md`. Las decisiones de arquitectura están en
 `docs/adr/`.
 
+## Compilar
+
+`build.ps1` produce el mismo binario para Windows y para Linux desde una sola
+fuente, con la versión visible en `/healthz` y en el log de arranque:
+
+```powershell
+.\build.ps1 -Version 1.0.0
+```
+
+Los artefactos quedan en `dist/` con su suma SHA-256 al lado. CGO queda apagado
+a propósito: el servidor no lo necesita y así el binario cruza de Windows a
+Linux sin toolchain adicional; en modo cliente, sin CGO, se abre el navegador
+del sistema en lugar de la ventana nativa.
+
+## Instalación en Windows
+
+El instalador (`installer/consultorios.iss`, Inno Setup 6) elige un puerto libre,
+abre la regla de firewall y, si se elige en el asistente, registra el servidor
+como **servicio de Windows con arranque automático**.
+
+El servicio corre como SYSTEM y guarda los datos en
+`%ProgramData%\Consultorios\data`: son de la máquina, no de la cuenta que
+instaló. El registro del servicio queda en `servicio.log`, dentro de esa misma
+carpeta, porque un servicio no tiene consola. Las versiones anteriores a 1.0.0
+guardaban los datos en `%LOCALAPPDATA%\Consultorios`; al instalar sobre una
+instalación previa, el instalador ofrece copiarlos a la ubicación nueva.
+
+Si el servicio no se instala, el acceso directo del menú Inicio arranca el
+servidor como proceso normal con los mismos datos.
+
 ## Seguridad de los datos en reposo
 
 La base de datos **viva no está cifrada** en la versión 1. Quien tenga acceso

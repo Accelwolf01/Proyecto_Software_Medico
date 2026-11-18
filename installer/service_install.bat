@@ -9,7 +9,10 @@ if "%INSTALL_DIR%"=="" (
 )
 
 set EXE_PATH=%INSTALL_DIR%\consultorios.exe
-set DATA_DIR=%LOCALAPPDATA%\Consultorios\data
+REM El servicio corre como SYSTEM: su %LOCALAPPDATA% no es el del usuario que
+REM instala. Los datos van a ProgramData, que es de la máquina y sobrevive a
+REM cualquier cambio de cuenta.
+set DATA_DIR=%ProgramData%\Consultorios\data
 set SERVICE_NAME=ConsultoriosServer
 set DISPLAY_NAME=Sistema de Consultorios - Servidor
 set PORT=8080
@@ -26,10 +29,10 @@ if not exist "%EXE_PATH%" (
 )
 
 REM Crear directorio de datos si no existe
-mkdir "%DATA_DIR%" 2>nul
-mkdir "%DATA_DIR%\attachments" 2>nul
-mkdir "%DATA_DIR%\documents" 2>nul
-mkdir "%LOCALAPPDATA%\Consultorios\backups" 2>nul
+mkdir "%ProgramData%\Consultorios\data" 2>nul
+mkdir "%ProgramData%\Consultorios\data\attachments" 2>nul
+mkdir "%ProgramData%\Consultorios\data\documents" 2>nul
+mkdir "%ProgramData%\Consultorios\backups" 2>nul
 
 REM Instalar servicio usando sc.exe (requiere admin)
 sc.exe create "%SERVICE_NAME%" binPath= "\"%EXE_PATH%\" -data \"%DATA_DIR%\" -addr 0.0.0.0:%PORT%" start= auto DisplayName= "%DISPLAY_NAME%"

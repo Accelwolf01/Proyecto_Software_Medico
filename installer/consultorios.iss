@@ -61,8 +61,16 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\start_server.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-; Crear estructura de directorios de datos
-Filename: "{cmd}"; Parameters: "/c mkdir ""{localappdata}\Consultorios\data"" ""{localappdata}\Consultorios\data\attachments"" ""{localappdata}\Consultorios\data\documents"" ""{localappdata}\Consultorios\backups"""; StatusMsg: "Creando directorios de datos..."; Flags: runhidden waituntilterminated
+; Crear estructura de directorios de datos. Vive en ProgramData porque el
+; servicio corre como SYSTEM y su perfil no es el del usuario que instala.
+Filename: "{cmd}"; Parameters: "/c mkdir ""{commonappdata}\Consultorios\data"" ""{commonappdata}\Consultorios\data\attachments"" ""{commonappdata}\Consultorios\data\documents"" ""{commonappdata}\Consultorios\backups"""; StatusMsg: "Creando directorios de datos..."; Flags: runhidden waituntilterminated
+
+; El equipo lo usan varias cuentas del consultorio y cualquiera de ellas tiene
+; que poder abrir el servidor si el servicio está detenido. El control de acceso
+; a la historia clínica vive en la aplicación (usuarios, roles, auditoría), no
+; en el permiso de carpeta, que solo impide que un usuario sin privilegios
+; escriba donde ni siquiera podría arrancar.
+Filename: "{cmd}"; Parameters: "/c icacls ""{commonappdata}\Consultorios"" /grant *S-1-5-32-545:(OI)(CI)M /T /C >nul 2>&1"; StatusMsg: "Habilitando el acceso a los datos del consultorio..."; Flags: runhidden waituntilterminated
 
 ; Elegir un puerto libre antes de tocar el firewall o el servicio
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\choose_port.ps1"""; StatusMsg: "Eligiendo el puerto del servidor..."; Flags: runhidden waituntilterminated
@@ -90,11 +98,18 @@ Filename: "{app}\service_uninstall.bat"; Parameters: "{app}"; RunOnceId: "Servic
 Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\firewall_remove.ps1"""; RunOnceId: "ReglaFirewall"; StatusMsg: "Quitando regla de firewall..."; Flags: runhidden waituntilterminated
 
 [Code]
-// Verificar si ya existe una instalación previa
+// Verificar si ya existe una instalación previa y, si los datos quedaron en la
+// ubicación de la versión anterior (perfil del usuario), copiarlos a la nueva.
 function InitializeSetup(): Boolean;
+var
+  LegacyDir: String;
+  NewDir: String;
+  ResultCode: Integer;
 begin
-  // Si ya existe el directorio de datos, avisar
-  if DirExists(ExpandConstant('{localappdata}\Consultorios\data')) then
+  LegacyDir := ExpandConstant('{localappdata}\Consultorios\data');
+  NewDir := ExpandConstant('{commonappdata}\Consultorios\data');
+
+  if DirExists(NewDir) then
   begin
     if MsgBox('Se detectó una instalación previa con datos existentes.' + #13#10 +
               '¿Desea conservar los datos actuales (pacientes, historia clínica, respaldos)?' + #13#10 +
@@ -105,11 +120,29 @@ begin
     else
     begin
       // El usuario quiere borrar - eliminar directorio de datos
-      if not DelTree(ExpandConstant('{localappdata}\Consultorios\data'), True, True, True) then
+      if not DelTree(NewDir, True, True, True) then
       begin
         MsgBox('No se pudo eliminar la carpeta de datos anterior. Ciérrela si está abierta e intente de nuevo.', mbError, MB_OK);
         Result := False;
         exit;
+      end;
+    end;
+  end
+  else if DirExists(LegacyDir) then
+  begin
+    // La versión 1.0.0 guardaba los datos en el perfil del usuario que instalaba.
+    // Se copian (no se mueven) para que el servicio, que corre como SYSTEM, los
+    // encuentre; el original queda como respaldo.
+    if MsgBox('Se encontraron datos de una instalación anterior en:' + #13#10 + LegacyDir + #13#10 + #13#10 +
+              'El servicio del servidor usa ahora la carpeta de la máquina:' + #13#10 + NewDir + #13#10 + #13#10 +
+              '¿Desea copiar los datos a la nueva ubicación? El original se conserva.',
+              mbInformation, MB_YESNO) = IDYES then
+    begin
+      if not Exec(ExpandConstant('{cmd}'),
+        '/c robocopy "' + LegacyDir + '" "' + NewDir + '" /E >nul 2>&1',
+        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      begin
+        MsgBox('No se pudo copiar la carpeta de datos. Copie su contenido a mano antes de continuar.', mbError, MB_OK);
       end;
     end;
   end;

@@ -10,7 +10,9 @@ REM Uso: start_server.bat
 
 setlocal
 set APP_DIR=%~dp0
-set DATA_DIR=%LOCALAPPDATA%\Consultorios\data
+REM Mismo directorio que usa el servicio: los datos son de la máquina, no de la
+REM cuenta que abrió el acceso directo.
+set DATA_DIR=%ProgramData%\Consultorios\data
 set PORT=8080
 if exist "%APP_DIR%server_port.txt" set /p PORT=<"%APP_DIR%server_port.txt"
 set URL=https://localhost:%PORT%
