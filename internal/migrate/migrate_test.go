@@ -201,6 +201,78 @@ func TestRunWithNoMigrationsIsNoop(t *testing.T) {
 	}
 }
 
+func TestRunRollsBackEveryPendingMigrationOnFailure(t *testing.T) {
+	ctx, db := newDB(t)
+
+	base := mapFS(map[string]string{
+		"0001_alpha.sql": "CREATE TABLE alpha (id INTEGER PRIMARY KEY);",
+	})
+	if err := migrate.Run(ctx, db, base); err != nil {
+		t.Fatalf("Run() inicial devolvió error: %v", err)
+	}
+
+	// La 3 falla a propósito. La 2 es válida, pero comparte la transacción: si
+	// quedara aplicada, la base terminaría a medio migrar.
+	broken := mapFS(map[string]string{
+		"0001_alpha.sql": "CREATE TABLE alpha (id INTEGER PRIMARY KEY);",
+		"0002_beta.sql":  "CREATE TABLE beta (id INTEGER PRIMARY KEY);",
+		"0003_gamma.sql": "CREATE TABLE gamma (id INTEGER PRIMARY KEY;",
+	})
+	err := migrate.Run(ctx, db, broken)
+	if err == nil {
+		t.Fatal("Run() aceptó una migración con SQL inválido")
+	}
+	if !strings.Contains(err.Error(), "migración 3") {
+		t.Errorf("el error no identifica la migración que falló: %v", err)
+	}
+
+	if got, want := appliedVersions(t, ctx, db), []int64{1}; !equalInt64(got, want) {
+		t.Errorf("versiones aplicadas = %v, se esperaba solo la 1 (rollback total)", got)
+	}
+	if tableExists(t, ctx, db, "beta") {
+		t.Error("la migración 2 quedó aplicada pese al fallo de la 3")
+	}
+	if tableExists(t, ctx, db, "gamma") {
+		t.Error("la tabla de la migración fallida quedó creada")
+	}
+}
+
+func TestPendingListsOnlyUnappliedVersions(t *testing.T) {
+	ctx, db := newDB(t)
+
+	first := mapFS(map[string]string{
+		"0001_alpha.sql": "CREATE TABLE alpha (id INTEGER PRIMARY KEY);",
+	})
+	if err := migrate.Run(ctx, db, first); err != nil {
+		t.Fatalf("Run() inicial devolvió error: %v", err)
+	}
+
+	next := mapFS(map[string]string{
+		"0001_alpha.sql": "CREATE TABLE alpha (id INTEGER PRIMARY KEY);",
+		"0002_beta.sql":  "CREATE TABLE beta (id INTEGER PRIMARY KEY);",
+		"0003_gamma.sql": "CREATE TABLE gamma (id INTEGER PRIMARY KEY);",
+	})
+	got, err := migrate.Pending(ctx, db, next)
+	if err != nil {
+		t.Fatalf("Pending() devolvió error: %v", err)
+	}
+	if want := []int64{2, 3}; !equalInt64(got, want) {
+		t.Errorf("Pending() = %v, se esperaba %v", got, want)
+	}
+	if tableExists(t, ctx, db, "beta") {
+		t.Error("Pending() aplicó la migración 2 en lugar de solo listarla")
+	}
+
+	// Sin pendientes, Pending no devuelve nada y Run no hace trabajo.
+	got, err = migrate.Pending(ctx, db, first)
+	if err != nil {
+		t.Fatalf("Pending() sin pendientes devolvió error: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("Pending() sin pendientes = %v, se esperaba vacío", got)
+	}
+}
+
 func equalInt64(a, b []int64) bool {
 	if len(a) != len(b) {
 		return false

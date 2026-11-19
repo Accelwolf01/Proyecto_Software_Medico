@@ -35,6 +35,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/versioncheck"
 )
 
 // sessionCookieName es el nombre de la cookie que lleva el testigo de sesión.
@@ -99,6 +100,9 @@ type Options struct {
 	Backup *BackupService
 	// Provision arma el sistema inicial: roles, cuentas genéricas y demo.
 	Provision *provision.Service
+	// Update informa si hay una versión más nueva publicada. Si es nil, el
+	// aviso queda desactivado.
+	Update *versioncheck.Checker
 }
 
 // New construye el enrutador del servidor.
@@ -188,6 +192,7 @@ func (s *server) routes() {
 
 	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
 	s.mux.HandleFunc("GET /api/me", s.authGuard(accessSession, "", s.handleMe))
+	s.mux.HandleFunc("GET /api/system/update", s.authGuard(accessSession, "", s.handleUpdateStatus))
 	s.mux.HandleFunc("PUT /api/me/password", s.authGuard(accessSession, "", s.handleChangeOwnPassword))
 	s.mux.HandleFunc("GET /api/permissions", s.authGuard(accessSession, "", s.handleListPermissions))
 

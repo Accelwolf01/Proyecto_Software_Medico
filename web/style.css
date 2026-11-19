@@ -2958,6 +2958,38 @@ body.offline .boton:not(.boton--fantasma) {
 
 /* --- Service Worker registration --- */
 
+.aviso-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0.7rem 1rem;
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info-border);
+  border-radius: var(--radio-md);
+  font-size: 0.88rem;
+  color: var(--color-text);
+}
+
+.aviso-version__texto {
+  font-weight: 600;
+}
+
+.aviso-version__detalle {
+  color: var(--color-muted);
+}
+
+.aviso-version__enlace {
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.aviso-version__enlace:hover {
+  text-decoration: underline;
+}
+
 .sw-actualizando {
   position: fixed;
   bottom: 1rem;

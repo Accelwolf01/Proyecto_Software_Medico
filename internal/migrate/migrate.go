@@ -41,28 +41,75 @@ type migration struct {
 	checksum string
 }
 
-// Run aplica, en orden ascendente, todas las migraciones pendientes de fsys.
-// Devuelve error sin aplicar nada cuando encuentra una inconsistencia.
+// Run aplica, en orden ascendente y en una sola transacción, todas las
+// migraciones pendientes de fsys. Devuelve error sin aplicar nada cuando
+// encuentra una inconsistencia o cuando cualquiera de las migraciones falla: al
+// compartir la transacción, un error en la tercera deshace también la primera.
+// Esa es la vuelta atrás que se anuncia en la actualización del sistema.
+//
+// El respaldo previo obligatorio no vive acá: lo hace el arranque del servidor
+// antes de llamar a Run, porque este paquete no conoce los archivos adjuntos ni
+// la política de respaldos.
 func Run(ctx context.Context, db *sql.DB, fsys fs.FS) error {
-	if err := ensureRegistry(ctx, db); err != nil {
+	pending, err := planPending(ctx, db, fsys)
+	if err != nil {
 		return err
 	}
+	if len(pending) == 0 {
+		return nil
+	}
+	return applyAll(ctx, db, pending)
+}
 
+// Pending devuelve, en orden, las versiones que Run aplicaría, sin tocar el
+// esquema. El arranque lo usa para decidir si hay que respaldar antes de
+// migrar; devuelve error con las mismas inconsistencias que Run.
+//
+// A diferencia de Run, no crea la tabla de control: una base recién creada
+// informa todas sus migraciones como pendientes y queda intacta.
+func Pending(ctx context.Context, db *sql.DB, fsys fs.FS) ([]int64, error) {
 	available, err := loadMigrations(fsys)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	applied, err := loadAppliedIfExists(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := planFrom(available, applied)
+	if err != nil {
+		return nil, err
+	}
+	versions := make([]int64, 0, len(pending))
+	for _, m := range pending {
+		versions = append(versions, m.version)
+	}
+	return versions, nil
+}
 
+// planPending valida el estado actual y devuelve las migraciones por aplicar.
+func planPending(ctx context.Context, db *sql.DB, fsys fs.FS) ([]migration, error) {
+	if err := ensureRegistry(ctx, db); err != nil {
+		return nil, err
+	}
+	available, err := loadMigrations(fsys)
+	if err != nil {
+		return nil, err
+	}
 	applied, err := loadApplied(ctx, db)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return planFrom(available, applied)
+}
 
+// planFrom aplica las reglas de consistencia y devuelve lo que falta.
+func planFrom(available []migration, applied map[int64]string) ([]migration, error) {
 	// Una migración ya aplicada cuyo archivo desapareció impide auditar de
 	// dónde salió el esquema actual.
 	for version := range applied {
 		if !containsVersion(available, version) {
-			return fmt.Errorf("falta el archivo de la migración %d, que ya está aplicada", version)
+			return nil, fmt.Errorf("falta el archivo de la migración %d, que ya está aplicada", version)
 		}
 	}
 
@@ -73,21 +120,20 @@ func Run(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 		}
 	}
 
+	pending := make([]migration, 0, len(available))
 	for _, m := range available {
 		if checksum, ok := applied[m.version]; ok {
 			if checksum != m.checksum {
-				return fmt.Errorf("la migración %d (%s) cambió después de aplicarse", m.version, m.name)
+				return nil, fmt.Errorf("la migración %d (%s) cambió después de aplicarse", m.version, m.name)
 			}
 			continue
 		}
 		if m.version < maxApplied {
-			return fmt.Errorf("migración %d (%s) fuera de orden: ya hay una versión %d aplicada", m.version, m.name, maxApplied)
+			return nil, fmt.Errorf("migración %d (%s) fuera de orden: ya hay una versión %d aplicada", m.version, m.name, maxApplied)
 		}
-		if err := apply(ctx, db, m); err != nil {
-			return err
-		}
+		pending = append(pending, m)
 	}
-	return nil
+	return pending, nil
 }
 
 // ensureRegistry crea la tabla de control si todavía no existe.
@@ -169,26 +215,44 @@ func loadApplied(ctx context.Context, db *sql.DB) (map[int64]string, error) {
 	return applied, nil
 }
 
-// apply ejecuta el contenido de una migración y registra su versión de forma
-// atómica: si algo falla, no queda ni el cambio de esquema ni la anotación.
-func apply(ctx context.Context, db *sql.DB, m migration) error {
+// loadAppliedIfExists es como loadApplied, pero devuelve un mapa vacío cuando la
+// tabla de control todavía no existe: es el estado de una base recién creada.
+func loadAppliedIfExists(ctx context.Context, db *sql.DB) (map[int64]string, error) {
+	var found int
+	err := db.QueryRowContext(ctx,
+		"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&found)
+	if err == sql.ErrNoRows {
+		return map[int64]string{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("comprobar el registro de migraciones: %w", err)
+	}
+	return loadApplied(ctx, db)
+}
+
+// applyAll ejecuta todas las migraciones pendientes dentro de una única
+// transacción. Si cualquiera falla, el rollback deja la base exactamente como
+// estaba antes de la actualización: no queda un esquema a medio migrar.
+func applyAll(ctx context.Context, db *sql.DB, pending []migration) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("iniciar la transacción de la migración %d: %w", m.version, err)
+		return fmt.Errorf("iniciar la transacción de las migraciones: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, m.content); err != nil {
-		return fmt.Errorf("aplicar la migración %d (%s): %w", m.version, m.name, err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
-		m.version, m.name, m.checksum, time.Now().UTC().Format(time.RFC3339Nano),
-	); err != nil {
-		return fmt.Errorf("registrar la migración %d: %w", m.version, err)
+	for _, m := range pending {
+		if _, err := tx.ExecContext(ctx, m.content); err != nil {
+			return fmt.Errorf("aplicar la migración %d (%s): %w", m.version, m.name, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
+			m.version, m.name, m.checksum, time.Now().UTC().Format(time.RFC3339Nano),
+		); err != nil {
+			return fmt.Errorf("registrar la migración %d: %w", m.version, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("confirmar la migración %d: %w", m.version, err)
+		return fmt.Errorf("confirmar las migraciones: %w", err)
 	}
 	return nil
 }

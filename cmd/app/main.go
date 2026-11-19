@@ -33,7 +33,6 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
-	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/migrate"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/patients"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
@@ -41,7 +40,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/store"
 	tlspkg "github.com/Accelwolf01/Proyecto_Software_Medico/internal/tls"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/version"
-	"github.com/Accelwolf01/Proyecto_Software_Medico/migrations"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/versioncheck"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/web"
 )
 
@@ -135,6 +134,7 @@ func getMachineKey(ctx context.Context, db *sql.DB) (string, error) {
 func run(ctx context.Context) error {
 	dataDir := flag.String("data", defaultDataDir(), "directorio donde el servidor guarda la base de datos")
 	addr := flag.String("addr", "127.0.0.1:8080", "dirección de escucha (por defecto solo local)")
+	updateURL := flag.String("update-url", versioncheck.DefaultURL, "fuente de la última versión publicada; vacío desactiva el aviso de actualización")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Uso: %s [opciones]\n       %s %s -data <carpeta> [-usuario <nombre>]\n       %s client -data <carpeta>\n\n",
 			os.Args[0], os.Args[0], recoveryCommand, os.Args[0])
@@ -154,9 +154,14 @@ func run(ctx context.Context) error {
 	}
 	defer func() { _ = db.Close() }()
 
-	if err := migrate.Run(ctx, db, migrations.FS); err != nil {
+	if err := migrarConRespaldo(ctx, db, abs, dbPath); err != nil {
 		return err
 	}
+
+	// El aviso de versión nueva consulta una fuente externa en segundo plano; si
+	// no hay internet, falla en silencio y no frena el arranque.
+	updateChecker := versioncheck.NewChecker(db, version.Version, *updateURL)
+	go updateChecker.Run(ctx)
 
 	// Leer clave de máquina para mDNS (si existe)
 	machineKey, _ := getMachineKey(ctx, db)
@@ -264,6 +269,7 @@ func run(ctx context.Context) error {
 			HistoryDeliveries: historySvc,
 			Backup:            backupSvc,
 			Provision:         provisionSvc,
+			Update:            updateChecker,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

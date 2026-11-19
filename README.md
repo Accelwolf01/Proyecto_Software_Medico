@@ -41,6 +41,30 @@ instalación previa, el instalador ofrece copiarlos a la ubicación nueva.
 Si el servicio no se instala, el acceso directo del menú Inicio arranca el
 servidor como proceso normal con los mismos datos.
 
+## Actualizar el sistema
+
+La actualización es el mismo instalador con una versión nueva. Antes de tocar
+el esquema, el servidor:
+
+1. averigua qué migraciones le faltan a la base;
+2. si hay alguna, crea un respaldo completo en `backups/` dentro del directorio
+   de datos y lo verifica contra su manifiesto;
+3. recién entonces aplica las migraciones, todas en una sola transacción.
+
+Si el respaldo no se puede crear o no verifica, el servidor no arranca: no hay
+actualización sin copia de vuelta. Si una migración falla, la transacción se
+deshace entera y la base queda como estaba; el mensaje de error deja la ruta del
+respaldo y el comando `restore`. Volver atrás del todo significa restaurar ese
+respaldo con la **versión anterior del binario**: el binario nuevo vuelve a
+intentar la misma migración al arrancar.
+
+El binario consulta una fuente de versiones publicadas y muestra un aviso a
+quien esté usando el sistema cuando hay una más nueva. La fuente por defecto es
+el último release del repositorio; se cambia con `-update-url` y se desactiva
+con `-update-url ""` para un consultorio que no quiera que el servidor salga a
+internet. La consulta es un GET sin datos del consultorio, se repite cada doce
+horas y, si falla, no muestra nada: el aviso nunca frena el trabajo.
+
 ## Seguridad de los datos en reposo
 
 La base de datos **viva no está cifrada** en la versión 1. Quien tenga acceso

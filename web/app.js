@@ -720,6 +720,36 @@
 
   // --- Aplicación autenticada -------------------------------------------
 
+  // --- Aviso de versión nueva (T9.8) ------------------------------------
+  //
+  // El chequeo lo hace el servidor contra la fuente de versiones publicadas y lo
+  // guarda; acá solo se muestra. Un consultorio sin internet no ve nada y no se
+  // entera de que falló: el aviso nunca puede estorbar el trabajo.
+
+  function chequearVersion() {
+    var contenedor = $("aviso-version");
+    if (!contenedor) { return; }
+    pedir("GET", "/api/system/update").then(function (r) {
+      var estado = r.ok ? r.datos : null;
+      if (!estado || !estado.available) {
+        limpiarNodo(contenedor);
+        contenedor.classList.add("oculto");
+        return;
+      }
+      limpiarNodo(contenedor);
+      contenedor.appendChild(texto("span", "Versión nueva disponible: " + estado.latest + ".", "aviso-version__texto"));
+      contenedor.appendChild(texto("span", "Este equipo tiene la " + estado.current + ". Avisale a quien administra el sistema.", "aviso-version__detalle"));
+      if (estado.url) {
+        var enlace = texto("a", "Ver qué cambia", "aviso-version__enlace");
+        enlace.href = estado.url;
+        enlace.target = "_blank";
+        enlace.rel = "noopener noreferrer";
+        contenedor.appendChild(enlace);
+      }
+      contenedor.classList.remove("oculto");
+    });
+  }
+
   function entrar(datos) {
     sesion.usuario = datos.user || null;
     sesion.permisos = datos.permissions || [];
@@ -736,6 +766,7 @@
     nombresProfesionales = null;
     mostrar("vista-app");
     pintarPestanas();
+    chequearVersion();
     if (sesion.navegacion.length > 0) {
       abrirSeccion(sesion.navegacion[0].key);
     } else {

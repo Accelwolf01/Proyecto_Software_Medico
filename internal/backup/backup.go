@@ -225,8 +225,6 @@ func Create(ctx context.Context, cfg Config) (BackupInfo, error) {
 	manifest.BackupInfo = info
 	manifestJSON, _ = json.Marshal(manifest)
 
-	fmt.Printf("DEBUG: Writing manifest with hash %s, manifestJSON length=%d\n", info.ManifestSHA256, len(manifestJSON))
-
 	// Guardar también el manifest como archivo JSON separado para inspección fácil.
 	manifestPath := strings.TrimSuffix(zipPath, ".zip") + "_manifest.json"
 	if err := os.WriteFile(manifestPath, manifestJSON, 0o640); err != nil {
@@ -243,6 +241,13 @@ type FileEntry struct {
 	IsDB       bool   // true si es la base de datos
 }
 
+// SystemActorID identifica los respaldos que hace el propio sistema, como el
+// que se crea antes de una actualización del esquema: en ese momento todavía no
+// hay ninguna sesión de usuario y el arranque no puede atribuirlo a una persona.
+// Los IDs de usuario reales son positivos, así que un valor negativo no se
+// confunde con ninguno.
+const SystemActorID int64 = -1
+
 // validateConfig valida la configuración del respaldo.
 func validateConfig(cfg Config) error {
 	if cfg.DBPath == "" {
@@ -257,7 +262,9 @@ func validateConfig(cfg Config) error {
 	if cfg.OutputDir == "" {
 		return fmt.Errorf("falta OutputDir")
 	}
-	if cfg.ActorID <= 0 {
+	// El cero es el valor que queda si un llamador olvidó el campo: se rechaza
+	// para que ese olvido no produzca un respaldo sin responsable.
+	if cfg.ActorID == 0 || (cfg.ActorID < 0 && cfg.ActorID != SystemActorID) {
 		return fmt.Errorf("ActorID inválido")
 	}
 	return nil
@@ -667,7 +674,6 @@ func verifyExtractedChecksums(extractDir, manifestPath string) error {
 	}
 	for _, f := range manifest.Files {
 		path := filepath.Join(extractDir, f.Path)
-		fmt.Printf("DEBUG verify: checking %s at %s\n", f.Path, path)
 		sha, err := fileSHA256(path)
 		if err != nil {
 			return fmt.Errorf("checksum %s: %w", f.Path, err)
