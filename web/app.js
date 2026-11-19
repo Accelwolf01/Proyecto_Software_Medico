@@ -904,6 +904,12 @@
     avisoPanel.id = "respaldo-aviso";
     cont.appendChild(avisoPanel);
 
+    // Un respaldo protege de un archivo dañado, no de un corte de luz a mitad de
+    // una escritura: las dos protecciones son distintas y esta se avisa acá,
+    // que es donde el dueño entra a ocuparse de los datos.
+    var energia = texto("p", "Un corte de luz a mitad de una escritura puede dañar la base. El equipo que hace de servidor debería estar conectado a una UPS (respaldo de energía).", "aviso aviso--advertencia");
+    cont.appendChild(energia);
+
     var estimacion = texto("section", undefined, "panel");
     estimacion.id = "respaldo-estimacion";
     cont.appendChild(estimacion);
@@ -1733,6 +1739,85 @@
     cont.appendChild(panel);
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
+
+  // --- Ayuda y recuperación (T9.6, T9.12) -------------------------------
+  //
+  // La guía tiene que servir con el servidor caído, que es cuando no se puede
+  // consultar nada dentro de la aplicación. Por eso los comandos se muestran
+  // completos y con la carpeta de datos que usa el servicio.
+
+  function bloqueAyuda(titulo, lineas) {
+    var seccion = texto("section", undefined, "panel");
+    seccion.appendChild(texto("h3", titulo));
+    lineas.forEach(function (linea) {
+      if (linea.comando) {
+        seccion.appendChild(texto("code", linea.comando, "ayuda__comando"));
+        return;
+      }
+      seccion.appendChild(texto("p", linea.texto, linea.clase || "subtitulo"));
+    });
+    return seccion;
+  }
+
+  function abrirAyuda() {
+    Array.prototype.forEach.call($("pestanas").children, function (pestana) {
+      pestana.classList.remove("activa");
+    });
+    var cont = $("contenido");
+    limpiarNodo(cont);
+    cont.appendChild(texto("h2", "Ayuda y recuperación", "seccion-titulo"));
+    cont.appendChild(texto("p", "Los pasos que necesita quien mantiene el consultorio, para tenerlos a mano cuando algo no arranca.", "subtitulo"));
+
+    cont.appendChild(bloqueAyuda("Antes de todo: respaldo de energía", [
+      { texto: "El equipo que hace de servidor debería estar conectado a una UPS (respaldo de energía). Un corte de luz a mitad de una escritura puede dañar la base de datos, y eso no se arregla reinstalando: se arregla restaurando el último respaldo, perdiendo todo lo cargado desde entonces.", clase: "aviso aviso--advertencia" }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Dónde viven los datos", [
+      { texto: "El servicio guarda todo en una sola carpeta de la máquina. Esa carpeta es lo que hay que cuidar y lo que hay que respaldar." },
+      { comando: "C:\\ProgramData\\Consultorios\\data" },
+      { texto: "Ahí están la base (consultorios.db), los adjuntos, los documentos emitidos, los respaldos, los certificados del servidor y el registro del servicio (servicio.log)." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("El servidor no arranca o la aplicación no abre", [
+      { texto: "1. Abrir C:\\ProgramData\\Consultorios\\data\\servicio.log: ahí quedan el arranque y los avisos de integridad cuando corre como servicio. Si se arrancó como proceso normal, el mismo registro aparece en la ventana desde donde se lanzó." },
+      { texto: "2. Comprobar el servicio desde una consola de administrador:" },
+      { comando: "Get-Service ConsultoriosServer" },
+      { texto: "3. Si está detenido, iniciarlo:" },
+      { comando: "Start-Service ConsultoriosServer" },
+      { texto: "4. También se puede abrir services.msc y buscar “Sistema de Consultorios - Servidor”." },
+      { texto: "Si el servicio no está instalado, el acceso directo del menú Inicio arranca el servidor como proceso normal con los mismos datos." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Olvidé la contraseña del administrador", [
+      { texto: "El rescate exige presencia física en la máquina y deja constancia en la bitácora. Detener el servidor antes de ejecutarlo." },
+      { comando: "consultorios.exe rescate-admin -data \"C:\\ProgramData\\Consultorios\\data\" -usuario admin" },
+      { texto: "Confirmar el nombre de usuario y escribir dos veces la contraseña nueva. Si hay más de una cuenta de superadministrador activa, hay que indicar cuál con -usuario." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Volver a un respaldo", [
+      { texto: "Detener el servidor y restaurar el archivo .zip del respaldo. La operación reemplaza la base, los adjuntos y los documentos: todo lo cargado después del respaldo se pierde." },
+      { comando: "consultorios.exe restore -backup \"C:\\ruta\\backup_20261118_120000.zip\" -data \"C:\\ProgramData\\Consultorios\\data\" -force" },
+      { texto: "El respaldo se verifica antes de restaurar: si el archivo está dañado, el comando lo rechaza y no toca nada." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Reinstalar como recuperación", [
+      { texto: "Ejecutar de nuevo el instalador, de la misma versión o de una nueva. Si detecta datos existentes, ofrece conservarlos." },
+      { texto: "Reinstalar no borra los datos: reemplaza el programa y vuelve a registrar el servicio. La carpeta C:\\ProgramData\\Consultorios no se toca salvo que se pida borrarla." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Actualizar a una versión nueva", [
+      { texto: "Cuando hay una versión publicada más nueva, la aplicación muestra el aviso arriba del contenido." },
+      { texto: "Antes de migrar la base, el servidor crea un respaldo completo en la carpeta backups y lo verifica. Si el respaldo falla, no migra; si una migración falla, la base queda exactamente como estaba." },
+      { texto: "Para volver atrás del todo hay que restaurar ese respaldo con la versión anterior del binario: la versión nueva vuelve a intentar la misma migración al arrancar." }
+    ]));
+
+    cont.appendChild(bloqueAyuda("Comprobar la integridad de la historia clínica", [
+      { texto: "El sistema verifica al arrancar la cadena de la bitácora y la de los registros clínicos firmados, y deja el resultado en el registro de arranque." },
+      { texto: "Si una edición hecha por fuera rompió la cadena, el aviso queda en ese registro; el servidor no se detiene para que el consultorio pueda seguir trabajando, pero la novedad tiene que revisarse." }
+    ]));
+  }
+
+  $("boton-ayuda").addEventListener("click", abrirAyuda);
 
   $("boton-bloquear").addEventListener("click", function () {
     pedir("POST", "/api/session/lock").then(function (r) {

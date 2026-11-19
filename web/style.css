@@ -2958,6 +2958,20 @@ body.offline .boton:not(.boton--fantasma) {
 
 /* --- Service Worker registration --- */
 
+.ayuda__comando {
+  display: block;
+  margin: 0.5rem 0 0.9rem;
+  padding: 0.65rem 0.8rem;
+  overflow-x: auto;
+  background: var(--color-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radio-md);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.82rem;
+  white-space: pre;
+  color: var(--color-text);
+}
+
 .aviso-version {
   display: flex;
   flex-wrap: wrap;
