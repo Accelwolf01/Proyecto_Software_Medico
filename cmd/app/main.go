@@ -65,9 +65,16 @@ func main() {
 	defer stop()
 
 	// Modo cliente: client
+	//
+	// El FlagSet tiene que ser propio y parsear desde os.Args[2:]: con el
+	// FlagSet global, flag.Parse() arranca en la palabra "client", no la
+	// reconoce como opción y corta ahí, con lo que -data se ignoraba.
 	if len(os.Args) > 1 && os.Args[1] == "client" {
-		dataDir := flag.String("data", defaultDataDir(), "directorio de datos del cliente")
-		flag.Parse()
+		clienteFlags := flag.NewFlagSet("client", flag.ExitOnError)
+		dataDir := clienteFlags.String("data", client.Dir(), "carpeta de configuración del puesto")
+		if err := clienteFlags.Parse(os.Args[2:]); err != nil {
+			log.Fatalf("cliente: %v", err)
+		}
 		if err := client.RunClient(context.Background(), *dataDir); err != nil {
 			log.Fatalf("cliente: %v", err)
 		}
@@ -113,6 +120,17 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "demo" {
 		if err := runDemo(ctx, os.Args[2:]); err != nil {
 			log.Fatalf("no se pudieron cargar los datos de demostración: %v", err)
+		}
+		return
+	}
+
+	// Un equipo ya emparejado como puesto de trabajo no levanta un servidor
+	// local: abre el sistema del consultorio en el navegador. Va acá, después de
+	// los subcomandos explícitos, para que restore, promote y rescate-admin sigan
+	// funcionando en un puesto aunque esté emparejado.
+	if client.Exists(client.Dir()) {
+		if err := client.RunClient(ctx, client.Dir()); err != nil {
+			log.Fatalf("puesto de trabajo: %v", err)
 		}
 		return
 	}
@@ -270,17 +288,23 @@ func run(ctx context.Context) error {
 			Backup:            backupSvc,
 			Provision:         provisionSvc,
 			Update:            updateChecker,
+			DataDir:           abs,
+			ClientConfigDir:   client.Dir(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	// Iniciar mDNS discovery si hay clave de máquina (setup completado)
+	scheme := "http"
+	if certPathsValid {
+		scheme = "https"
+	}
 	var mdnsServer *discovery.Server
 	if machineKey != "" {
 		// Extraer puerto del addr
-		_, portStr, _ := net.SplitHostPort(*addr)
+		host, portStr, _ := net.SplitHostPort(*addr)
 		port, _ := strconv.Atoi(portStr)
-		mdnsServer = discovery.NewServer(*addr, port, machineKey, version.Version)
+		mdnsServer = discovery.NewServer(host, port, version.Version, scheme)
 		if err := mdnsServer.Start(ctx); err != nil {
 			log.Printf("ADVERTENCIA: no se pudo iniciar mDNS: %v", err)
 		} else {
@@ -298,10 +322,7 @@ func run(ctx context.Context) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	proto := "http"
-	if certPathsValid {
-		proto = "https"
-	}
+	proto := scheme
 	log.Printf("sistema de consultorios %s", version.Version)
 	log.Printf("base de datos: %s", dbPath)
 	log.Printf("escuchando en %s://%s", proto, *addr)

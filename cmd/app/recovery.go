@@ -24,6 +24,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/backup"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/cleanup"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/client"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/discovery"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
@@ -523,15 +524,21 @@ func runServer(ctx context.Context, dataDir, addr string) error {
 			Issuing:           issuingSvc,
 			Deliveries:        deliverySvc,
 			HistoryDeliveries: historySvc,
+			DataDir:           dataDir,
+			ClientConfigDir:   client.Dir(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	esquema := "http"
+	if certPathsValid {
+		esquema = "https"
+	}
 	var mdnsServer *discovery.Server
 	if machineKey != "" {
-		_, portStr, _ := net.SplitHostPort(addr)
+		host, portStr, _ := net.SplitHostPort(addr)
 		port, _ := strconv.Atoi(portStr)
-		mdnsServer = discovery.NewServer(addr, port, machineKey, version.Version)
+		mdnsServer = discovery.NewServer(host, port, version.Version, esquema)
 		if err := mdnsServer.Start(ctx); err != nil {
 			log.Printf("ADVERTENCIA: no se pudo iniciar mDNS: %v", err)
 		} else {
@@ -549,10 +556,7 @@ func runServer(ctx context.Context, dataDir, addr string) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	proto := "http"
-	if certPathsValid {
-		proto = "https"
-	}
+	proto := esquema
 	log.Printf("sistema de consultorios %s", version.Version)
 	log.Printf("base de datos: %s", dbPath)
 	log.Printf("escuchando en %s://%s", proto, addr)

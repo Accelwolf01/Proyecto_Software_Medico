@@ -98,9 +98,11 @@ func TestRootServesWebShell(t *testing.T) {
 // --- Servidor con servicios reales: permisos, sesiones y auditoría ---
 
 type harness struct {
-	handler http.Handler
-	db      *sql.DB
-	users   *auth.UserService
+	handler   http.Handler
+	db        *sql.DB
+	users     *auth.UserService
+	dataDir   string
+	clientDir string
 }
 
 func newAPI(t *testing.T) *harness {
@@ -115,6 +117,13 @@ func newAPIWithProvision(t *testing.T) *harness {
 }
 
 func newHarness(t *testing.T, withProvision bool) *harness {
+	return newHarnessCon(t, withProvision, nil)
+}
+
+// newHarnessCon permite ajustar las opciones antes de construir el servidor.
+// Lo usan las pruebas de emparejamiento, que inyectan el descubrimiento en vez
+// de consultar la red local de verdad.
+func newHarnessCon(t *testing.T, withProvision bool, ajustar func(*server.Options)) *harness {
 	t.Helper()
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
@@ -183,12 +192,17 @@ func newHarness(t *testing.T, withProvision bool) *harness {
 		Issuing:           issuingSvc,
 		Deliveries:        deliverySvc,
 		HistoryDeliveries: historySvc,
+		DataDir:           dataDir,
+		ClientConfigDir:   t.TempDir(),
 	}
 	if withProvision {
 		opts.Provision = provisionSvc
 	}
+	if ajustar != nil {
+		ajustar(&opts)
+	}
 	h := server.New(opts)
-	return &harness{handler: h, db: db, users: users}
+	return &harness{handler: h, db: db, users: users, dataDir: dataDir, clientDir: opts.ClientConfigDir}
 }
 
 func (h *harness) request(t *testing.T, method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {

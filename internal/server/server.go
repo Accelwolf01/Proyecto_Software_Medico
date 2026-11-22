@@ -29,6 +29,7 @@ import (
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/catalog"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/clinical"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/discovery"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/documents"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/fields"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/historycopy"
@@ -103,6 +104,15 @@ type Options struct {
 	// Update informa si hay una versión más nueva publicada. Si es nil, el
 	// aviso queda desactivado.
 	Update *versioncheck.Checker
+	// DataDir es la carpeta de datos del servidor. Se usa para entregar el
+	// certificado de la CA a los puestos que se emparejan.
+	DataDir string
+	// ClientConfigDir es la carpeta donde el asistente guarda el emparejamiento
+	// cuando este equipo se configura como puesto de trabajo.
+	ClientConfigDir string
+	// Discover busca servidores del consultorio en la red local. Si es nil se
+	// usa el anuncio mDNS real; las pruebas inyectan uno propio.
+	Discover func(ctx context.Context, timeoutSec int) ([]*discovery.ServerInfo, error)
 }
 
 // New construye el enrutador del servidor.
@@ -186,8 +196,11 @@ func (s *server) routes() {
 	}
 
 	s.mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+	s.mux.HandleFunc("GET /api/setup/ca", s.handleServerCA)
 	s.mux.HandleFunc("POST /api/setup", s.handleSetup)
 	s.mux.HandleFunc("POST /api/setup/pairing", s.handleSetupPairing)
+	s.mux.HandleFunc("POST /api/setup/client/trust", s.handleClientTrustCA)
+	s.mux.HandleFunc("GET /api/discovery/servers", s.handleDiscovery)
 	s.mux.HandleFunc("POST /api/login", s.handleLogin)
 
 	s.mux.HandleFunc("POST /api/logout", s.authGuard(accessSession, "", s.handleLogout))
@@ -512,9 +525,19 @@ func (s *server) setSetupComplete() {
 
 // setupExempt indica las rutas que sí se atienden antes del arranque inicial:
 // la salud, lo estático y las propias del arranque.
+//
+// El certificado de la CA y el descubrimiento también pasan: un puesto que se
+// suma al consultorio los necesita antes de tener cuenta, y ninguno de los dos
+// expone datos clínicos (el certificado es público y el descubrimiento solo
+// repite lo que ya se anuncia en la red).
 func setupExempt(path string) bool {
 	switch path {
-	case "/api/setup", "/api/setup/status", "/api/setup/pairing":
+	case "/api/setup",
+		"/api/setup/status",
+		"/api/setup/pairing",
+		"/api/setup/ca",
+		"/api/setup/client/trust",
+		"/api/discovery/servers":
 		return true
 	}
 	return !strings.HasPrefix(path, "/api/")

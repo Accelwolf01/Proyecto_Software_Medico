@@ -1,11 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +21,8 @@ import (
 	"time"
 
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/auth"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/client"
+	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/discovery"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/permissions"
 	"github.com/Accelwolf01/Proyecto_Software_Medico/internal/provision"
 )
@@ -44,11 +51,6 @@ type setupRequest struct {
 // un cliente (modo cliente). Solo funciona mientras no exista ningún usuario
 // (servidor) o configuración de cliente.
 func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	if !s.isSetupRequired() {
-		writeError(w, http.StatusConflict, "el sistema ya fue configurado")
-		return
-	}
-
 	var in setupRequest
 	if !decodeJSON(w, r, &in) {
 		return
@@ -57,6 +59,18 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	// Validar modo
 	if in.Mode != "server" && in.Mode != "client" {
 		writeError(w, http.StatusBadRequest, "modo inválido: debe ser 'server' o 'client'")
+		return
+	}
+
+	if !s.isSetupRequired() {
+		// El cuerpo se lee antes de la barrera para poder explicar el caso del
+		// puesto cliente: en un equipo que ya es servidor, emparejarlo como
+		// cliente dejaría la instalación a medias.
+		if in.Mode == "client" {
+			writeError(w, http.StatusConflict, "este equipo ya está configurado como servidor del consultorio; para usarlo como puesto hay que instalarlo como cliente")
+			return
+		}
+		writeError(w, http.StatusConflict, "el sistema ya fue configurado")
 		return
 	}
 
@@ -156,26 +170,212 @@ func (s *server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Modo cliente: validar conexión con servidor y guardar configuración local
-	if in.ServerAddress == "" || in.ServerKey == "" {
-		writeError(w, http.StatusBadRequest, "modo cliente requiere server_address y server_key")
+	// Modo cliente: este equipo pasa a ser un puesto de trabajo del consultorio.
+	s.pairClient(w, r, in)
+}
+
+// pairClient empareja este equipo con el servidor del consultorio.
+//
+// El servidor usa una CA propia, así que el puesto no puede validar su
+// certificado de entrada y el navegador tampoco. El emparejamiento lo resuelve
+// en dos pasos: primero baja el certificado de la CA por una conexión todavía no
+// verificada y, desde ahí, comprueba la clave con esa CA ya fijada. Si la clave
+// es correcta, la CA que bajó es la del servidor real: quien la hubiera servido
+// desde otro equipo habría tenido que reenviar el POST, y con él la clave. Ese
+// certificado queda guardado y es el que el puesto usa de ahí en adelante.
+func (s *server) pairClient(w http.ResponseWriter, r *http.Request, in setupRequest) {
+	addr := client.NormalizeAddress(in.ServerAddress)
+	if addr == "" {
+		writeError(w, http.StatusBadRequest, "la dirección del servidor no es válida: escribila como https://192.168.1.50:8080")
 		return
 	}
-	// Verificar que el servidor responde y la clave coincide
-	if err := s.verifyServerPairing(r.Context(), in.ServerAddress, in.ServerKey); err != nil {
+	clave := strings.TrimSpace(in.ServerKey)
+	if clave == "" {
+		writeError(w, http.StatusBadRequest, "falta la clave del servidor")
+		return
+	}
+
+	caPEM, err := fetchServerCA(r.Context(), addr)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "no se pudo obtener el certificado del servidor: "+err.Error())
+		return
+	}
+
+	cfg := &client.Config{
+		Mode:          "client",
+		ServerAddress: addr,
+		ServerKey:     clave,
+		CAPEM:         caPEM,
+		PairedAt:      time.Now().Format(time.RFC3339),
+	}
+	if err := verifyServerPairing(r.Context(), cfg); err != nil {
 		writeError(w, http.StatusUnauthorized, "no se pudo emparejar con el servidor: "+err.Error())
 		return
 	}
-	// Guardar configuración de cliente (archivo local, no BD)
-	if err := s.saveClientConfig(in.ServerAddress, in.ServerKey); err != nil {
-		writeError(w, http.StatusInternalServerError, "no se pudo guardar la configuración del cliente")
+	if s.opts.ClientConfigDir == "" {
+		writeError(w, http.StatusInternalServerError, "no se sabe dónde guardar el emparejamiento en este equipo")
 		return
 	}
+	if err := client.Save(s.opts.ClientConfigDir, cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, "no se pudo guardar el emparejamiento: "+err.Error())
+		return
+	}
+
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"mode":           "client",
-		"server_address": in.ServerAddress,
+		"server_address": addr,
 		"paired":         true,
+		"ca_saved":       caPEM != "",
 	})
+}
+
+// fetchServerCA baja el certificado de la CA del servidor.
+//
+// La conexión de esta descarga no verifica el certificado a propósito: es el
+// paso que establece la confianza. Lo que se baja se valida como PEM y se usa
+// inmediatamente para verificar la conexión del emparejamiento.
+func fetchServerCA(ctx context.Context, addr string) (string, error) {
+	cliente := &http.Client{
+		Timeout: 8 * time.Second,
+		Transport: &http.Transport{
+			Proxy:           http.ProxyFromEnvironment,
+			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true},
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr+"/api/setup/ca", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := cliente.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("el servidor respondió %d", resp.StatusCode)
+	}
+	var out struct {
+		PEM string `json:"pem"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("respuesta ilegible: %w", err)
+	}
+	if out.PEM == "" {
+		return "", errors.New("el servidor no devolvió su certificado")
+	}
+	// Un PEM sin certificado dejaría al puesto sin forma de validar la conexión
+	// y el error aparecería más tarde, lejos de la causa.
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(out.PEM)) {
+		return "", errors.New("lo que devolvió el servidor no es un certificado PEM válido")
+	}
+	return out.PEM, nil
+}
+
+// verifyServerPairing comprueba la clave del servidor con su CA ya fijada.
+func verifyServerPairing(ctx context.Context, cfg *client.Config) error {
+	cliente, err := client.HTTPClient(cfg)
+	if err != nil {
+		return err
+	}
+	cuerpo, err := json.Marshal(map[string]string{"key": cfg.ServerKey})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.ServerAddress+"/api/setup/pairing", bytes.NewReader(cuerpo))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := cliente.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusUnauthorized:
+		return errors.New("la clave del servidor no coincide")
+	default:
+		return fmt.Errorf("el servidor respondió %d", resp.StatusCode)
+	}
+}
+
+// handleServerCA entrega el certificado de la CA para que un puesto pueda
+// confiar en este servidor. Es información pública: no identifica pacientes ni
+// da acceso a nada por sí sola.
+func (s *server) handleServerCA(w http.ResponseWriter, r *http.Request) {
+	if s.opts.DataDir == "" {
+		writeError(w, http.StatusNotFound, "este servidor no tiene una carpeta de datos configurada")
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(s.opts.DataDir, "ca.pem"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "este servidor todavía no generó su certificado")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"pem": string(data)})
+}
+
+// handleDiscovery busca servidores del consultorio en la red local.
+//
+// Lo consulta el asistente del puesto: sin esto, quien instala tiene que
+// averiguar a mano la IP del servidor, que es exactamente donde se traba una
+// instalación en un consultorio.
+func (s *server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+
+	buscar := s.opts.Discover
+	if buscar == nil {
+		buscar = discovery.Discover
+	}
+	encontrados, err := buscar(ctx, 3)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "no se pudo buscar servidores en la red: "+err.Error())
+		return
+	}
+	type servidorJSON struct {
+		Address string `json:"address"`
+		URL     string `json:"url"`
+		Host    string `json:"host,omitempty"`
+		Version string `json:"version,omitempty"`
+	}
+	lista := make([]servidorJSON, 0, len(encontrados))
+	for _, srv := range encontrados {
+		lista = append(lista, servidorJSON{Address: srv.URL(), URL: srv.URL(), Host: srv.Host, Version: srv.Version})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"servers": lista})
+}
+
+// handleClientTrustCA instala el certificado del servidor en el almacén del
+// usuario del puesto, para que el navegador abra el sistema sin advertencias.
+func (s *server) handleClientTrustCA(w http.ResponseWriter, r *http.Request) {
+	if s.opts.ClientConfigDir == "" {
+		writeError(w, http.StatusConflict, "este equipo no tiene una carpeta de configuración de puesto")
+		return
+	}
+	cfg, err := client.Load(s.opts.ClientConfigDir)
+	if err != nil {
+		writeError(w, http.StatusConflict, "todavía no hay un emparejamiento guardado en este equipo")
+		return
+	}
+	confiable, err := client.TrustCA(cfg.CAPEM)
+	if err != nil {
+		// No es un fallo del emparejamiento: el puesto ya funciona y puede
+		// abrir el sistema. Lo único que cambia es que el navegador va a pedir
+		// aceptar la conexión la primera vez.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"trusted": false,
+			"reason":  err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trusted": confiable})
 }
 
 // generateMachineKey genera una clave aleatoria para el emparejamiento servidor-cliente.
@@ -219,46 +419,6 @@ func (s *server) applyProfile(ctx context.Context, profile string) error {
 		}
 	}
 	return nil
-}
-
-// verifyServerPairing verifica que el servidor remoto responde y la clave coincide.
-func (s *server) verifyServerPairing(ctx context.Context, address, key string) error {
-	client := &http.Client{Timeout: 5 * time.Second}
-	url := strings.TrimRight(address, "/") + "/api/setup/pairing"
-	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(`{"key":"`+key+`"}`))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("servidor respondió %d", resp.StatusCode)
-	}
-	return nil
-}
-
-// saveClientConfig guarda la configuración del cliente en un archivo local.
-// En la v1 se guarda junto al ejecutable; en producción irá en AppData.
-func (s *server) saveClientConfig(address, key string) error {
-	cfg := map[string]string{
-		"server_address": address,
-		"server_key":     key,
-		"mode":           "client",
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cfgPath := filepath.Join(filepath.Dir(exe), "client_config.json")
-	return os.WriteFile(cfgPath, data, 0600)
 }
 
 // handleSetupPairing verifica la clave de emparejamiento del servidor.
