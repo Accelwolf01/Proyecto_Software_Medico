@@ -1,6 +1,6 @@
 # Sistema Consultorios v1 — Hoja de ruta de tareas (ODD)
 
-**Estado:** aprobada y en ejecución — fases 0 a 8 completas; la fase 9 tiene el instalador, el servicio y el asistente de arranque escritos, todavía sin probar en un Windows limpio; la fase 10 queda completa (tablero, desgloses de agenda, pacientes para llamar y exportación en CSV y PDF); en la fase 9 están verificados el arranque como servicio, la compilación para Linux, la actualización con respaldo previo y aviso de versión, la ayuda integrada y el aviso de UPS; quedan el canal de videos y el video de reinstalación (T9.10 y T9.11), cuya grabación está a cargo del usuario
+**Estado:** aprobada y en ejecución — fases 0 a 8 completas; la fase 10 completa (tablero, desgloses de agenda, pacientes para llamar y exportación en CSV y PDF); en la fase 9 están verificados el arranque como servicio, la compilación para Linux, la actualización con respaldo previo y aviso de versión, la ayuda integrada y el aviso de UPS; el instalador está escrito y compila, y **su prueba en un Windows limpio, junto con la validación con usuarios reales, está a cargo del usuario**; quedan el canal de videos y el video de reinstalación (T9.10 y T9.11), cuya grabación también está a cargo del usuario
 **Creado:** 2026-10-17
 **Repositorio:** `Proyecto_Software_Medico`
 **Rama de trabajo:** `feature/v1-core`, creada desde `develop`. La rama se publica en `origin` con cada avance; el PR sigue pendiente de decisión
