@@ -493,24 +493,49 @@
     });
   }
 
-  // --- Asistente de configuración inicial (T9.3) ------------------------
+  // --- Asistente de configuración inicial (T9.3, T7.1) -------------------
   //
-  // Instalación automática: modo servidor, perfil médico general, demo ON.
-  // Solo pide los datos del administrador.
+  // El primer arranque pregunta qué hace este equipo: servidor o puesto de
+  // trabajo. El modo servidor pide los datos del administrador; el modo puesto
+  // busca el servidor en la red y se empareja con su clave.
+  //
+  // Antes de esto el asistente solo sabía crear un servidor, así que un equipo
+  // cliente no tenía forma de configurarse.
 
-  var setup = { modo: "server", resultado: null };
+  var setup = { modo: null, resultado: null };
+
+  var PANELES_SETUP = ["modo", "servidor", "cliente", "fin"];
+
+  function panelSetup(cual) {
+    PANELES_SETUP.forEach(function (nombre) {
+      var panel = document.querySelector('#form-setup .panel[data-panel="' + nombre + '"]');
+      if (panel) { panel.classList.toggle("active", nombre === cual); }
+    });
+  }
+
+  function elegirModo(cual) {
+    setup.modo = cual;
+    aviso("form-setup", "");
+    aviso("setup-cliente", "");
+    panelSetup(cual);
+  }
 
   function reiniciarSetup() {
+    setup.modo = null;
     setup.resultado = null;
     var formulario = $("form-setup");
     if (formulario) { formulario.reset(); }
     if ($("setup-cuentas")) { $("setup-cuentas").textContent = ""; }
-    if ($("setup-cuentas-bloque")) { $("setup-cuentas-bloque").classList.add("oculto"); }
+    $("setup-cuentas-bloque").classList.add("oculto");
+    $("setup-clave-bloque").classList.add("oculto");
+    $("setup-servidores").textContent = "";
+    $("setup-emparejar").disabled = false;
+    $("setup-emparejar").textContent = "Emparejar este equipo";
+    $("setup-finalizar").disabled = false;
+    $("setup-finalizar").textContent = "Crear servidor";
     aviso("form-setup", "");
-    // Panel único, siempre activo
-    var panel = document.querySelector("#form-setup .panel");
-    if (panel) { panel.classList.add("active"); }
-    $("setup-fin").classList.remove("active");
+    aviso("setup-cliente", "");
+    panelSetup("modo");
   }
 
   function valoresSetup() {
@@ -522,10 +547,8 @@
     return salida;
   }
 
-  function validarPasoSetup() {
+  function validarServidor(valores) {
     aviso("form-setup", "");
-    var valores = valoresSetup();
-
     if (!valores.full_name) {
       aviso("form-setup", "El nombre completo es obligatorio.");
       return false;
@@ -546,8 +569,9 @@
   }
 
   function enviarSetup() {
-    if (!validarPasoSetup()) { return; }
     var valores = valoresSetup();
+    if (!validarServidor(valores)) { return; }
+
     // Valores fijos: servidor, perfil médico general, demo ON (solo padrón)
     var cuerpo = {
       mode: "server",
@@ -568,12 +592,109 @@
         aviso("form-setup", r.datos.error || "No se pudo completar la configuración.");
         return;
       }
-      mostrarFinSetup(r.datos);
+      mostrarFinSetup(r.datos, "server");
     });
   }
 
-  function mostrarFinSetup(datos) {
+  // --- Emparejamiento del puesto de trabajo ------------------------------
+
+  function buscarServidores() {
+    var boton = $("setup-buscar-servidores");
+    var lista = $("setup-servidores");
+    boton.disabled = true;
+    boton.textContent = "Buscando…";
+    limpiarNodo(lista);
+    lista.appendChild(texto("p", "Consultando la red local. Puede tardar unos segundos.", "subtitle"));
+
+    pedir("GET", "/api/discovery/servers").then(function (r) {
+      boton.disabled = false;
+      boton.textContent = "Buscar en la red";
+      limpiarNodo(lista);
+      if (!r.ok) {
+        lista.appendChild(texto("p", r.datos.error || "No se pudo buscar en la red.", "aviso aviso--error"));
+        return;
+      }
+      var servidores = (r.datos && r.datos.servers) || [];
+      if (!servidores.length) {
+        lista.appendChild(texto("p", "No apareció ningún servidor. Escribí la dirección a mano.", "subtitle"));
+        return;
+      }
+      servidores.forEach(function (servidor) {
+        var opcion = document.createElement("button");
+        opcion.type = "button";
+        opcion.className = "servidor-encontrado";
+        opcion.appendChild(texto("strong", servidor.address));
+        if (servidor.version) {
+          opcion.appendChild(texto("span", "versión " + servidor.version, "subtitle"));
+        }
+        opcion.addEventListener("click", function () {
+          $("setup-direccion").value = servidor.address;
+          $("setup-clave-servidor").focus();
+        });
+        lista.appendChild(opcion);
+      });
+    });
+  }
+
+  function emparejar() {
+    var direccion = $("setup-direccion").value.trim();
+    var clave = $("setup-clave-servidor").value.trim();
+    aviso("setup-cliente", "");
+
+    if (!direccion) {
+      aviso("setup-cliente", "Escribí la dirección del servidor o elegí uno de la lista.");
+      return;
+    }
+    if (!clave) {
+      aviso("setup-cliente", "Falta la clave del servidor. La muestra el servidor al terminar su configuración.");
+      return;
+    }
+
+    var boton = $("setup-emparejar");
+    boton.disabled = true;
+    boton.textContent = "Emparejando…";
+    pedir("POST", "/api/setup", {
+      mode: "client",
+      server_address: direccion,
+      server_key: clave
+    }).then(function (r) {
+      boton.disabled = false;
+      boton.textContent = "Emparejar este equipo";
+      if (!r.ok) {
+        aviso("setup-cliente", r.datos.error || "No se pudo emparejar con el servidor.");
+        return;
+      }
+      confiarEnCertificado(r.datos);
+    });
+  }
+
+  // El servidor usa una CA propia. Sin instalarla, el navegador del puesto
+  // muestra la pantalla de "sitio no seguro" y nadie en el consultorio sabe
+  // atravesarla. Se instala en el almacén del usuario, que no pide elevación.
+  function confiarEnCertificado(datos) {
+    pedir("POST", "/api/setup/client/trust", {}).then(function (r) {
+      var confiable = r.ok && r.datos && r.datos.trusted;
+      mostrarFinSetup(datos, "client", confiable);
+    });
+  }
+
+  function mostrarFinSetup(datos, modo, certificadoConfiable) {
     setup.resultado = datos;
+
+    if (modo === "client") {
+      $("setup-fin-titulo").textContent = "Equipo emparejado";
+      var textoCliente = "Este puesto ya trabaja contra " + datos.server_address + ".";
+      textoCliente += certificadoConfiable
+        ? " El certificado del servidor quedó instalado en este usuario: el navegador no va a pedir excepciones."
+        : " No se pudo instalar el certificado del servidor; la primera vez el navegador va a pedir aceptar la conexión.";
+      textoCliente += " Cerrá esta ventana: el acceso directo abre el sistema en el navegador.";
+      $("setup-fin-texto").textContent = textoCliente;
+      $("setup-clave-bloque").classList.add("oculto");
+      $("setup-cuentas-bloque").classList.add("oculto");
+      $("setup-entrar").textContent = "Abrir el sistema ahora";
+      panelSetup("fin");
+      return;
+    }
 
     $("setup-fin-titulo").textContent = "Configuración completada";
     var texto = "El servidor está listo y ya tiene su cuenta de administrador.";
@@ -588,9 +709,7 @@
     $("setup-clave-servidor-valor").textContent = datos.machine_key || "";
     pintarCuentasSetup(datos.accounts || []);
     $("setup-entrar").textContent = "Empezar a usar el sistema";
-    // Ocultar formulario, mostrar fin
-    document.querySelector("#form-setup .panel").classList.remove("active");
-    $("setup-fin").classList.add("active");
+    panelSetup("fin");
   }
 
   // pintarCuentasSetup muestra una sola vez las contraseñas de las cuentas
@@ -628,15 +747,30 @@
     bloque.classList.remove("oculto");
   }
 
+  $("setup-modo-servidor").addEventListener("click", function () { elegirModo("servidor"); });
+  $("setup-modo-cliente").addEventListener("click", function () { elegirModo("cliente"); });
+  $("setup-volver-servidor").addEventListener("click", function () { elegirModo("modo"); });
+  $("setup-volver-cliente").addEventListener("click", function () { elegirModo("modo"); });
+  $("setup-buscar-servidores").addEventListener("click", buscarServidores);
+  $("setup-emparejar").addEventListener("click", emparejar);
+
   // Formulario de setup: envío directo (sin pasos intermedios)
   $("form-setup").addEventListener("submit", function (evento) {
     evento.preventDefault();
     if (setup.resultado !== null) { return; }
+    if (setup.modo !== "servidor") { return; }
     enviarSetup();
   });
 
   $("setup-entrar").addEventListener("click", function () {
-    if (setup.resultado) { entrar(setup.resultado); }
+    if (!setup.resultado) { return; }
+    // En un puesto, "entrar" es abrir el sistema del servidor: la sesión vive
+    // allá, no en este equipo.
+    if (setup.modo === "cliente") {
+      window.location.href = setup.resultado.server_address;
+      return;
+    }
+    entrar(setup.resultado);
   });
 
   $("setup-copiar-clave").addEventListener("click", function () {

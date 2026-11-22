@@ -10,6 +10,17 @@ REM Uso: start_server.bat
 
 setlocal
 set APP_DIR=%~dp0
+
+REM Un puesto de trabajo ya emparejado no levanta un servidor local: el binario
+REM abre el sistema del consultorio en el navegador y termina. Sin esta salida,
+REM el acceso directo arrancaria un segundo servidor en el puesto y mostraria la
+REM pantalla de configuracion inicial otra vez.
+if exist "%LOCALAPPDATA%\Consultorios\client_config.json" (
+    start "" "%APP_DIR%consultorios.exe" client
+    endlocal
+    exit /b 0
+)
+
 REM Mismo directorio que usa el servicio: los datos son de la máquina, no de la
 REM cuenta que abrió el acceso directo.
 set DATA_DIR=%ProgramData%\Consultorios\data

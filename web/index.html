@@ -48,8 +48,24 @@
         </div>
 
         <form id="form-setup" class="content" novalidate>
-          <div class="panel active" data-panel="1">
-            <h2>Configuración inicial</h2>
+          <div class="panel active" data-panel="modo" id="setup-modo">
+            <h2>¿Qué hace este equipo?</h2>
+            <p class="subtitle">Se elige una sola vez. Si no sabés cuál es, preguntá antes de continuar: cambiarlo después exige reinstalar.</p>
+
+            <div class="modos">
+              <button type="button" class="modo-opcion" id="setup-modo-servidor">
+                <strong>Es el servidor del consultorio</strong>
+                <span>Guarda la historia clínica y atiende a los demás equipos por la red local.</span>
+              </button>
+              <button type="button" class="modo-opcion" id="setup-modo-cliente">
+                <strong>Es un puesto de trabajo</strong>
+                <span>No guarda datos propios: trabaja contra el servidor del consultorio.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="servidor" id="setup-servidor">
+            <h2>Configurar el servidor</h2>
             <p class="subtitle">Se creará el servidor con perfil <strong>Médico general</strong>, 5 pacientes de prueba, cuenta <code>doctor</code> (Médico) y <code>secretaria</code> (Secretaría), todo listo para usar.</p>
 
             <div class="form-group">
@@ -72,7 +88,34 @@
             <p class="aviso aviso--error" role="alert" id="setup-aviso"></p>
 
             <div class="actions">
+              <button class="btn btn-secondary" type="button" id="setup-volver-servidor">Volver</button>
               <button class="btn btn-primary" type="submit" id="setup-finalizar">Crear servidor</button>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="cliente" id="setup-cliente">
+            <h2>Conectar con el servidor</h2>
+            <p class="subtitle">Buscá el servidor en la red local o escribí su dirección. La clave la muestra el servidor al terminar su configuración.</p>
+
+            <div class="actions actions--inicio">
+              <button class="btn btn-secondary" type="button" id="setup-buscar-servidores">Buscar en la red</button>
+            </div>
+            <div id="setup-servidores" class="lista-servidores" role="status" aria-live="polite"></div>
+
+            <div class="form-group">
+              <label for="setup-direccion">Dirección del servidor</label>
+              <input id="setup-direccion" name="server_address" placeholder="https://192.168.1.50:8080" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="setup-clave-servidor">Clave del servidor</label>
+              <input id="setup-clave-servidor" name="server_key" autocomplete="off">
+            </div>
+
+            <p class="aviso aviso--error" role="alert" data-error="setup-cliente"></p>
+
+            <div class="actions">
+              <button class="btn btn-secondary" type="button" id="setup-volver-cliente">Volver</button>
+              <button class="btn btn-primary" type="button" id="setup-emparejar">Emparejar este equipo</button>
             </div>
           </div>
 

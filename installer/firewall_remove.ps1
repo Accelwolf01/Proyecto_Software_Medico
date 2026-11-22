@@ -7,8 +7,9 @@
 param()
 
 # Se borran todas las reglas del producto, sin depender del puerto: pudo haberse
-# instalado con uno y desinstalarse despues de cambiarlo.
-$Patron = "Sistema de Consultorios - Puerto *"
+# instalado con uno y desinstalarse despues de cambiarlo. El patron cubre tambien
+# la regla de descubrimiento (UDP 5353).
+$Patron = "Sistema de Consultorios - *"
 
 Write-Host "Eliminando reglas de firewall: $Patron" -ForegroundColor Cyan
 
