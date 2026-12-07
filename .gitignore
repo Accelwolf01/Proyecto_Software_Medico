@@ -12,8 +12,8 @@
 *.bak
 
 # Artefactos de compilación (build.ps1 deja acá el binario de Windows,
-# el de Linux y sus sumas de verificación)
-/dist/
+# el de Linux y sus sumas de verificación). dist/ sí se versiona para
+# distribuir la versión publicada; ver la excepción al final del archivo.
 
 # Artefactos de pruebas
 *.test
@@ -35,3 +35,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Excepción: los ejecutables de dist/ sí se versionan
+!/dist/*.exe
+
