@@ -1,19 +1,9 @@
-# Binarios compilados
-*.exe
-*.exe~
-*.dll
-*.so
-
 # Datos locales del servidor: base de datos y archivos derivados
 /data/
 *.db
 *.db-wal
 *.db-shm
 *.bak
-
-# Artefactos de compilación (build.ps1 deja acá el binario de Windows,
-# el de Linux y sus sumas de verificación)
-/dist/
 
 # Artefactos de pruebas
 *.test
