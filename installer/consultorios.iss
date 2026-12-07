@@ -3,7 +3,7 @@
 ; Requiere Inno Setup 6.2+ (Unicode)
 
 #define MyAppName "Sistema de Consultorios"
-#define MyAppVersion "1.0.0.0"
+#define MyAppVersion "1.0.0.1"
 #define MyAppPublisher "Accelwolf01"
 #define MyAppURL "https://github.com/Accelwolf01/Proyecto_Software_Medico"
 #define MyAppExeName "consultorios.exe"
