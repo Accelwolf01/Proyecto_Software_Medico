@@ -1,0 +1,37 @@
+# Binarios compilados
+*.exe
+*.exe~
+*.dll
+*.so
+
+# Datos locales del servidor: base de datos y archivos derivados
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.bak
+
+# Artefactos de compilación (build.ps1 deja acá el binario de Windows,
+# el de Linux y sus sumas de verificación)
+/dist/
+
+# Artefactos de pruebas
+*.test
+*.out
+coverage.out
+coverage.html
+
+# Datos de verificación manual y salidas del servidor
+.tmp/
+*.log
+
+# Índices locales de exploración de código: uno por equipo y por copia de trabajo,
+# nunca se comparten ni se publican
+.codegraph/
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

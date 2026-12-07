@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistema de Consultorios</title>
+  <script>
+    // La apariencia se resuelve antes de pintar para que no haya un destello
+    // blanco al abrir en modo oscuro. «auto» sigue al sistema operativo.
+    (function () {
+      try {
+        var guardado = localStorage.getItem("consultorios.tema") || "auto";
+        var oscuro = guardado === "oscuro" ||
+          (guardado === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+      } catch (e) {
+        document.documentElement.dataset.tema = "claro";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <button id="boton-tema-inicio" class="tema-flotante js-tema" type="button" title="Apariencia: automática" aria-label="Cambiar la apariencia">
+    <span class="tema-flotante__icono" aria-hidden="true"></span>
+    <span class="js-tema-texto">Auto</span>
+  </button>
+  <main class="lienzo">
+    <section id="vista-carga" class="tarjeta">
+      <h1 class="titulo">Sistema de Consultorios</h1>
+      <p class="subtitulo" role="status">Comprobando el estado del servidor…</p>
+    </section>
+
+    <!-- Asistente de configuración inicial (T9.3). Tres pasos para el equipo
+         servidor; el cliente elige modo y se empareja en un solo paso. -->
+    <section id="vista-setup" class="tarjeta oculto">
+      <div class="wizard-container">
+        <div class="header">
+          <h1>Configuración inicial</h1>
+          <p>Todavía no existe ninguna cuenta. Este asistente prepara el equipo.</p>
+        </div>
+
+        <div class="steps" id="setup-pasos">
+          <div class="step" data-step="1">
+            <div class="step-circle">1</div>
+            <span class="step-label">Administrador</span>
+          </div>
+        </div>
+
+        <form id="form-setup" class="content" novalidate>
+          <div class="panel active" data-panel="modo" id="setup-modo">
+            <h2>¿Qué hace este equipo?</h2>
+            <p class="subtitle">Se elige una sola vez. Si no sabés cuál es, preguntá antes de continuar: cambiarlo después exige reinstalar.</p>
+
+            <div class="modos">
+              <button type="button" class="modo-opcion" id="setup-modo-servidor">
+                <strong>Es el servidor del consultorio</strong>
+                <span>Guarda la historia clínica y atiende a los demás equipos por la red local.</span>
+              </button>
+              <button type="button" class="modo-opcion" id="setup-modo-cliente">
+                <strong>Es un puesto de trabajo</strong>
+                <span>No guarda datos propios: trabaja contra el servidor del consultorio.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="servidor" id="setup-servidor">
+            <h2>Configurar el servidor</h2>
+            <p class="subtitle">Se creará el servidor con perfil <strong>Médico general</strong>, 5 pacientes de prueba, cuenta <code>doctor</code> (Médico) y <code>secretaria</code> (Secretaría), todo listo para usar.</p>
+
+            <div class="form-group">
+              <label for="setup-nombre">Nombre completo del administrador</label>
+              <input id="setup-nombre" name="full_name" autocomplete="name" required>
+            </div>
+            <div class="form-group">
+              <label for="setup-usuario">Usuario</label>
+              <input id="setup-usuario" name="username" autocomplete="username" required>
+            </div>
+            <div class="form-group">
+              <label for="setup-clave">Contraseña (mín. 8 caracteres)</label>
+              <input id="setup-clave" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            </div>
+            <div class="form-group">
+              <label for="setup-clave-confirm">Confirmar contraseña</label>
+              <input id="setup-clave-confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" required>
+            </div>
+
+            <p class="aviso aviso--error" role="alert" id="setup-aviso"></p>
+
+            <div class="actions">
+              <button class="btn btn-secondary" type="button" id="setup-volver-servidor">Volver</button>
+              <button class="btn btn-primary" type="submit" id="setup-finalizar">Crear servidor</button>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="cliente" id="setup-cliente">
+            <h2>Conectar con el servidor</h2>
+            <p class="subtitle">Buscá el servidor en la red local o escribí su dirección. La clave la muestra el servidor al terminar su configuración.</p>
+
+            <div class="actions actions--inicio">
+              <button class="btn btn-secondary" type="button" id="setup-buscar-servidores">Buscar en la red</button>
+            </div>
+            <div id="setup-servidores" class="lista-servidores" role="status" aria-live="polite"></div>
+
+            <div class="form-group">
+              <label for="setup-direccion">Dirección del servidor</label>
+              <input id="setup-direccion" name="server_address" placeholder="https://192.168.1.50:8080" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="setup-clave-servidor">Clave del servidor</label>
+              <input id="setup-clave-servidor" name="server_key" autocomplete="off">
+            </div>
+
+            <p class="aviso aviso--error" role="alert" data-error="setup-cliente"></p>
+
+            <div class="actions">
+              <button class="btn btn-secondary" type="button" id="setup-volver-cliente">Volver</button>
+              <button class="btn btn-primary" type="button" id="setup-emparejar">Emparejar este equipo</button>
+            </div>
+          </div>
+
+          <div class="panel" data-panel="fin" id="setup-fin">
+            <div class="success-state">
+              <div class="icon" aria-hidden="true">✅</div>
+              <h2 id="setup-fin-titulo">Configuración completada</h2>
+              <p id="setup-fin-texto"></p>
+
+              <div class="machine-key-box oculto" id="setup-clave-bloque">
+                <h3>Clave del servidor</h3>
+                <div class="key" id="setup-clave-servidor-valor"></div>
+                <div class="actions">
+                  <button class="btn-copy" type="button" id="setup-copiar-clave">Copiar la clave</button>
+                </div>
+                <p class="subtitle">Guárdela en lugar seguro: la necesitan los equipos cliente para emparejarse y no se vuelve a mostrar.</p>
+              </div>
+
+              <div class="machine-key-box oculto" id="setup-cuentas-bloque">
+                <h3>Cuentas iniciales</h3>
+                <div id="setup-cuentas"></div>
+                <p class="subtitle">Anotá estas contraseñas ahora. El sistema no las vuelve a mostrar; si se pierden, el administrador puede restablecerlas.</p>
+              </div>
+
+              <button class="btn btn-primary" type="button" id="setup-entrar">Empezar a usar el sistema</button>
+            </div>
+          </div>
+
+          <p class="aviso aviso--error" data-error="form-setup" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="vista-login" class="tarjeta oculto">
+      <h1 class="titulo">Iniciar sesión</h1>
+      <form id="form-login" class="formulario" novalidate>
+        <label>Usuario
+          <input name="username" autocomplete="username" required>
+        </label>
+        <label>Contraseña
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Entrar</button>
+        <p class="aviso aviso--error" data-error="form-login" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="vista-bloqueo" class="tarjeta oculto">
+      <h1 class="titulo">Sesión bloqueada</h1>
+      <p class="subtitulo">La sesión queda abierta para cambiar de usuario, pero no para operar.</p>
+      <p class="bloqueo-nombre" id="bloqueo-nombre"></p>
+      <button id="boton-desbloquear" class="boton" type="button">Desbloquear</button>
+      <hr class="separador">
+      <h2 class="seccion-titulo">Cambiar de usuario</h2>
+      <p class="subtitulo">Solo aparecen las cuentas que configuraron un PIN.</p>
+      <form id="form-cambio" class="formulario" novalidate>
+        <label>Cuenta
+          <select name="user_id" id="cambio-usuario" required></select>
+        </label>
+        <label>PIN
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required>
+        </label>
+        <button type="submit">Cambiar de usuario</button>
+        <p class="aviso aviso--error" data-error="form-cambio" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="vista-app" class="oculto">
+      <div class="app-shell">
+        <aside class="barra-lateral">
+          <div class="marca-bloque">
+            <span class="marca-icono" aria-hidden="true"></span>
+            <span class="marca-texto">
+              <span class="marca">Consultorio</span>
+              <span class="marca-sub">Sistema clínico</span>
+            </span>
+          </div>
+          <nav id="pestanas" class="pestanas" aria-label="Secciones"></nav>
+          <div class="usuario-bloque">
+            <div class="usuario">
+              <span class="avatar" aria-hidden="true"><span id="usuario-inicial"></span></span>
+              <span class="usuario-datos">
+                <span id="usuario-nombre"></span>
+                <span id="indicador-conexion" class="indicador-conexion conectado" aria-live="polite">
+                  <span class="indicador-texto">Conectado</span>
+                  <span id="badge-cola" class="badge-cola" aria-label="Acciones pendientes"></span>
+                </span>
+              </span>
+            </div>
+            <div class="usuario-acciones">
+              <button id="boton-tema" class="accion-usuario js-tema" type="button" data-icono="tema" title="Apariencia: automática" aria-label="Cambiar la apariencia">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto js-tema-texto">Auto</span>
+              </button>
+              <button id="boton-pin" class="accion-usuario" type="button" data-icono="pin" title="Cambiar mi PIN">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">PIN</span>
+              </button>
+              <button id="boton-password" class="accion-usuario" type="button" data-icono="llave" title="Cambiar mi contraseña">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Contraseña</span>
+              </button>
+              <button id="boton-ayuda" class="accion-usuario" type="button" title="Ayuda y recuperación">
+                <span class="accion-usuario__texto">Ayuda</span>
+              </button>
+              <button id="boton-bloquear" class="accion-usuario" type="button" data-icono="bloquear" title="Bloquear la sesión">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Bloquear</span>
+              </button>
+              <button id="boton-salir" class="accion-usuario" type="button" data-icono="salir" title="Cerrar sesión">
+                <span class="accion-usuario__icono" aria-hidden="true"></span>
+                <span class="accion-usuario__texto">Salir</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+        <div class="app-contenido">
+          <div id="aviso-version" class="aviso-version oculto" role="status" aria-live="polite"></div>
+          <div id="contenido" class="contenido"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

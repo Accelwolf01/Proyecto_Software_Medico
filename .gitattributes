@@ -1,0 +1,26 @@
+# Normaliza finales de línea.
+#
+# Motivo: el ejecutor de migraciones calcula el checksum de cada archivo .sql y
+# se niega a aplicarlo si cambio. Con la conversion automatica de git en Windows
+# (autocrlf), un mismo archivo puede llegar con LF o con CRLF segun la maquina, y
+# el checksum cambia sin que nadie haya editado la migracion.
+
+* text=auto
+
+*.go    text eol=lf
+*.sql   text eol=lf
+*.md    text eol=lf
+*.mod   text eol=lf
+*.sum   text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.pdf  binary
+*.exe  binary
