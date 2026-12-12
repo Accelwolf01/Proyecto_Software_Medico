@@ -42,9 +42,10 @@ Runner: `go test ./...` / `go run ./cmd/devtool`.
   login, barra de 10 módulos, pacientes, ficha, historia clínica firmada, documentos, agenda,
   reportes, auditoría, respaldo, roles, usuarios, validación de formulario, sesión de secretaría
   y registros en la base. Recortadas del relleno de fondo y guardadas en `docs/evidencias/`.
-- **T2** - COMPLETADO salvo `.env.example`. `database/esquema.sql`, `database/datos_prueba.sql`,
+- **T2** - COMPLETADO. `database/esquema.sql`, `database/datos_prueba.sql`,
   `database/README.md`, `docs/db/der-nucleo.*`, `der-nucleo-detalle.*` y `der-completo.*`,
-  todos verificados con replay sobre base vacía. El `.env.example` sigue bloqueado por permisos.
+  todos verificados con replay sobre base vacía. `.env.example` creado con las dos variables
+  reales del binario y `.env` excluido del control de versiones.
 - **T3** - COMPLETADO. Informe de seis secciones en DOCX y PDF: 24 páginas, 20 tablas y 17
   figuras, generado sobre la plantilla del Avance 1. Salida en `D:\GitHub\Segunda_Entrega`.
 - **T4** - COMPLETADO. Documento del Avance 1 actualizado a v1.1: URL del repositorio en 8.1,
@@ -91,6 +92,12 @@ Runner: `go test ./...` / `go run ./cmd/devtool`.
   365F91 y tablas Table Grid. Resultado: 24 páginas, dentro del límite de 25.
 - **E8.** El Documento Técnico del Avance 1 pasó a v1.1. Se conservó una copia del original en
   el directorio temporal antes de editarlo.
-- **B2.** `.env.example` continúa bloqueado: el entorno rechaza escribir cualquier archivo
-  `.env*`. Se requiere autorización del usuario o que lo cree él. El sistema no lo necesita para
-  operar porque la configuración va por banderas y dos variables opcionales.
+- **B2.** RESUELTO. El entorno rechazaba escribir archivos `.env*`; con autorización explícita
+  del usuario se creó el archivo por consola. Contiene solo `CONSULTORIOS_DATA` y
+  `CONSULTORIOS_CLIENT_DATA`, que son las dos variables que el código lee realmente
+  (`cmd/app/main.go:378` e `internal/client/client.go:33`), sin credenciales ni rutas reales.
+- **E9.** Al crear el `.env.example` se detectó que `.env` no estaba en `.gitignore`: un archivo
+  de configuración real se habría versionado sin aviso. Se agregaron las reglas `.env` y `.env.*`
+  con la excepción `!.env.example`, verificadas con `git check-ignore` en ambos sentidos.
+- **E10.** La fila 4 de la tabla de hallazgos del informe se actualizó: ya no declara que falta el
+  archivo de ejemplo, sino que se agregó. El informe sigue en 24 páginas.
