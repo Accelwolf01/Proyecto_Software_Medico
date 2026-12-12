@@ -1,0 +1,142 @@
+%% DER nucleo ClinDesk - todas las columnas
+erDiagram
+    roles {
+        int id PK
+        text name
+        text description
+        int is_system
+        text disabled_at
+        text created_at
+        text updated_at
+    }
+    users {
+        int id PK
+        text username
+        text full_name
+        int role_id FK
+        int is_superadmin
+        text document_type
+        text document_number
+        text password_hash
+        text disabled_at
+        text created_at
+        text updated_at
+        text pin_hash
+    }
+    patients {
+        int id PK
+        text full_name
+        text document_type
+        text document_number
+        text birth_date
+        text phone
+        text address
+        text email
+        text emergency_contact_name
+        text emergency_contact_phone
+        text field_values
+        text disabled_at
+        text created_at
+        text updated_at
+        text deceased_at
+        text deceased_reason
+        int deceased_recorded_by FK
+        text deceased_recorded_at
+    }
+    clinical_records {
+        int id PK
+        int patient_id FK
+        text kind
+        int professional_id FK
+        text content
+        int corrects_record_id FK
+        text previous_text
+        text corrected_text
+        text reason
+        int created_by FK
+        text created_at
+        text updated_at
+        int signed_by FK
+        text signed_at
+        int chain_seq
+        text prev_hash
+        text entry_hash
+        text archived_at
+        int archived_by FK
+        text archive_reason
+    }
+    record_attachments {
+        int id PK
+        int record_id FK
+        int patient_id FK
+        text filename
+        text media_type
+        int size_bytes
+        text sha256
+        int uploaded_by
+        text created_at
+        int issued_document_id FK
+    }
+    appointments {
+        int id PK
+        int patient_id FK
+        int professional_id FK
+        text starts_at
+        text ends_at
+        int duration_minutes
+        text status
+        text notes
+        text specialty_code
+        int linked_record_id FK
+        int created_by FK
+        text created_at
+        text updated_at
+    }
+    issued_documents {
+        int id PK
+        text type_code FK
+        int patient_id FK
+        int sequence
+        text number
+        text title
+        text body
+        text patient_name
+        text patient_document
+        text content_hash
+        int template_version_id FK
+        int template_version
+        text template_body_hash
+        text pdf_sha256
+        int pdf_size
+        int issued_by FK
+        text issued_at
+    }
+    document_types {
+        int id PK
+        text code
+        text name
+        text number_prefix
+        int requires_patient
+        int position
+        int enabled
+        text created_at
+        text updated_at
+    }
+    roles ||--o{ users : "role_id"
+    users ||--o{ patients : "deceased_recorded_by"
+    users ||--o{ clinical_records : "archived_by"
+    users ||--o{ clinical_records : "signed_by"
+    users ||--o{ clinical_records : "created_by"
+    clinical_records ||--o{ clinical_records : "corrects_record_id"
+    users ||--o{ clinical_records : "professional_id"
+    patients ||--o{ clinical_records : "patient_id"
+    issued_documents ||--o{ record_attachments : "issued_document_id"
+    patients ||--o{ record_attachments : "patient_id"
+    clinical_records ||--o{ record_attachments : "record_id"
+    users ||--o{ appointments : "created_by"
+    clinical_records ||--o{ appointments : "linked_record_id"
+    users ||--o{ appointments : "professional_id"
+    patients ||--o{ appointments : "patient_id"
+    users ||--o{ issued_documents : "issued_by"
+    patients ||--o{ issued_documents : "patient_id"
+    document_types ||--o{ issued_documents : "type_code"

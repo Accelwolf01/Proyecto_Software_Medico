@@ -1,0 +1,63 @@
+%% DER nucleo ClinDesk - claves (PK/FK) del flujo transaccional principal
+erDiagram
+    roles {
+        int id PK
+    }
+    users {
+        int id PK
+        int role_id FK
+    }
+    patients {
+        int id PK
+        int deceased_recorded_by FK
+    }
+    clinical_records {
+        int id PK
+        int patient_id FK
+        int professional_id FK
+        int corrects_record_id FK
+        int created_by FK
+        int signed_by FK
+        int archived_by FK
+    }
+    record_attachments {
+        int id PK
+        int record_id FK
+        int patient_id FK
+        int issued_document_id FK
+    }
+    appointments {
+        int id PK
+        int patient_id FK
+        int professional_id FK
+        int linked_record_id FK
+        int created_by FK
+    }
+    issued_documents {
+        int id PK
+        text type_code FK
+        int patient_id FK
+        int template_version_id FK
+        int issued_by FK
+    }
+    document_types {
+        int id PK
+    }
+    roles ||--o{ users : "role_id"
+    users ||--o{ patients : "deceased_recorded_by"
+    users ||--o{ clinical_records : "archived_by"
+    users ||--o{ clinical_records : "signed_by"
+    users ||--o{ clinical_records : "created_by"
+    clinical_records ||--o{ clinical_records : "corrects_record_id"
+    users ||--o{ clinical_records : "professional_id"
+    patients ||--o{ clinical_records : "patient_id"
+    issued_documents ||--o{ record_attachments : "issued_document_id"
+    patients ||--o{ record_attachments : "patient_id"
+    clinical_records ||--o{ record_attachments : "record_id"
+    users ||--o{ appointments : "created_by"
+    clinical_records ||--o{ appointments : "linked_record_id"
+    users ||--o{ appointments : "professional_id"
+    patients ||--o{ appointments : "patient_id"
+    users ||--o{ issued_documents : "issued_by"
+    patients ||--o{ issued_documents : "patient_id"
+    document_types ||--o{ issued_documents : "type_code"

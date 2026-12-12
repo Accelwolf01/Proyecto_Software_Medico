@@ -1,0 +1,267 @@
+%% DER completo ClinDesk - 44 tablas, solo PK y FK
+erDiagram
+    appointment_events {
+        int id PK
+        int appointment_id FK
+        int actor_id FK
+        int linked_record_id FK
+    }
+    appointment_reasons {
+        int id PK
+    }
+    appointments {
+        int id PK
+        int patient_id FK
+        int professional_id FK
+        int linked_record_id FK
+        int created_by FK
+    }
+    audit_log {
+        int id PK
+        int actor_id FK
+    }
+    availability_blocks {
+        int id PK
+        int professional_id FK
+        int created_by FK
+        int cancelled_by FK
+    }
+    clinical_records {
+        int id PK
+        int patient_id FK
+        int professional_id FK
+        int corrects_record_id FK
+        int created_by FK
+        int signed_by FK
+        int archived_by FK
+    }
+    data_authorization_revocations {
+        int id PK
+        int authorization_id FK
+        int patient_id FK
+    }
+    data_authorizations {
+        int id PK
+        int patient_id FK
+    }
+    dental_procedure {
+        int id PK
+    }
+    dental_procedure_template {
+        int id PK
+        text specialty_code FK
+    }
+    dental_procedure_template_item {
+        int id PK
+        int template_id FK
+        text procedure_code FK
+    }
+    document_template_versions {
+        int id PK
+        int template_id FK
+        int published_by FK
+    }
+    document_templates {
+        int id PK
+        text type_code FK
+    }
+    document_types {
+        int id PK
+    }
+    encounter_template_fields {
+        int id PK
+        int template_id FK
+    }
+    encounter_templates {
+        int id PK
+        text specialty_code FK
+    }
+    field_defs {
+        int id PK
+    }
+    history_deliveries {
+        int id PK
+        int patient_id FK
+        int delivered_by FK
+    }
+    issued_documents {
+        int id PK
+        text type_code FK
+        int patient_id FK
+        int template_version_id FK
+        int issued_by FK
+    }
+    patient_administrative_correction_changes {
+        int id PK
+        int correction_id FK
+    }
+    patient_administrative_corrections {
+        int id PK
+        int patient_id FK
+    }
+    patient_allergies {
+        int id PK
+        int patient_id FK
+    }
+    patient_allergy_resolutions {
+        int id PK
+        int allergy_id FK
+        int patient_id FK
+    }
+    patient_history {
+        int id PK
+        int patient_id FK
+    }
+    patient_history_resolutions {
+        int id PK
+        int history_id FK
+        int patient_id FK
+    }
+    patient_tooth {
+        int id PK
+        int patient_id FK
+    }
+    patient_tooth_resolution {
+        int id PK
+        int tooth_id FK
+        int patient_id FK
+    }
+    patients {
+        int id PK
+        int deceased_recorded_by FK
+    }
+    privacy_notice_deliveries {
+        int id PK
+        int patient_id FK
+        int template_version_id FK
+        int delivered_by FK
+    }
+    record_attachments {
+        int id PK
+        int record_id FK
+        int patient_id FK
+        int issued_document_id FK
+    }
+    role_permissions {
+        int role_id PK
+        text permission PK
+    }
+    roles {
+        int id PK
+    }
+    schema_migrations {
+        int version PK
+    }
+    sessions {
+        int id PK
+        int user_id FK
+    }
+    specialties {
+        text code PK
+    }
+    system_config {
+        text key PK
+    }
+    third_party_authorization_revocations {
+        int id PK
+        int authorization_id FK
+        int patient_id FK
+    }
+    third_party_authorizations {
+        int id PK
+        int patient_id FK
+    }
+    tooth_surface {
+        text key PK
+    }
+    tooth_surface_finding {
+        int id PK
+        int patient_id FK
+        int tooth_id FK
+        text surface_key FK
+    }
+    tooth_surface_finding_resolution {
+        int id PK
+        int finding_id FK
+        int patient_id FK
+    }
+    user_permission_overrides {
+        int id PK
+        int user_id FK
+        int granted_by FK
+    }
+    user_specialties {
+        int user_id PK
+        text specialty_code PK
+    }
+    users {
+        int id PK
+        int role_id FK
+    }
+    clinical_records ||--o{ appointment_events : "linked_record_id"
+    users ||--o{ appointment_events : "actor_id"
+    appointments ||--o{ appointment_events : "appointment_id"
+    users ||--o{ appointments : "created_by"
+    clinical_records ||--o{ appointments : "linked_record_id"
+    users ||--o{ appointments : "professional_id"
+    patients ||--o{ appointments : "patient_id"
+    users ||--o{ audit_log : "actor_id"
+    users ||--o{ availability_blocks : "cancelled_by"
+    users ||--o{ availability_blocks : "created_by"
+    users ||--o{ availability_blocks : "professional_id"
+    users ||--o{ clinical_records : "archived_by"
+    users ||--o{ clinical_records : "signed_by"
+    users ||--o{ clinical_records : "created_by"
+    clinical_records ||--o{ clinical_records : "corrects_record_id"
+    users ||--o{ clinical_records : "professional_id"
+    patients ||--o{ clinical_records : "patient_id"
+    patients ||--o{ data_authorization_revocations : "patient_id"
+    data_authorizations ||--o{ data_authorization_revocations : "authorization_id"
+    patients ||--o{ data_authorizations : "patient_id"
+    specialties ||--o{ dental_procedure_template : "specialty_code"
+    dental_procedure ||--o{ dental_procedure_template_item : "procedure_code"
+    dental_procedure_template ||--o{ dental_procedure_template_item : "template_id"
+    users ||--o{ document_template_versions : "published_by"
+    document_templates ||--o{ document_template_versions : "template_id"
+    document_types ||--o{ document_templates : "type_code"
+    encounter_templates ||--o{ encounter_template_fields : "template_id"
+    specialties ||--o{ encounter_templates : "specialty_code"
+    users ||--o{ history_deliveries : "delivered_by"
+    patients ||--o{ history_deliveries : "patient_id"
+    users ||--o{ issued_documents : "issued_by"
+    document_template_versions ||--o{ issued_documents : "template_version_id"
+    patients ||--o{ issued_documents : "patient_id"
+    document_types ||--o{ issued_documents : "type_code"
+    patient_administrative_corrections ||--o{ patient_administrative_correction_changes : "correction_id"
+    patients ||--o{ patient_administrative_corrections : "patient_id"
+    patients ||--o{ patient_allergies : "patient_id"
+    patients ||--o{ patient_allergy_resolutions : "patient_id"
+    patient_allergies ||--o{ patient_allergy_resolutions : "allergy_id"
+    patients ||--o{ patient_history : "patient_id"
+    patients ||--o{ patient_history_resolutions : "patient_id"
+    patient_history ||--o{ patient_history_resolutions : "history_id"
+    patients ||--o{ patient_tooth : "patient_id"
+    patients ||--o{ patient_tooth_resolution : "patient_id"
+    patient_tooth ||--o{ patient_tooth_resolution : "tooth_id"
+    users ||--o{ patients : "deceased_recorded_by"
+    users ||--o{ privacy_notice_deliveries : "delivered_by"
+    document_template_versions ||--o{ privacy_notice_deliveries : "template_version_id"
+    patients ||--o{ privacy_notice_deliveries : "patient_id"
+    issued_documents ||--o{ record_attachments : "issued_document_id"
+    patients ||--o{ record_attachments : "patient_id"
+    clinical_records ||--o{ record_attachments : "record_id"
+    roles ||--o{ role_permissions : "role_id"
+    users ||--o{ sessions : "user_id"
+    patients ||--o{ third_party_authorization_revocations : "patient_id"
+    third_party_authorizations ||--o{ third_party_authorization_revocations : "authorization_id"
+    patients ||--o{ third_party_authorizations : "patient_id"
+    tooth_surface ||--o{ tooth_surface_finding : "surface_key"
+    patient_tooth ||--o{ tooth_surface_finding : "tooth_id"
+    patients ||--o{ tooth_surface_finding : "patient_id"
+    patients ||--o{ tooth_surface_finding_resolution : "patient_id"
+    tooth_surface_finding ||--o{ tooth_surface_finding_resolution : "finding_id"
+    users ||--o{ user_permission_overrides : "granted_by"
+    users ||--o{ user_permission_overrides : "user_id"
+    specialties ||--o{ user_specialties : "specialty_code"
+    users ||--o{ user_specialties : "user_id"
+    roles ||--o{ users : "role_id"
