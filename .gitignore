@@ -19,6 +19,12 @@ coverage.html
 # nunca se comparten ni se publican
 .codegraph/
 
+# Configuración local: la plantilla se versiona, el archivo real con rutas
+# o credenciales de la instalación nunca se publica
+.env
+.env.*
+!.env.example
+
 # Sistema operativo y editores
 .DS_Store
 Thumbs.db
